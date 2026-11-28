@@ -12,6 +12,7 @@ import type {
 } from '../types';
 import * as fx from './fixtures';
 import { dangerousPermission } from '@/domain/providers';
+import { t } from '@/lib/i18n';
 import type { SupplierConfigs, SupplierConfigWrite } from '../supplierConfig';
 
 const clone = <T,>(v: T): T => structuredClone(v);
@@ -200,7 +201,12 @@ export class MockBackend implements Backend {
   async patchSession(id: string, patch: SessionPatch) {
     await latency();
     const s = this.session(id);
-    Object.assign(s, { ...patch, confirmDangerous: undefined });
+    const { title, ...settings } = patch;
+    const name = title?.trim();
+    if (name !== undefined && (!name || new TextEncoder().encode(name).length > 300)) {
+      throw new BackendError(t('Session name must contain between 1 and 300 UTF-8 bytes', '会话名称不能为空，且不能超过 300 个 UTF-8 字节'), 400);
+    }
+    Object.assign(s, { ...settings, ...(name !== undefined ? { title: name } : {}), confirmDangerous: undefined });
     this.emitList(); this.emit(id, []);
     return clone(s);
   }

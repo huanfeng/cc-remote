@@ -35,7 +35,7 @@ export type SessionStatus =
   | 'running' | 'waiting' | 'idle' | 'completed' | 'interrupted' | 'failed' | 'stopped' | 'error';
 
 /** Features a host declares in /api/info; request bodies may only use fields a host declares. */
-export type HostFeature = 'sendId' | 'mentions' | 'codex' | 'codexSteer' | 'queueControls' | 'archive' | 'project-shell' | 'project-shell-tabs' | 'project-shell-pane-groups' | 'project-shell-pane-layout' | 'message-search' | 'session-fork' | 'project-files' | 'project-file-search' | 'project-git' | 'codex-terminal';
+export type HostFeature = 'sendId' | 'mentions' | 'codex' | 'codexSteer' | 'queueControls' | 'archive' | 'session-rename' | 'project-shell' | 'project-shell-tabs' | 'project-shell-pane-groups' | 'project-shell-pane-layout' | 'message-search' | 'session-fork' | 'project-files' | 'project-file-search' | 'project-git' | 'codex-terminal';
 
 export interface MessageSearchQuery {
   q: string;
@@ -480,6 +480,8 @@ export interface NewSessionRequest {
 }
 
 export interface SessionPatch {
+  /** Needs the host feature `session-rename`. */
+  title?: string;
   permissionMode?: string;
   model?: string;
   effort?: string;

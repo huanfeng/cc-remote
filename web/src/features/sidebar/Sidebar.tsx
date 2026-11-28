@@ -2,7 +2,7 @@
 // component is the home page (and the drawer over a conversation).
 import { useMemo, useRef, useState } from 'react';
 import {
-  Activity, Archive, ArchiveRestore, ChevronDown, History, MoreHorizontal, Palette, PanelLeftClose, Pin, PinOff, Plus, Search, Settings, SquareTerminal, Trash2, X,
+  Activity, Archive, ArchiveRestore, ChevronDown, Eraser, History, Info, LogOut, MoreHorizontal, Palette, PanelLeftClose, Pencil, Pin, PinOff, Plus, Search, Settings, SquareTerminal, Trash2, X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -494,12 +494,24 @@ function SessionRow({ session, active, mobile, showFolder }: { session: Session;
             <MoreHorizontal className="size-3.5" />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" onClick={e => e.stopPropagation()}>
-          <DropdownMenuItem onSelect={() => open({ type: 'session-details', id: s.id })}>{t('Session details', '会话详情')}</DropdownMenuItem>
-          <DropdownMenuItem disabled={!isCached || active} onSelect={() => releaseSession(s.id)}>
-            {t('Release page cache', '释放页面缓存')}
+        <DropdownMenuContent align="end" onClick={e => e.stopPropagation()} onCloseAutoFocus={e => {
+          const surface = useApp.getState().surface;
+          if (surface?.type === 'rename-session' && surface.id === s.id) e.preventDefault();
+        }}>
+          {hasFeature(info, 'session-rename') && (
+            <DropdownMenuItem onSelect={() => open({ type: 'rename-session', id: s.id })}>
+              <Pencil className="size-3.5" /> {t('Rename session…', '重命名会话…')}
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuItem onSelect={() => open({ type: 'session-details', id: s.id })}>
+            <Info className="size-3.5" /> {t('Session details', '会话详情')}
           </DropdownMenuItem>
-          {canExit && <DropdownMenuItem onSelect={() => void backend.exit(s.id)}>{t('Exit session', '退出会话')}</DropdownMenuItem>}
+          <DropdownMenuItem disabled={!isCached || active} onSelect={() => releaseSession(s.id)}>
+            <Eraser className="size-3.5" /> {t('Release page cache', '释放页面缓存')}
+          </DropdownMenuItem>
+          {canExit && <DropdownMenuItem onSelect={() => void backend.exit(s.id)}>
+            <LogOut className="size-3.5" /> {t('Exit session', '退出会话')}
+          </DropdownMenuItem>}
           {canArchive && (s.archived ? (
             <DropdownMenuItem onSelect={() => void archiveSessions(backend, [s], false)}>
               <ArchiveRestore className="size-3.5" /> {t('Restore', '取消归档')}
