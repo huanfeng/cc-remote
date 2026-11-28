@@ -148,7 +148,7 @@ func ID() string {
 
 func now() string { return time.Now().UTC().Format(time.RFC3339Nano) }
 
-const sessionSchema = `id TEXT PRIMARY KEY,title TEXT NOT NULL,cwd TEXT NOT NULL,claude_id TEXT NOT NULL,status TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,resume INTEGER NOT NULL DEFAULT 0,mode TEXT NOT NULL DEFAULT 'managed',permission_mode TEXT NOT NULL DEFAULT '',model TEXT NOT NULL DEFAULT '',effort TEXT NOT NULL DEFAULT '',claude_args TEXT NOT NULL DEFAULT '[]',provider TEXT NOT NULL DEFAULT 'claude',profile_id TEXT NOT NULL DEFAULT '',profile_json TEXT NOT NULL DEFAULT '',archived_at TEXT NOT NULL DEFAULT '',forked_from_id TEXT NOT NULL DEFAULT '',UNIQUE(provider,claude_id)`
+const sessionSchema = `id TEXT PRIMARY KEY,title TEXT NOT NULL,cwd TEXT NOT NULL,claude_id TEXT NOT NULL,status TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,resume INTEGER NOT NULL DEFAULT 0,mode TEXT NOT NULL DEFAULT 'managed',permission_mode TEXT NOT NULL DEFAULT '',model TEXT NOT NULL DEFAULT '',effort TEXT NOT NULL DEFAULT '',claude_args TEXT NOT NULL DEFAULT '[]',provider TEXT NOT NULL DEFAULT 'claude',profile_id TEXT NOT NULL DEFAULT '',profile_json TEXT NOT NULL DEFAULT '',archived_at TEXT NOT NULL DEFAULT '',forked_from_id TEXT NOT NULL DEFAULT '',title_source TEXT NOT NULL DEFAULT '',UNIQUE(provider,claude_id)`
 
 func Open(path string) (*Store, error) {
 	db, err := sql.Open("sqlite", path)
@@ -169,7 +169,7 @@ CREATE INDEX IF NOT EXISTS interactions_session ON interactions(session_id,statu
 		db.Close()
 		return nil, err
 	}
-	for _, c := range []struct{ name, def string }{{"mode", "'managed'"}, {"permission_mode", "''"}, {"model", "''"}, {"effort", "''"}, {"claude_args", "'[]'"}, {"provider", "'claude'"}, {"profile_id", "''"}, {"profile_json", "''"}, {"archived_at", "''"}, {"forked_from_id", "''"}} {
+	for _, c := range []struct{ name, def string }{{"mode", "'managed'"}, {"permission_mode", "''"}, {"model", "''"}, {"effort", "''"}, {"claude_args", "'[]'"}, {"provider", "'claude'"}, {"profile_id", "''"}, {"profile_json", "''"}, {"archived_at", "''"}, {"forked_from_id", "''"}, {"title_source", "''"}} {
 		var n int
 		if err = db.QueryRow(`SELECT count(*) FROM pragma_table_info('sessions') WHERE name=?`, c.name).Scan(&n); err == nil && n == 0 {
 			_, err = db.Exec(`ALTER TABLE sessions ADD COLUMN ` + c.name + ` TEXT NOT NULL DEFAULT ` + c.def)
@@ -259,7 +259,7 @@ AND EXISTS (SELECT 1 FROM pragma_index_info(i.name) WHERE name='claude_id')`).Sc
 	}
 	defer tx.Rollback()
 	if _, err = tx.Exec(`CREATE TABLE sessions_native_identity(` + sessionSchema + `);
-INSERT INTO sessions_native_identity (` + sessionColumns + `) SELECT ` + sessionColumns + ` FROM sessions;
+INSERT INTO sessions_native_identity (` + sessionColumns + `,title_source) SELECT ` + sessionColumns + `,title_source FROM sessions;
 DROP TABLE sessions;
 ALTER TABLE sessions_native_identity RENAME TO sessions;`); err != nil {
 		return err
@@ -439,11 +439,7 @@ func archived(x Session) bool {
 
 // SetArchived archives a session now, or brings it back.
 func (s *Store) SetArchived(id string, on bool) error {
-	at := ""
-	if on {
-		at = conversationTimestamp(now())
-	}
-	r, err := s.db.Exec(`UPDATE sessions SET archived_at=? WHERE id=?`, at, id)
+	r, err := s.db.Exec(`UPDATE sessions SET archived_at=? WHERE id=?`, archivedTimestamp(on), id)
 	if err == nil {
 		if n, _ := r.RowsAffected(); n == 0 {
 			err = sql.ErrNoRows
@@ -452,13 +448,35 @@ func (s *Store) SetArchived(id string, on bool) error {
 	return err
 }
 
+func archivedTimestamp(on bool) string {
+	if on {
+		return conversationTimestamp(now())
+	}
+	return ""
+}
+
 // SetOverrides stores per-session launch overrides used by the next managed turn.
 func (s *Store) SetOverrides(id, permissionMode, model, effort string) error {
 	_, err := s.db.Exec(`UPDATE sessions SET permission_mode=?,model=?,effort=? WHERE id=?`, permissionMode, model, effort, id)
 	return err
 }
+
+// UpdateSessionSettings saves a settings patch in one write without advancing conversation activity.
+func (s *Store) UpdateSessionSettings(x Session, title *string, archived *bool) error {
+	var archivedAt *string
+	if archived != nil {
+		at := archivedTimestamp(*archived)
+		archivedAt = &at
+	}
+	_, err := s.db.Exec(`UPDATE sessions SET permission_mode=?1,model=?2,effort=?3,
+		title=COALESCE(?4,title),title_source=CASE WHEN ?4 IS NULL THEN title_source ELSE 'user' END,
+		archived_at=COALESCE(?5,archived_at) WHERE id=?6`, x.PermissionMode, x.Model, x.Effort, title, archivedAt, x.ID)
+	return err
+}
+
+// SetTitle syncs the provider title while a session has no manually set title.
 func (s *Store) SetTitle(id, title string) error {
-	_, err := s.db.Exec(`UPDATE sessions SET title=? WHERE id=?`, title, id)
+	_, err := s.db.Exec(`UPDATE sessions SET title=? WHERE id=? AND title_source=''`, title, id)
 	return err
 }
 
