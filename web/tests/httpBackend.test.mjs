@@ -84,6 +84,29 @@ const ev = (seq, kind = 'assistant') => ({ seq, kind, text: `e${seq}`, createdAt
 const fast = { sessions: 15, transcript: 15, usage: 15 };
 const make = (host, extra = {}) => new HttpBackend({ baseUrl: '', token: 'tok', lang: 'en', fetch: host.fetch, intervals: fast, ...extra });
 
+test('renaming a session sends its title and refreshes the watched list', async () => {
+  let title = 'Original';
+  const host = fakeHost((method, path, body) => {
+    if (method === 'GET' && path === '/api/sessions') return [session('s1', { title })];
+    if (method === 'PATCH' && path === '/api/sessions/s1') {
+      title = body.title;
+      return session('s1', { title });
+    }
+  });
+  const backend = make(host, { intervals: { ...fast, sessions: 60_000 } });
+  let latest;
+  const stop = backend.watchSessions(list => { latest = list[0]; });
+  try {
+    await until(() => latest?.title === 'Original');
+    assert.equal((await backend.patchSession('s1', { title: 'New name' })).title, 'New name');
+    assert.deepEqual(host.log.find(r => r.method === 'PATCH')?.body, { title: 'New name' });
+    await until(() => latest?.title === 'New name');
+  } finally {
+    stop();
+    backend.dispose();
+  }
+});
+
 test('completion read receipts retry after an unchanged session poll and refresh the list', async () => {
   const at = '2026-11-26T00:00:00Z';
   let viewed = '';

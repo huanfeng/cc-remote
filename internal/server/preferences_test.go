@@ -359,3 +359,35 @@ func TestPatchArchivesSession(t *testing.T) {
 		t.Fatalf("missing session %d", code)
 	}
 }
+
+func TestPatchRenamesSession(t *testing.T) {
+	_, ts, st := setup(t, nil)
+	x := createSession(t, ts)
+	path := "/api/sessions/" + x.ID
+	if err := st.SetTitle(x.ID, "Provider title"); err != nil {
+		t.Fatal(err)
+	}
+	for _, title := range []string{"  ", strings.Repeat("会", 101)} {
+		code, b := request(t, ts, "PATCH", path, map[string]any{"title": title, "archived": true}, testToken)
+		if code != 400 {
+			t.Fatalf("invalid name: %d %s", code, b)
+		}
+		got, err := st.Get(x.ID)
+		if err != nil || got.Title != "Provider title" || got.ArchivedAt != "" {
+			t.Fatalf("invalid patch changed the session: %+v, %v", got, err)
+		}
+	}
+	code, b := request(t, ts, "PATCH", path, map[string]any{"title": "  新名称  ", "archived": true}, testToken)
+	var got store.Session
+	if code != 200 || json.Unmarshal(b, &got) != nil || got.Title != "新名称" || !got.Archived || got.UpdatedAt != x.UpdatedAt {
+		t.Fatalf("rename: %d %s", code, b)
+	}
+	if err := st.SetTitle(x.ID, "New provider title"); err != nil {
+		t.Fatal(err)
+	}
+	code, b = request(t, ts, "PATCH", path, map[string]bool{"archived": false}, testToken)
+	got = store.Session{}
+	if code != 200 || json.Unmarshal(b, &got) != nil || got.Title != "新名称" || got.Archived {
+		t.Fatalf("rename after provider sync: %d %s", code, b)
+	}
+}
