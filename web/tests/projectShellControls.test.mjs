@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultProjectShellBindings, matchesProjectShellShortcut, projectShellActionForKey, projectShellBindingLabel, projectShellShortcutLabel } from '../src/features/projectShell/projectShellKeys.ts';
+import { defaultProjectShellBindings, matchesProjectShellShortcut, projectShellActionForKey, projectShellBindingLabel, projectShellBindings, projectShellShortcutLabel } from '../src/features/projectShell/projectShellKeys.ts';
 import { projectShellCounts } from '../src/features/projectShell/projectShellStatus.ts';
 
 test('Web falls back from a saved Alt+F shortcut while desktop still accepts it', () => {
@@ -41,6 +41,15 @@ test('the terminal shortcuts match only their chord and allow rebinding or disab
   assert.equal(match(key('Enter')), 'newTab');
   assert.equal(match(key('ArrowRight')), 'splitColumns');
   assert.equal(match(key('ArrowDown')), 'splitRows');
+  const altShift = { ctrlKey: false, altKey: true };
+  assert.equal(match(key('ArrowLeft', altShift)), 'previousTab');
+  assert.equal(match(key('ArrowRight', altShift)), 'nextTab');
+  assert.equal(match(key('ArrowDown', altShift)), 'nextPane');
+  assert.equal(match(key('F')), 'search');
+  assert.equal(match(key('F', { shiftKey: false })), undefined);
+  assert.equal(match(key('T')), undefined);
+  assert.equal(projectShellActionForKey(key('T'), projectShellBindings(true)), 'newTab');
+  assert.equal(projectShellBindingLabel(projectShellBindings(true).newTab), 'Ctrl+Shift+Enter / Ctrl+Shift+T');
   assert.equal(match(key('Enter', { shiftKey: false })), undefined);
   assert.equal(match(key('Enter', { defaultPrevented: true })), undefined);
   assert.equal(match(key('Enter', { isComposing: true })), undefined);

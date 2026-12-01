@@ -2,7 +2,7 @@ export type ConversationClock = { id: string; lastConversationAt?: string; conve
 
 const validTime = (iso?: string) => iso && Number.isFinite(Date.parse(iso)) ? Date.parse(iso) : undefined;
 
-export function conversationTime(item: ConversationClock, now = Date.now(), language = 'en') {
+export function conversationTime(item: ConversationClock, now = Date.now(), language = 'en', format: 'calendar' | 'relative' = 'calendar') {
   const at = validTime(item.lastConversationAt);
   const zh = language.startsWith('zh');
   // Older hosts omit this field even for sessions with extensive history.
@@ -15,6 +15,11 @@ export function conversationTime(item: ConversationClock, now = Date.now(), lang
   let label: string;
   if (elapsed >= 0 && elapsed < 60_000) label = zh ? '刚刚' : 'Just now';
   else if (elapsed >= 0 && elapsed < 3600_000) label = zh ? `${Math.floor(elapsed / 60_000)} 分钟前` : `${Math.floor(elapsed / 60_000)} min ago`;
+  else if (format === 'relative' && elapsed >= 0 && elapsed < 7 * 86_400_000) {
+    const unit = elapsed < 86_400_000 ? 'hour' : 'day';
+    const count = Math.floor(elapsed / (unit === 'hour' ? 3600_000 : 86_400_000));
+    label = new Intl.RelativeTimeFormat(zh ? 'zh-CN' : 'en', { style: 'short' }).format(-count, unit);
+  }
   else if (sameDay(date, today)) label = clock;
   else if (sameDay(date, yesterday)) label = `${zh ? '昨天' : 'Yesterday'} ${clock}`;
   else if (date.getFullYear() === today.getFullYear()) label = `${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')} ${clock}`;

@@ -71,6 +71,19 @@ export function pathInCode(code: string): FileRef | undefined {
   return accept(path) ? { path, line: lineOf(match[2]) } : undefined;
 }
 
+/** Convert the host's resolved preview path to a project-relative edit target. */
+export function projectRelativeFile(cwd: string, file: string): string | undefined {
+  if (!cwd) return;
+  const windows = /^(?:[a-z]:[\\/]|\\\\|\/\/)/i.test(cwd);
+  const slashes = (p: string) => windows ? p.replace(/\\/g, '/') : p;
+  const root = slashes(cwd).replace(/\/+$/, '') + '/';
+  const full = slashes(file);
+  const compare = (p: string) => windows ? p.toLowerCase() : p;
+  if (!compare(full).startsWith(compare(root))) return;
+  const relative = full.slice(root.length);
+  if (relative.split('/').every(part => part && part !== '.' && part !== '..' && part.toLowerCase() !== '.git') && !relative.includes('\\')) return relative;
+}
+
 /** Absolute paths in text, which relative paths in it may be relative to. */
 export function absoluteDirs(text: string): string[] {
   const out = new Set<string>();

@@ -11,12 +11,13 @@ import { toast } from '@/components/ui/toast';
 import { currentHost } from '@/lib/hosts';
 import { usePrefs } from '@/lib/prefs';
 import { t } from '@/lib/i18n';
+import { DESKTOP } from '@/platform/desktop';
 import { hasFeature, useApp } from '@/store/app';
 import { createProjectShellTerminal, initialShellTerminalState } from './projectShellTerminal';
 import { findOpenProjectShell, useProjectShellWorkspace, type ProjectShellTarget } from './ProjectShellWorkspace';
 import { ProjectShellSearch } from './ProjectShellSearch';
 import { ProjectShellDivider } from './ProjectShellDivider';
-import { defaultProjectShellBindings, projectShellActionForKey, projectShellBindingLabel, type ProjectShellBindings } from './projectShellKeys';
+import { projectShellActionForKey, projectShellBindingLabel, projectShellBindings, type ProjectShellBindings } from './projectShellKeys';
 import { projectShellLabel } from './projectShellLabel';
 import { projectShellLayout, type PaneRect, type SplitDirection } from './projectShellLayout';
 import { isOpenProjectShell, isRunningProjectShell, matchesShellPath } from './projectShellStatus';
@@ -35,7 +36,7 @@ const resizeHandles = [
 const shellTarget = (shell: ProjectShell): ProjectShellTarget => ({ cwd: shell.cwd, shellId: shell.id });
 const searchLabel = () => t('Search terminal output', '搜索终端输出');
 
-export function ProjectShellPanel({ mobile = false, bindings = defaultProjectShellBindings }: { mobile?: boolean; bindings?: ProjectShellBindings }) {
+export function ProjectShellPanel({ mobile = false, bindings = projectShellBindings(DESKTOP) }: { mobile?: boolean; bindings?: ProjectShellBindings }) {
   const backend = useBackend();
   const { target, activeTarget, retainedTargets, targetKey, open, retain, close, pinned, togglePinned, end, shellIdFor, shells, remember, finishRun } = useProjectShellWorkspace();
   const hostName = useApp(s => s.info?.name);
@@ -69,6 +70,7 @@ export function ProjectShellPanel({ mobile = false, bindings = defaultProjectShe
   for (const [key, panes] of groups) {
     panes.sort((a, b) => Number(b.id === key) - Number(a.id === key) || Number(Boolean(a.splitDirection)) - Number(Boolean(b.splitDirection)));
   }
+  const tabs = [...groups.values()];
   const activePanes = (activeGroup && groups.get(activeGroup)) || [];
   const legacyDirection = (activeGroup && localDirections[activeGroup]) || activePanes.find(pane => pane.splitDirection)?.splitDirection;
   const layout = projectShellLayout(mobile ? [] : activePanes, legacyDirection, activeGroup ? splitRatios[activeGroup] : undefined);
@@ -138,10 +140,29 @@ export function ProjectShellPanel({ mobile = false, bindings = defaultProjectShe
       element.closest('input, [contenteditable], [role="menu"]') ||
       (element instanceof HTMLTextAreaElement && !element.classList.contains('xterm-helper-textarea'))) return;
     const action = projectShellActionForKey(event.nativeEvent, bindings);
-    if (!action || (action === 'newTab' ? !canAdd : !canSplit)) return;
+    if (!action) return;
+    let run: (() => void) | undefined;
+    switch (action) {
+      case 'newTab': if (canAdd) run = () => add(); break;
+      case 'splitColumns': if (canSplit) run = () => add('columns'); break;
+      case 'splitRows': if (canSplit) run = () => add('rows'); break;
+      case 'nextPane': if (!busy && activePanes.length > 1) run = focusNext; break;
+      case 'previousTab':
+      case 'nextTab':
+        if (!busy && tabs.length > 1) run = () => {
+          const index = tabs.indexOf(activePanes);
+          const offset = action === 'previousTab' ? -1 : 1;
+          open(shellTarget(tabs[(index + offset + tabs.length) % tabs.length][0]));
+        };
+        break;
+      case 'search':
+        if (activeShell?.runId) run = () => setSearchTarget(target);
+        break;
+    }
+    if (!run) return;
     event.preventDefault();
     event.stopPropagation();
-    if (!event.repeat) add(action === 'newTab' ? undefined : action === 'splitColumns' ? 'columns' : 'rows');
+    if (!event.repeat) run();
   };
   const reorient = (direction: SplitDirection) => {
     if (!activeGroup || !activeId) return;
@@ -184,10 +205,12 @@ export function ProjectShellPanel({ mobile = false, bindings = defaultProjectShe
   const pinLabel = t('Pin terminal panel', '固定终端面板');
   const pinHint = pinned ? t('Unpin terminal panel', '取消固定终端面板') : pinLabel;
   const newLabel = t('New terminal', '新建终端');
+  const nextPaneLabel = t('Focus next pane', '切换到下一个窗格');
   const shortcutTitle = (label: string, binding: ProjectShellBindings[keyof ProjectShellBindings]) =>
     [label, projectShellBindingLabel(binding)].filter(Boolean).join(' · ');
   return <section ref={region} data-terminal id="project-shell-panel" hidden={!target} tabIndex={-1}
     aria-label={t('Project terminal', '项目终端')} onKeyDownCapture={onShortcut}
+    aria-keyshortcuts={tabs.length > 1 ? [bindings.previousTab, bindings.nextTab].map(binding => projectShellBindingLabel(binding, true)).filter(Boolean).join(' ') || undefined : undefined}
     style={floating && frame ? { left: frame.x, top: frame.y, width: frame.width, height: frame.height } : undefined}
     className={cn('absolute z-30 min-h-0 flex-col overflow-hidden bg-background outline-none', target && 'flex', mobile
       ? 'inset-0 pb-[env(safe-area-inset-bottom)]' : maximized ? 'inset-0' : 'rounded-xl border border-border shadow-xl', floating && !frame && 'inset-x-3 bottom-3 h-[min(62%,30rem)]')}>
@@ -232,7 +255,9 @@ export function ProjectShellPanel({ mobile = false, bindings = defaultProjectShe
         })}
         {tabsEnabled && <ContextMenu>
           <ContextMenuTrigger asChild><div className="min-w-0 flex-1" /></ContextMenuTrigger>
-          <ContextMenuContent><ContextMenuItem disabled={!canAdd} onSelect={() => add()}><Plus />{newLabel}</ContextMenuItem></ContextMenuContent>
+          <ContextMenuContent><ContextMenuItem disabled={!canAdd} onSelect={() => add()}><Plus />{newLabel}
+            <span className="ml-auto text-ui-xs text-foreground-subtle">{projectShellBindingLabel(bindings.newTab)}</span>
+          </ContextMenuItem></ContextMenuContent>
         </ContextMenu>}
       </div>
       {tabsEnabled && <Button type="button" variant="ghost" size="icon-sm" disabled={!canAdd} title={shortcutTitle(newLabel, bindings.newTab)} aria-label={newLabel}
@@ -245,9 +270,11 @@ export function ProjectShellPanel({ mobile = false, bindings = defaultProjectShe
         title={shortcutTitle(label, binding)} aria-label={label} aria-keyshortcuts={projectShellBindingLabel(binding, true)}
         disabled={!canSplit} onClick={() => add(axis)}><Icon /></Button>)}
       {activePanes.length > 1 && <Button type="button" variant="ghost" size="icon-sm" disabled={busy}
-        aria-label={t('Focus next pane', '切换到下一个窗格')} title={t('Focus next pane', '切换到下一个窗格')} onClick={focusNext}><ArrowRightLeft /></Button>}
+        aria-label={nextPaneLabel} title={shortcutTitle(nextPaneLabel, bindings.nextPane)}
+        aria-keyshortcuts={projectShellBindingLabel(bindings.nextPane, true)} onClick={focusNext}><ArrowRightLeft /></Button>}
       <Button type="button" variant={searchTarget === target ? 'secondary' : 'ghost'} size="icon-sm"
-        title={searchLabel()} aria-label={searchLabel()} aria-expanded={searchTarget === target} disabled={!activeShell?.runId}
+        title={shortcutTitle(searchLabel(), bindings.search)} aria-label={searchLabel()}
+        aria-keyshortcuts={projectShellBindingLabel(bindings.search, true)} aria-expanded={searchTarget === target} disabled={!activeShell?.runId}
         onClick={() => setSearchTarget(searchTarget === target ? undefined : target)}><Search /></Button>
     </div>}
     <div data-project-shell-layout={layout.direction ?? 'single'} className="relative min-h-0 flex-1">

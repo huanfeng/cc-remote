@@ -1,12 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useBackend } from '@/backend/backend';
+import { toast } from '@/components/ui/toast';
 import type { ProjectShell } from '@/backend/types';
 import { hostKey } from '@/lib/hosts';
 import { overlayHistory } from '@/lib/overlayHistory';
 import { usePrefs } from '@/lib/prefs';
 import { DESKTOP } from '@/platform/desktop';
 import { hasFeature, selectionKey, useApp, useSelectedSession } from '@/store/app';
-import { matchesProjectShellShortcut } from './projectShellKeys';
+import { matchesProjectShellShortcut, projectShellActionForKey, projectShellBindings } from './projectShellKeys';
 import { isOpenProjectShell, matchesShellPath, shellPathKey } from './projectShellStatus';
 
 export interface ProjectShellTarget { cwd: string; shellId?: string; runId?: string }
@@ -84,6 +85,7 @@ function ProjectShellWorkspaceStateProvider({ enabled, selectionId, cwd, mobile,
   const lastTarget = panel?.active ?? null;
   const retainedTargets = panel?.tabs.map(tab => tab.target) ?? [];
   const target = panel?.visible ? panel.active : null;
+  const creating = useRef(false);
   const focusBefore = useRef<HTMLElement | null>(null);
   const focusRestore = useRef<number>(0);
   const previousSelection = useRef(selectionId);
@@ -254,6 +256,24 @@ function ProjectShellWorkspaceStateProvider({ enabled, selectionId, cwd, mobile,
     const onKey = (event: KeyboardEvent) => {
       const app = useApp.getState();
       if (app.surface || app.drawerOpen || document.querySelector('[aria-modal="true"][data-state="open"]')) return;
+      const element = event.target;
+      if (cwd && hasFeature(app.info, 'project-shell-tabs') && element instanceof HTMLElement &&
+        element.closest('[data-terminal]') && !element.closest('#project-shell-panel, input, [contenteditable], [role="menu"]') &&
+        projectShellActionForKey(event, projectShellBindings(DESKTOP)) === 'newTab') {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat && !creating.current) {
+          creating.current = true;
+          void backend.startProjectShell({ cwd, create: true }).then(shell => {
+            remember(shell, cwd);
+            const next = { cwd: shell.cwd, shellId: shell.id, runId: shell.runId };
+            if (previousSelection.current === selectionId) open(next);
+            else retain(next, false);
+          }).catch(error => toast(error instanceof Error ? error.message : String(error), { variant: 'warning' }))
+            .finally(() => { creating.current = false; });
+        }
+        return;
+      }
       if (!matchesProjectShellShortcut(event, usePrefs.getState().projectShellShortcut, DESKTOP) || (!cwd && !lastTarget)) return;
       event.preventDefault();
       event.stopPropagation();
@@ -264,7 +284,7 @@ function ProjectShellWorkspaceStateProvider({ enabled, selectionId, cwd, mobile,
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [close, cwd, enabled, lastTarget, open, target]);
+  }, [backend, close, cwd, enabled, lastTarget, open, remember, retain, selectionId, target]);
 
   return <ProjectShellWorkspaceContext.Provider value={{
     enabled, pinned, target, activeTarget: lastTarget, retainedTargets, shells, shellListState,

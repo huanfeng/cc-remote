@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"cc-remote/internal/claude"
@@ -47,15 +48,25 @@ type terminalSession struct {
 	codexAccountID string
 	// hookToken is what its hooks authenticate with, for their own endpoints
 	// only: Claude Code and every command it runs can read the hook files.
-	hookToken           string
-	runner              *terminal.Runner
-	conn                *channelConnection
-	cleaned             chan struct{}
-	dir                 string // per-session config (hook settings, ask.json)
-	send                chan string
-	withdraw            chan chan []string // the writer takes the queued messages back (see withdrawQueued)
-	queued              []terminalQueued   // web messages not yet in the transcript
-	scan                int                // transcript user messages already matched
+	hookToken string
+	runner    *terminal.Runner
+	conn      *channelConnection
+	cleaned   chan struct{}
+	dir       string // per-session config (hook settings, ask.json)
+	send      chan string
+	withdraw  chan chan []string // the writer takes the queued messages back (see withdrawQueued)
+	queued    []terminalQueued   // web messages not yet in the transcript
+	// The private reader and its epoch are serialized across the ticker and Stop
+	// hooks. The applied epoch, counts and transcript state are guarded by s.mu.
+	historyMu           sync.Mutex
+	history             claude.TerminalHistory
+	readerEpoch         uint64
+	historyEpoch        uint64
+	historyApply        transcriptApplyState
+	historyUsers        int
+	historyEvents       int
+	historyReady        bool
+	historyRetry        bool
 	lastStop            time.Time
 	closing             bool
 	prompts             int           // UserPromptSubmit hooks seen
@@ -72,7 +83,6 @@ type terminalSession struct {
 	resumeKey           string
 	resumeID            string
 	resumeGone          time.Time
-	errorScan           int
 	turnStarted         time.Time
 	turnFailed          bool
 	compacting          string // Claude's PreCompact trigger until completion or interruption
@@ -143,9 +153,9 @@ func (s *Server) terminalLocked(x store.Session) (*terminalSession, error) {
 	// Claude Code writes the transcript with the first message: a session
 	// that never got one has nothing to resume.
 	if _, events, err := claude.NativeHistory(s.cfg.ClaudeConfigDir, ts.claudeID); err == nil {
-		ts.errorScan = len(events)
+		ts.historyEvents = len(events)
 		args = append(args, "--resume", ts.claudeID)
-		ts.scan = countUsers(events) // web messages match only new transcript entries
+		ts.historyUsers = countUsers(events) // web messages match only new transcript entries
 	} else {
 		args = append(args, "--session-id", ts.claudeID)
 	}
@@ -604,38 +614,81 @@ func (s *Server) markViewed(r *http.Request, id string) {
 }
 
 func (s *Server) syncTerminal(ts *terminalSession) {
+	ts.historyMu.Lock()
+	defer ts.historyMu.Unlock()
+
 	s.mu.Lock()
-	claudeID := ts.claudeID
+	claudeID, epoch := ts.claudeID, ts.historyEpoch
 	ts.conn.seen = time.Now()
 	s.mu.Unlock()
-	n, events, err := claude.NativeHistory(s.cfg.ClaudeConfigDir, claudeID)
+	if ts.readerEpoch != epoch {
+		ts.history = claude.TerminalHistory{}
+		ts.readerEpoch = epoch
+	}
+	n, events, reset, changed, err := ts.history.Read(s.cfg.ClaudeConfigDir, claudeID)
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if ts.claudeID != claudeID || s.terminals[ts.id] != ts {
+	if ts.historyEpoch != epoch || ts.claudeID != claudeID || s.terminals[ts.id] != ts {
 		return
 	}
-	if err != nil {
-		s.syncTerminalFailureLocked(ts, nil, false)
-		return // screen-only errors can precede the first transcript record
+	if changed && err == nil {
+		if reset {
+			ts.historyApply = newTranscriptApplyState()
+		}
+		if err := s.applyTranscriptDeltaLocked(ts.conn, n, events, ts.historyApply); err != nil {
+			log.Printf("sync Claude transcript %s: %v", ts.id, err)
+			// The reader advanced but the database may have recorded only part
+			// of this batch. Rebuild and retry using the same idempotency keys.
+			ts.history = claude.TerminalHistory{}
+			ts.historyRetry = true
+			return
+		}
+		if reset {
+			skipUsers, skipEvents := ts.historyUsers, ts.historyEvents
+			// A new /resume target or a rewritten transcript can contain old
+			// messages identical to a pending paste. Only later appends may
+			// acknowledge them.
+			if skipUsers < 0 || (ts.historyReady && !ts.historyRetry) {
+				skipUsers = countUsers(events)
+			}
+			if ts.historyReady && !ts.historyRetry {
+				skipEvents = len(events)
+			}
+			ts.historyUsers, ts.historyEvents = 0, 0
+			ts.matchTerminalTranscriptLocked(events, skipUsers)
+			s.syncTerminalFailureLocked(ts, events[min(skipEvents, len(events)):])
+		} else {
+			ts.matchTerminalTranscriptLocked(events, 0)
+			s.syncTerminalFailureLocked(ts, events)
+		}
+		ts.historyEvents += len(events)
+		ts.historyReady, ts.historyRetry = true, false
+	} else {
+		// Screen-only errors can precede the first transcript record.
+		s.syncTerminalFailureLocked(ts, nil)
 	}
-	s.applyTranscriptLocked(ts.conn, n, events)
-	// Web messages leave the queue once the transcript shows them.
-	var users []string
-	for _, e := range events {
-		if e.Kind == "user" {
-			users = append(users, normalizePrompt(e.Text))
+	if err == nil && len(ts.queued) > 0 && ts.queued[0].held {
+		if x, err := s.store.Get(ts.id); err == nil && x.Status != "running" && x.Status != "waiting" && x.Status != "failed" {
+			s.drainTerminalQueueLocked(ts)
 		}
 	}
-	if ts.scan < 0 { // switched transcripts (/resume): only new entries count
-		ts.scan = len(users)
-	}
-	// Messages are pasted in order: once one shows, those before it went in
-	// too, even if their text does not match (it must not hold up the rest).
-	for i := ts.scan; i < len(users) && len(ts.queued) > 0; i++ {
+}
+
+// Messages are pasted in order. A matched paste consumes older pastes, but
+// held messages preceding an explicitly promoted item have not been sent.
+func (ts *terminalSession) matchTerminalTranscriptLocked(events []claude.Event, skipUsers int) {
+	for _, event := range events {
+		if event.Kind != "user" {
+			continue
+		}
+		ts.historyUsers++
+		if ts.historyUsers <= skipUsers || len(ts.queued) == 0 {
+			continue
+		}
+		want := normalizePrompt(event.Text)
 		for j, q := range ts.queued {
-			if !q.held && users[i] == normalizePrompt(q.text) {
-				// Older native pastes are consumed too, but host-held
-				// messages before an explicitly promoted item have not run.
+			if !q.held && want == normalizePrompt(q.text) {
 				remaining := make([]terminalQueued, 0, len(ts.queued))
 				for _, before := range ts.queued[:j] {
 					if before.held {
@@ -643,14 +696,9 @@ func (s *Server) syncTerminal(ts *terminalSession) {
 					}
 				}
 				ts.queued = append(remaining, ts.queued[j+1:]...)
-				ts.scan = i + 1
 				break
 			}
 		}
-	}
-	s.syncTerminalFailureLocked(ts, events, true)
-	if x, err := s.store.Get(ts.id); err == nil && x.Status != "running" && x.Status != "waiting" && x.Status != "failed" {
-		s.drainTerminalQueueLocked(ts)
 	}
 }
 
@@ -889,8 +937,10 @@ func (s *Server) terminalHook(w http.ResponseWriter, r *http.Request) {
 				if s.channels[ts.claudeID] == ts.conn {
 					delete(s.channels, ts.claudeID)
 				}
-				ts.claudeID, ts.scan = next, -1
-				ts.errorScan = 0
+				ts.claudeID = next
+				ts.historyEpoch++
+				ts.historyUsers, ts.historyEvents = -1, 0
+				ts.historyReady, ts.historyRetry = false, false
 				ts.compacting = ""
 				s.resetTerminalFailureLocked(ts)
 				// /clear leaves no mark in either transcript: show where the context restarted.
