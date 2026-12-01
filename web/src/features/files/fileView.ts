@@ -3,6 +3,7 @@ import { basename, fileKind, languageOf, type FileKind } from '../../domain/file
 
 /** Text files larger than this open as plain text, without rendering or highlighting. */
 export const MAX_RENDER_BYTES = 2 << 20;
+export const MAX_EDIT_BYTES = 2 << 20;
 /** Highlighting a long file blocks the page; past this it is shown plain. */
 export const MAX_HIGHLIGHT_BYTES = 512 << 10;
 

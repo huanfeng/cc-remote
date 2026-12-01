@@ -413,19 +413,48 @@ func questionTexts(input json.RawMessage) []string {
 // s.mu: a snapshot is a prefix of any later one and recording is idempotent, so
 // an older snapshot applied late adds nothing.
 func (s *Server) applyTranscriptLocked(c *channelConnection, n claude.NativeSession, events []claude.Event) {
-	_ = s.store.SetConversationTime(c.sessionID, n.LastConversationAt, n.ConversationTimeEstimated)
+	if err := s.applyTranscriptDeltaLocked(c, n, events, newTranscriptApplyState()); err != nil {
+		log.Printf("sync Claude transcript %s: %v", c.sessionID, err)
+	}
+}
+
+type transcriptToolCall struct {
+	name  string
+	input json.RawMessage
+}
+
+// Keep occurrence counts for the existing database keys and details only for
+// tool calls still waiting for their result.
+type transcriptApplyState struct {
+	occurrences   map[string]int
+	legacyReplies map[string]int
+	openTools     map[string]transcriptToolCall
+}
+
+func newTranscriptApplyState() transcriptApplyState {
+	return transcriptApplyState{
+		occurrences:   make(map[string]int),
+		legacyReplies: make(map[string]int),
+		openTools:     make(map[string]transcriptToolCall),
+	}
+}
+
+func (s *Server) applyTranscriptDeltaLocked(c *channelConnection, n claude.NativeSession, events []claude.Event, state transcriptApplyState) error {
+	if err := s.store.SetConversationTime(c.sessionID, n.LastConversationAt, n.ConversationTimeEstimated); err != nil {
+		return err
+	}
 	if n.Title != "Claude session" {
-		_ = s.store.SetTitle(c.sessionID, n.Title)
+		if err := s.store.SetTitle(c.sessionID, n.Title); err != nil {
+			return err
+		}
 	}
 	if !c.synced {
-		c.synced = true
 		c.legacy = s.store.TranscriptFlag(c.sessionID, store.LegacyTasksKey)
-		_ = s.store.MarkTranscript(c.sessionID, store.TranscriptV2Key)
+		if err := s.store.MarkTranscript(c.sessionID, store.TranscriptV2Key); err != nil {
+			return err
+		}
+		c.synced = true
 	}
-	occurrences := map[string]int{}
-	legacyReplies := map[string]int{}
-	toolNames := map[string]string{}
-	toolInputs := map[string]json.RawMessage{}
 	for _, ev := range events {
 		var tool struct {
 			ID        string          `json:"id"`
@@ -433,53 +462,70 @@ func (s *Server) applyTranscriptLocked(c *channelConnection, n claude.NativeSess
 			ToolUseID string          `json:"tool_use_id"`
 			Input     json.RawMessage `json:"input"`
 		}
-		_ = json.Unmarshal(ev.Payload, &tool)
-		if ev.Kind == "tool" {
-			toolNames[tool.ID] = tool.Name
-			toolInputs[tool.ID] = tool.Input
+		if ev.Kind == "tool" || ev.Kind == "tool_result" {
+			_ = json.Unmarshal(ev.Payload, &tool)
+		}
+		if ev.Kind == "tool" && tool.ID != "" {
+			state.openTools[tool.ID] = transcriptToolCall{name: tool.Name, input: tool.Input}
 		}
 		// Transcripts of sessions migrated from the retired shared mode carry web
 		// prompts as <channel> tags; the web already recorded those messages.
 		if ev.Kind == "user" && strings.HasPrefix(strings.TrimSpace(ev.Text), "<channel ") {
 			continue
 		}
-		key := transcriptEventKey(c.keyPrefix, ev, occurrences)
+		key := transcriptEventKey(c.keyPrefix, ev, state.occurrences)
 		if ev.Kind == "assistant" || ev.Kind == "error" {
 			oldHash := sha256.Sum256(append([]byte("assistant\x00"+ev.Text+"\x00"), ev.Payload...))
 			oldKey := hex.EncodeToString(oldHash[:])
-			legacyReplies[oldKey]++
-			oldKey = fmt.Sprintf("%s%s:%d", c.keyPrefix, oldKey, legacyReplies[oldKey])
+			state.legacyReplies[oldKey]++
+			oldKey = fmt.Sprintf("%s%s:%d", c.keyPrefix, oldKey, state.legacyReplies[oldKey])
 			if ev.Kind == "error" && s.store.TranscriptFlag(c.sessionID, oldKey) {
 				// Older hosts imported synthetic API errors as assistant replies.
-				_ = s.store.MarkTranscript(c.sessionID, key)
+				if err := s.store.MarkTranscript(c.sessionID, key); err != nil {
+					return err
+				}
 				continue
 			}
 		}
 		if c.legacy && (ev.Kind == "status" || ev.Kind == "teammate") {
 			// Old history the earlier host showed without them (teammate
 			// messages as user turns, which the web splits).
-			_ = s.store.MarkTranscript(c.sessionID, key)
+			if err := s.store.MarkTranscript(c.sessionID, key); err != nil {
+				return err
+			}
 			continue
 		}
 		if ts := s.terminals[c.sessionID]; ev.Kind == "error" && ts != nil && ts.turnFailed && flatText(ev.Text) == flatText(ts.failureMessage) {
 			// A screen-only diagnostic may reach the transcript on a later tick.
-			_ = s.store.MarkTranscript(c.sessionID, key)
+			if err := s.store.MarkTranscript(c.sessionID, key); err != nil {
+				return err
+			}
 			continue
 		}
-		added, e := s.store.RecordTranscriptAt(c.sessionID, key, ev.Kind, ev.Text, ev.Payload, ev.CreatedAt)
-		if added && e == nil && ev.Kind == "tool_result" {
-			// Backstop for a hook that missed the terminal answer: the question is over.
-			for id, p := range s.requests {
-				if p.connection == c && !p.noBackstop && (p.useID == "" || p.useID == tool.ToolUseID) && toolNames[tool.ToolUseID] == p.toolName && sameCall(p, toolInputs[tool.ToolUseID]) {
-					s.finishSharedLocked(id, p, "terminal")
+		added, err := s.store.RecordTranscriptAt(c.sessionID, key, ev.Kind, ev.Text, ev.Payload, ev.CreatedAt)
+		if err != nil {
+			return err
+		}
+		if ev.Kind == "tool_result" {
+			call := state.openTools[tool.ToolUseID]
+			delete(state.openTools, tool.ToolUseID)
+			if added {
+				// Backstop for a hook that missed the terminal answer: the question is over.
+				for id, p := range s.requests {
+					if p.connection == c && !p.noBackstop && (p.useID == "" || p.useID == tool.ToolUseID) && call.name == p.toolName && sameCall(p, call.input) {
+						s.finishSharedLocked(id, p, "terminal")
+					}
 				}
 			}
 		}
 	}
 	if c.legacy {
+		if err := s.store.ClearTranscriptFlag(c.sessionID, store.LegacyTasksKey); err != nil {
+			return err
+		}
 		c.legacy = false
-		_ = s.store.ClearTranscriptFlag(c.sessionID, store.LegacyTasksKey)
 	}
+	return nil
 }
 
 func transcriptEventKey(prefix string, ev claude.Event, occurrences map[string]int) string {
