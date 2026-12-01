@@ -91,8 +91,10 @@ export class HttpClient {
   }
 
   /** A request whose body the caller reads (files, attachments); errors are mapped, never cached. */
-  async raw(path: string, o: { method?: string; signal?: AbortSignal; okStatuses?: number[] } = {}): Promise<Response> {
-    const response = await this.send(path, { method: o.method ?? 'GET', headers: this.authHeaders(), signal: o.signal });
+  async raw(path: string, o: { method?: string; signal?: AbortSignal; okStatuses?: number[]; textBody?: string } = {}): Promise<Response> {
+    const headers = this.authHeaders();
+    if (o.textBody !== undefined) headers['Content-Type'] = 'text/plain; charset=utf-8';
+    const response = await this.send(path, { method: o.method ?? 'GET', headers, signal: o.signal, body: o.textBody });
     if (!response.ok && !o.okStatuses?.includes(response.status)) throw await this.error(response);
     return response;
   }

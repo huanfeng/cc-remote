@@ -5,29 +5,31 @@
 // stack; a new `path` from the surface store is pushed onto it as well.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Dialog as DialogPrimitive } from 'radix-ui';
-import { ArrowLeft, Download, ExternalLink, FileCode2, FileImage, FileText, FileWarning, MessageSquarePlus, PanelRightOpen, X } from 'lucide-react';
+import { ArrowLeft, Download, ExternalLink, FileCode2, FileImage, FileText, FileWarning, MessageSquarePlus, PanelRightOpen, Pencil, X } from 'lucide-react';
 import { useBackend } from '@/backend/backend';
 import type { FileContent } from '@/backend/types';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { toast } from '@/components/ui/toast';
-import { ConfirmDialog } from '@/features/dialogs/common';
+import { ConfirmDialog, CopyButton } from '@/features/dialogs/common';
+import { hasFeature, useApp } from '@/store/app';
 import { apiBase } from '@/lib/hosts';
 import { canUseLocalPaths, isAbsoluteLocalPath, openLocalPath } from '@/platform/pathActions';
 import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/components/lib/utils';
-import { basename, dirname, type FileRef } from '@/domain/filePaths';
+import { basename, dirname, projectRelativeFile, type FileRef } from '@/domain/filePaths';
 import { useIsMobile } from '@/lib/hooks';
 import { t } from '@/lib/i18n';
 import { Markdown, MarkdownFiles } from '@/features/markdown/Markdown';
 import { MarkdownImages, useImageResolver } from '@/features/markdown/images';
 import { CodeView } from './CodeView';
 import { ImageView } from './ImageView';
+import { EditTextFileDialog } from './EditTextFileDialog';
 import { PathMenu } from './PathMenu';
 import { ViewerIconButton } from './ViewerIconButton';
 import { fileDockStore, fileEntryKey, type FileEntry } from './fileDockState';
 import { fileLineReference, type FileReference } from './fileReference';
-import { MAX_RENDER_BYTES, dirOf, formatBytes, resolveProjectPath, shikiLang, splitLine, svgDataUrl, viewKind } from './fileView';
+import { MAX_EDIT_BYTES, MAX_RENDER_BYTES, dirOf, formatBytes, resolveProjectPath, shikiLang, splitLine, svgDataUrl, viewKind } from './fileView';
 
 export function FileViewer({ sessionId, path, base, onClose }: { sessionId: string; path: string; base?: string[]; onClose: () => void }) {
   const backend = useBackend();
@@ -113,11 +115,18 @@ export function FilePane({ sessionId, entry, mobile, initialSource, onBack, onOp
   }, [backend, sessionId, requested, entry, attempt]);
   const images = useImageResolver(sessionId, entry.scope === 'project' ? entry.path : undefined);
 
+  const cwd = useApp(state => state.sessions.find(session => session.id === sessionId)?.cwd) ?? '';
+  const canEditText = useApp(state => hasFeature(state.info, 'project-text-edit'));
+  const [editing, setEditing] = useState<string>();
   const file = loaded?.file;
   const shownPath = file?.path || requested;
   const referencePath = entry.scope === 'project' ? requested : shownPath;
   const name = basename(shownPath);
   const kind = file ? viewKind(file) : undefined;
+  const text = kind === 'binary' || kind === 'too-large' ? undefined : file?.text;
+  const editPath = canEditText && text !== undefined && (file?.size ?? text.length) <= MAX_EDIT_BYTES
+    ? entry.scope === 'project' ? requested : projectRelativeFile(cwd, shownPath)
+    : undefined;
   const fileSize = file?.size === undefined ? undefined : formatBytes(file.size);
   const large = !!file?.text && Math.max(file.size ?? 0, file.text.length) > MAX_RENDER_BYTES;
   const Title = onDock ? DialogTitle : 'h2';
@@ -238,6 +247,9 @@ export function FilePane({ sessionId, entry, mobile, initialSource, onBack, onOp
             ))}
           </div>
         )}
+        {text !== undefined && <CopyButton text={text} label={t('Copy file contents', '复制文件内容')} size="icon-md" className={iconClass} />}
+        {editPath && <ViewerIconButton label={t('Edit file', '编辑文件')} className={iconClass}
+          onClick={() => setEditing(editPath)}><Pencil /></ViewerIconButton>}
         <PathMenu path={shownPath} onOpenFile={canOpenFile ? () => setConfirmPath(shownPath) : undefined} />
         {onReference && file && <ViewerIconButton label={t('Reference file path in chat', '引用文件路径到对话')} className={iconClass}
           onClick={() => onReference({ path: referencePath })}><MessageSquarePlus aria-hidden /></ViewerIconButton>}
@@ -253,6 +265,8 @@ export function FilePane({ sessionId, entry, mobile, initialSource, onBack, onOp
         </>}
       </header>
       <div className="relative min-h-0 flex-1">{body}</div>
+      {editing && <EditTextFileDialog sessionId={sessionId} path={editing} mobile={mobile}
+        onClose={() => setEditing(undefined)} onSaved={() => setAttempt(value => value + 1)} />}
       <ConfirmDialog open={canOpenFile && confirmPath === shownPath} busy={opening}
         onOpenChange={open => { if (!open && !opening) setConfirmPath(undefined); }}
         title={t('Open this file on your computer?', '在本机打开此文件？')}

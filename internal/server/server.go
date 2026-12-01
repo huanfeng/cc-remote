@@ -123,6 +123,7 @@ type Server struct {
 	origins           atomic.Pointer[[]string] // allowed web frontends once reloaded (cors.go)
 	reloadMu          sync.Mutex               // one reload at a time, so listen ends up current
 	files             fileRoots
+	projectFileMu     sync.Mutex
 	runs              map[string]*execution
 	procs             map[string]*sessionRuntime
 	terminals         map[string]*terminalSession // running terminal sessions by session ID
@@ -257,6 +258,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/sessions/{id}/file", s.file)
 	mux.HandleFunc("POST /api/sessions/{id}/file/link", s.fileLink)
 	mux.HandleFunc("GET /api/sessions/{id}/project-files", s.projectFiles)
+	mux.HandleFunc("GET /api/sessions/{id}/project-files/text", s.projectTextFile)
+	mux.HandleFunc("PUT /api/sessions/{id}/project-files/text", s.projectTextFile)
 	mux.HandleFunc("GET /api/sessions/{id}/project-files/search", s.projectFileSearch)
 	mux.HandleFunc("GET /api/sessions/{id}/project-git", s.projectGitChanges)
 	mux.HandleFunc("GET /api/sessions/{id}/project-git/diff", s.projectGitDiff)

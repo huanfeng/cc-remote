@@ -84,6 +84,25 @@ const ev = (seq, kind = 'assistant') => ({ seq, kind, text: `e${seq}`, createdAt
 const fast = { sessions: 15, transcript: 15, usage: 15 };
 const make = (host, extra = {}) => new HttpBackend({ baseUrl: '', token: 'tok', lang: 'en', fetch: host.fetch, intervals: fast, ...extra });
 
+test('project text saves send UTF-8 text including an empty file and its revision', async () => {
+  const log = [];
+  const backend = make({ fetch: async (input, init) => {
+    const url = new URL(input, 'https://host.test');
+    log.push({ url, method: init.method, text: init.body, type: init.headers['Content-Type'] });
+    return init.method === 'PUT' ? new Response(null, { status: 204 }) : Response.json({ text: '\uFEFFnew\r\n', revision: 'abc' });
+  } });
+  const path = 'docs/file & notes.txt';
+  assert.deepEqual(await backend.readProjectText('s1', path), { text: '\uFEFFnew\r\n', revision: 'abc' });
+  await backend.saveProjectText('s1', path, 'abc', '');
+  assert.equal(log[0].url.pathname, '/api/sessions/s1/project-files/text');
+  assert.equal(log[0].url.searchParams.get('path'), path);
+  assert.equal(log[1].url.searchParams.get('path'), path);
+  assert.equal(log[1].url.searchParams.get('revision'), 'abc');
+  assert.equal(log[1].text, '');
+  assert.equal(log[1].type, 'text/plain; charset=utf-8');
+  backend.dispose();
+});
+
 test('renaming a session sends its title and refreshes the watched list', async () => {
   let title = 'Original';
   const host = fakeHost((method, path, body) => {

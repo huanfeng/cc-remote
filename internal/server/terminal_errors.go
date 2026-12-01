@@ -10,26 +10,23 @@ import (
 // A failed request can leave Claude Code alive at the prompt without a Stop
 // hook. Explicit transcript diagnostics are preferred; model validation and
 // expired-login screens are fallbacks for errors Claude Code does not persist.
-func (s *Server) syncTerminalFailureLocked(ts *terminalSession, events []claude.Event, haveTranscript bool) {
-	if haveTranscript {
-		for _, event := range events[min(ts.errorScan, len(events)):] {
-			if at, err := time.Parse(time.RFC3339Nano, event.CreatedAt); err == nil && at.Before(ts.turnStarted) {
-				continue
-			}
-			switch event.Kind {
-			case "error":
-				ts.pendingError = strings.TrimSpace(event.Text)
-			case "user", "assistant", "tool":
-				ts.pendingError = ""
-			}
+func (s *Server) syncTerminalFailureLocked(ts *terminalSession, events []claude.Event) {
+	for _, event := range events {
+		if at, err := time.Parse(time.RFC3339Nano, event.CreatedAt); err == nil && at.Before(ts.turnStarted) {
+			continue
 		}
-		ts.errorScan = len(events)
+		switch event.Kind {
+		case "error":
+			ts.pendingError = strings.TrimSpace(event.Text)
+		case "user", "assistant", "tool":
+			ts.pendingError = ""
+		}
 	}
 	message, version := ts.runner.ModelError()
 	if message == "" {
 		ts.ignoredModelError = ""
 	}
-	if ts.turnFailed {
+	if ts.turnFailed || (message == "" && ts.pendingError == "") {
 		return
 	}
 	x, err := s.store.Get(ts.id)

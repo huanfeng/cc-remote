@@ -21,6 +21,15 @@ test('conversation time distinguishes recent, calendar dates, missing and estima
   assert.equal(estimated.iso, iso(60_000));
 });
 
+test('sidebar relative time shows minutes, hours and days with the full local timestamp available', () => {
+  const relative = (offset, language) => conversationTime({ id: 'a', lastConversationAt: iso(offset) }, now, language, 'relative');
+  assert.equal(relative(-5 * 60_000, 'zh').label, '5 分钟前');
+  assert.equal(relative(-2 * 3600_000, 'zh').label, '2小时前');
+  assert.equal(relative(-2 * 86_400_000, 'en').label, '2 days ago');
+  assert.equal(relative(-8 * 86_400_000, 'en').label, conversationTime({ id: 'a', lastConversationAt: iso(-8 * 86_400_000) }, now).label);
+  assert.match(relative(-5 * 60_000, 'zh').title, /最后对话.*14:25:00/);
+});
+
 test('sorting ignores administrative updatedAt and keeps active turns stable', () => {
   const active = new Map();
   const old = { id: 'old', status: 'running', lastConversationAt: iso(-120_000), updatedAt: iso(0) };

@@ -6,13 +6,14 @@ import { nanoid } from 'nanoid';
 import { BackendError, type Backend, type ClaudeSettings, type StatuslineOptions, type StatuslineSettings, type StatuslineStyle, type TranscriptUpdate, type Unsubscribe, type UploadOptions } from '../backend';
 import type {
   Attachment, FileContent, ModelContext, NewSessionRequest, PendingRequest, Preferences, Provider, RequestAnswer, SendRequest,
-  ProjectFileListing, ProjectGitChanges, ProjectGitDiff, ProjectGitStage, ProjectShell, ProjectShellStream,
+  ProjectFileListing, ProjectTextFile, ProjectGitChanges, ProjectGitDiff, ProjectGitStage, ProjectShell, ProjectShellStream,
   Session, SessionEvent, SessionForkReply, SessionForkRequest, SessionPatch, TerminalHandlers, TerminalStream, UsageReply, ProfileUsageReply,
   MessageSearchQuery, MessageSearchHit,
 } from '../types';
 import * as fx from './fixtures';
 import { dangerousPermission } from '@/domain/providers';
 import { t } from '@/lib/i18n';
+import { projectRelativeFile } from '@/domain/filePaths';
 import type { SupplierConfigs, SupplierConfigWrite } from '../supplierConfig';
 
 const clone = <T,>(v: T): T => structuredClone(v);
@@ -498,8 +499,30 @@ export class MockBackend implements Backend {
     return { text: `diff --git a/${path} b/${path}\n--- ${from}\n+++ b/${path}\n${body}\n` };
   }
 
-  async readFile(_id: string, path: string): Promise<FileContent> {
+  private editedFiles = new Map<string, ProjectTextFile>();
+
+  private projectTextKey(id: string, path: string) {
+    const cwd = this.sessions.find(session => session.id === id)?.cwd ?? '';
+    return JSON.stringify([cwd || id, projectRelativeFile(cwd, path) ?? path]);
+  }
+
+  async readProjectText(id: string, path: string, signal?: AbortSignal): Promise<ProjectTextFile> {
+    const file = await this.readFile(id, path);
+    signal?.throwIfAborted();
+    if (file.text === undefined) throw new BackendError(t('Only UTF-8 text files can be edited', '仅支持编辑 UTF-8 文本文件'), 415);
+    return this.editedFiles.get(this.projectTextKey(id, path)) ?? { text: file.text, revision: 'initial' };
+  }
+
+  async saveProjectText(id: string, path: string, revision: string, text: string) {
+    const current = await this.readProjectText(id, path);
+    if (current.revision !== revision) throw new BackendError(t('The file changed on disk.', '磁盘上的文件已变更。'), 409);
+    this.editedFiles.set(this.projectTextKey(id, path), { text, revision: nanoid() });
+  }
+
+  async readFile(id: string, path: string): Promise<FileContent> {
     await wait(250);
+    const edited = this.editedFiles.get(this.projectTextKey(id, path));
+    if (edited) return { path, mime: 'text/plain', text: edited.text, size: new TextEncoder().encode(edited.text).length };
     const name = path.split(/[\\/]/).pop() ?? path;
     if (/\.(png|jpe?g|gif|webp|svg)$/i.test(name)) {
       const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="100%" height="100%" fill="#e5e7eb"/><text x="50%" y="50%" font-size="28" text-anchor="middle" fill="#6b7280" font-family="sans-serif">${name}</text></svg>`;

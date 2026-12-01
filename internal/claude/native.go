@@ -270,15 +270,19 @@ var (
 )
 
 type historyEntry struct {
-	mu      sync.Mutex
-	size    int64
-	mod     time.Time
+	mu sync.Mutex
+	transcriptCursor
+	events []Event
+	weight atomic.Int64 // about the bytes events hold; read without mu by the cache
+	used   time.Time    // guarded by historyCache
+}
+
+type transcriptCursor struct {
+	info    os.FileInfo
 	offset  int64 // bytes consumed: complete lines only
 	session NativeSession
-	events  []Event
-	weight  atomic.Int64 // about the bytes events hold; read without mu by the cache
-	used    time.Time    // guarded by historyCache
-	prefix  []byte       // bounded rewrite detection, including replacements that grew
+	prefix  []byte
+	anchor  []byte // bytes ending at offset, to detect rewrites that keep the prefix
 }
 
 // eventWeight is about the memory one event holds.
@@ -297,7 +301,21 @@ func NativeHistory(configDir, id string) (NativeSession, []Event, error) {
 	e := cachedHistory(path)
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	err = e.refresh(path, id)
+	events, reset, _, err := e.read(path, id)
+	if reset || err != nil && e.info == nil {
+		e.events = nil
+		e.weight.Store(0)
+	}
+	if err == nil {
+		if reset {
+			e.events = events
+		} else {
+			e.events = append(e.events, events...)
+		}
+		for _, ev := range events {
+			e.weight.Add(eventWeight(ev))
+		}
+	}
 	trimHistory(path) // its new size may push older sessions out
 	if err != nil {
 		return NativeSession{}, nil, err
@@ -326,6 +344,10 @@ func nativePath(configDir, id string) (string, error) {
 			return known, nil
 		}
 	}
+	return findNativePath(configDir, id)
+}
+
+func findNativePath(configDir, id string) (string, error) {
 	files, err := nativeFileInfos(configDir)
 	if err != nil {
 		return "", err
@@ -391,72 +413,97 @@ func trimHistory(keep string) {
 	historyCache.order = kept
 }
 
-func (e *historyEntry) refresh(path, id string) error {
+// read returns only events parsed during this read. It keeps the parser's
+// metadata and offsets without requiring earlier events to be retained.
+func (c *transcriptCursor) read(path, id string) (events []Event, reset, changed bool, err error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, false, false, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, false, false, os.ErrNotExist
+	}
+	if c.info != nil && info.Size() == c.info.Size() && info.ModTime().Equal(c.info.ModTime()) && os.SameFile(info, c.info) {
+		return nil, false, false, nil
+	}
 	f, err := os.Open(path)
 	if err != nil {
-		return err
+		return nil, false, false, err
 	}
 	defer f.Close()
-	info, err := f.Stat()
+	opened, err := f.Stat()
 	if err != nil {
-		return err
+		return nil, false, false, err
 	}
-	if info.Size() == e.size && info.ModTime().Equal(e.mod) && e.offset > 0 {
-		return nil
+	if !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
+		return nil, false, false, os.ErrNotExist
 	}
+	info = opened
 	prefix := make([]byte, min(info.Size(), 256))
-	_, _ = f.ReadAt(prefix, 0)
-	rewritten := len(prefix) < len(e.prefix) || !bytes.Equal(prefix[:min(len(prefix), len(e.prefix))], e.prefix)
-	if rewritten || info.Size() < e.size || info.Size() == e.size && !info.ModTime().Equal(e.mod) || e.offset == 0 {
-		e.offset, e.events = 0, nil
-		e.weight.Store(0)
-		e.session = NativeSession{ID: id, Title: "Claude session"}
-		// A huge transcript is read from a line start in its last
-		// maxNativeHistory bytes: the recent part is what is wanted.
+	if _, err := f.ReadAt(prefix, 0); err != nil {
+		return nil, false, false, err
+	}
+	reset = c.info == nil || !os.SameFile(info, c.info) || info.Size() <= c.info.Size()
+	if !reset {
+		reset = !bytes.HasPrefix(prefix, c.prefix)
+	}
+	if !reset && len(c.anchor) > 0 {
+		prior := make([]byte, len(c.anchor))
+		if _, err := f.ReadAt(prior, c.offset-int64(len(prior))); err != nil {
+			return nil, false, false, err
+		}
+		reset = !bytes.Equal(prior, c.anchor)
+	}
+
+	// On failure the scanner may have mutated parser metadata. Rebuild it on
+	// the next successful read so callers can replay idempotently.
+	defer func() {
+		if err != nil {
+			*c = transcriptCursor{}
+		}
+	}()
+	offset := c.offset
+	if reset {
+		offset = 0
+		c.session = NativeSession{ID: id, Title: "Claude session"}
 		if info.Size() > maxNativeHistory {
-			start, err := lineStart(f, info.Size()-maxNativeHistory)
+			offset, err = lineStart(f, info.Size()-maxNativeHistory)
 			if err != nil {
-				return err
+				return nil, false, false, err
 			}
-			e.offset, e.session.Truncated = start, true
+			c.session.Truncated = true
 		}
 	}
-	if _, err := f.Seek(e.offset, io.SeekStart); err != nil {
-		return err
+	if _, err = f.Seek(offset, io.SeekStart); err != nil {
+		return nil, false, false, err
 	}
-	scanner := bufio.NewScanner(io.LimitReader(f, info.Size()-e.offset))
+	scanner := bufio.NewScanner(io.LimitReader(f, info.Size()-offset))
 	scanner.Buffer(make([]byte, 64*1024), 16*1024*1024)
-	// Only complete lines are consumed, so offset never includes a partial
-	// last line that Claude is still writing.
-	consumed := e.offset
 	scanner.Split(func(data []byte, atEOF bool) (int, []byte, error) {
 		if i := bytes.IndexByte(data, '\n'); i >= 0 {
-			consumed += int64(i) + 1
+			offset += int64(i) + 1
 			return i + 1, data[:i], nil
 		}
 		if atEOF && len(data) > 0 && json.Valid(bytes.TrimSpace(data)) {
-			consumed += int64(len(data)) // a complete last line without newline
+			offset += int64(len(data)) // a complete last line without newline
 			return len(data), data, nil
 		}
 		return 0, nil, nil // a partial last line waits for the next read
 	})
 	for scanner.Scan() {
-		for _, ev := range transcriptEvents(scanner.Bytes(), &e.session) {
-			e.events = append(e.events, ev)
-			e.weight.Add(eventWeight(ev))
-		}
+		events = append(events, transcriptEvents(scanner.Bytes(), &c.session)...)
 	}
-	e.offset = consumed
-	if err := scanner.Err(); err != nil {
-		e.offset, e.events = 0, nil
-		e.weight.Store(0)
-		return err
+	if err = scanner.Err(); err != nil {
+		return nil, false, false, err
 	}
-	e.size, e.mod = info.Size(), info.ModTime()
-	e.prefix = prefix
-	e.session.UpdatedAt = info.ModTime().UTC().Format(time.RFC3339Nano)
-	finishConversationTime(&e.session, info.ModTime())
-	return nil
+	anchor := make([]byte, min(offset, 256))
+	if _, err = f.ReadAt(anchor, offset-int64(len(anchor))); err != nil {
+		return nil, false, false, err
+	}
+	c.info, c.offset, c.prefix, c.anchor = info, offset, prefix, anchor
+	c.session.UpdatedAt = info.ModTime().UTC().Format(time.RFC3339Nano)
+	finishConversationTime(&c.session, info.ModTime())
+	return events, reset, true, nil
 }
 
 // lineStart is the offset of the first line that starts at or after pos.

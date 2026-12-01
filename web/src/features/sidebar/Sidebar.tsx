@@ -240,7 +240,7 @@ function SessionList({ query, mobile }: { query: string; mobile: boolean }) {
     return <p className="px-2 py-6 text-center text-ui-sm text-foreground-subtlest">{query ? t('No matching sessions', '没有匹配的会话') : t('No sessions yet', '还没有会话')}</p>;
   }
   const row = (s: Session, showFolder?: boolean) => (
-    <SessionRow key={s.id} session={s} active={currentKey === `session:${s.id}`} mobile={mobile} showFolder={showFolder} />
+    <SessionRow key={s.id} session={s} active={currentKey === `session:${s.id}`} mobile={mobile} showFolder={showFolder} now={now} />
   );
   const toggleGroup = (key: string, on: boolean) => {
     const next = { ...collapsed };
@@ -432,7 +432,7 @@ async function archiveSessions(backend: Backend, list: Session[], on: boolean) {
   });
 }
 
-function SessionRow({ session, active, mobile, showFolder }: { session: Session; active: boolean; mobile: boolean; showFolder?: boolean }) {
+function SessionRow({ session, active, mobile, showFolder, now }: { session: Session; active: boolean; mobile: boolean; showFolder?: boolean; now: number }) {
   const records = useCompletionRead(st => st.records);
   const s = displaySession(session, records[hostKey(session.id)]);
   const backend = useBackend();
@@ -442,7 +442,7 @@ function SessionRow({ session, active, mobile, showFolder }: { session: Session;
   const isCached = useTranscripts(st => key in st.byKey);
   const tone = statusTone(s);
   const status = sessionStatusLabel(s);
-  const time = conversationTime(s, Date.now(), lang);
+  const time = conversationTime(s, now, lang, 'relative');
   const canExit = hasFeature(info, 'queueControls') && (s.online || s.status === 'running');
   const canArchive = hasFeature(info, 'archive');
   const queued = s.queued?.filter(m => !m.sending).length ?? 0;
@@ -459,8 +459,8 @@ function SessionRow({ session, active, mobile, showFolder }: { session: Session;
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(); }
       }}
       className={cn(
-        'group/row relative flex cursor-pointer items-start gap-2 rounded-lg pl-2.5 pr-1 transition-colors',
-        mobile ? 'py-2.5' : 'py-1.5',
+        'group/row relative flex cursor-pointer items-start gap-2 rounded-lg pl-2.5 transition-colors',
+        mobile ? 'py-2.5 pr-1' : 'py-1.5 pr-7',
         active ? 'bg-selected' : 'hover:bg-surface-hover',
       )}
     >
@@ -470,7 +470,9 @@ function SessionRow({ session, active, mobile, showFolder }: { session: Session;
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5">
           <span className={cn('min-w-0 flex-1 truncate text-ui-base', active ? 'font-medium text-foreground' : 'text-foreground')}>{s.title}</span>
-          <span className={cn('shrink-0 text-ui-xs text-foreground-subtlest', !mobile && 'group-hover/row:invisible')} title={time.title}>{time.label}</span>
+          <span className="shrink-0 whitespace-nowrap text-ui-xs text-foreground-subtlest" title={time.title}>
+            {time.iso ? <time dateTime={time.iso}>{time.label}</time> : time.label}
+          </span>
         </div>
         <div className="flex items-center gap-1.5 text-ui-xs text-foreground-subtlest">
           {s.mode === 'terminal' && <SquareTerminal className="size-3 shrink-0" aria-label={t('Terminal', '终端')} />}
@@ -488,7 +490,7 @@ function SessionRow({ session, active, mobile, showFolder }: { session: Session;
             aria-label={t('Session actions', '会话操作')}
             onClick={e => e.stopPropagation()}
             className={cn(
-              mobile ? '-my-1.5 size-9 shrink-0 text-foreground-subtlest' : 'absolute right-1 top-1.5 opacity-0 focus-visible:opacity-100 group-hover/row:opacity-100 data-[state=open]:opacity-100',
+              mobile ? '-my-1.5 size-9 shrink-0 text-foreground-subtlest' : 'absolute right-1 top-1.5 opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 data-[state=open]:opacity-100',
             )}
           >
             <MoreHorizontal className="size-3.5" />

@@ -13,7 +13,7 @@ import type { SupplierConfigs, SupplierConfigWrite, SupplierProbe, SupplierProbe
 import type {
   Attachment, UploadLimit, CodexAccount, CodexAccountLoginStatus, CommandReply, FileContent, FileScope, HostFeature, HostIdentity, HostInfo, HostStatus, ModelContext, ModelList, NativeSession,
   NewSessionRequest, PendingRequest, Preferences, ProfileCatalog, ProfileUsageReply, Provider, RequestAnswer, SendRequest, Session,
-  ProjectFileListing, ProjectGitChanges, ProjectGitDiff, ProjectGitStage, ProjectShell, ProjectShellHandlers, ProjectShellStart, ProjectShellStream,
+  ProjectFileListing, ProjectTextFile, ProjectGitChanges, ProjectGitDiff, ProjectGitStage, ProjectShell, ProjectShellHandlers, ProjectShellStart, ProjectShellStream,
   SessionEvent, SessionForkReply, SessionForkRequest, SessionPatch, SessionStats, SlashCommand, TaskInfo, TerminalHandlers, TerminalStream, UsageHistory,
   UsageReply, UsageMonitor, MonitorHistory,
   MessageSearchQuery, MessageSearchPage, MessageSearchHit, MessageSearchContext,
@@ -616,6 +616,14 @@ export class HttpBackend implements Backend {
 
   projectGitDiff(id: string, path: string, stage: ProjectGitStage, signal?: AbortSignal) {
     return this.get<ProjectGitDiff>(`${this.session(id)}/project-git/diff?${new URLSearchParams({ path, stage })}`, signal);
+  }
+
+  readProjectText(id: string, path: string, signal?: AbortSignal) {
+    return this.get<ProjectTextFile>(`${this.session(id)}/project-files/text?${new URLSearchParams({ path })}`, signal);
+  }
+
+  async saveProjectText(id: string, path: string, revision: string, text: string) {
+    await this.client.raw(`${this.session(id)}/project-files/text?${new URLSearchParams({ path, revision })}`, { method: 'PUT', textBody: text });
   }
 
   private fileQuery(path: string, base?: string[], scope?: FileScope) {
