@@ -1,0 +1,92 @@
+package server
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+)
+
+func TestHostFileBrowser(t *testing.T) {
+	_, ts, st := setup(t, nil)
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cwd := filepath.Join(root, "project")
+	writeFile(t, filepath.Join(cwd, "README.md"), "project content")
+	outside := filepath.Join(root, "elsewhere")
+	text := filepath.Join(outside, "宿主 file #1.txt")
+	writeFile(t, text, "outside the project")
+	large := filepath.Join(outside, "large.txt")
+	writeFile(t, large, "")
+	if err := os.Truncate(large, maxViewBytes+1); err != nil {
+		t.Fatal(err)
+	}
+	session, err := st.Create("s", cwd, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := "/api/sessions/" + session.ID
+	browse := base + "/host-files"
+	content := browse + "/content"
+	pathQuery := func(path string) string { return "?" + url.Values{"path": {path}}.Encode() }
+
+	list := func(path, wantPath, parent string, entries []projectEntry) {
+		t.Helper()
+		code, body := request(t, ts, http.MethodGet, browse+pathQuery(path), nil, testToken)
+		var got hostFileListing
+		if code != http.StatusOK || json.Unmarshal(body, &got) != nil ||
+			got.Path != filepath.ToSlash(wantPath) || got.Parent != filepath.ToSlash(parent) ||
+			got.Truncated || !reflect.DeepEqual(got.Entries, entries) {
+			t.Fatalf("list %q: %d %s", path, code, body)
+		}
+	}
+	list("", cwd, root, []projectEntry{{"README.md", filepath.ToSlash(filepath.Join(cwd, "README.md")), "file"}})
+	list(root, root, filepath.Dir(root), []projectEntry{
+		{"elsewhere", filepath.ToSlash(outside), "directory"},
+		{"project", filepath.ToSlash(cwd), "directory"},
+	})
+	list(outside, outside, root, []projectEntry{
+		{"large.txt", filepath.ToSlash(large), "file"},
+		{"宿主 file #1.txt", filepath.ToSlash(text), "file"},
+	})
+	code, body := request(t, ts, http.MethodGet, content+pathQuery(text), nil, testToken)
+	if code != http.StatusOK || string(body) != "outside the project" {
+		t.Fatalf("preview outside the project: %d %s", code, body)
+	}
+
+	for _, tc := range []struct {
+		method, endpoint, path, token string
+		status                        int
+	}{
+		{http.MethodGet, browse, outside, "", http.StatusUnauthorized},
+		{http.MethodGet, content, text, "", http.StatusUnauthorized},
+		{http.MethodGet, browse, "../elsewhere", testToken, http.StatusBadRequest},
+		{http.MethodGet, content, "", testToken, http.StatusBadRequest},
+		{http.MethodGet, browse, "//server/share", testToken, http.StatusBadRequest},
+		{http.MethodGet, "/api/sessions/missing/host-files", outside, testToken, http.StatusNotFound},
+		{http.MethodGet, browse, text, testToken, http.StatusNotFound},
+		{http.MethodGet, content, outside, testToken, http.StatusNotFound},
+		{http.MethodGet, content, large, testToken, http.StatusRequestEntityTooLarge},
+		{http.MethodPut, content, text, testToken, http.StatusNotFound},
+		{http.MethodGet, base + "/project-files", outside, testToken, http.StatusBadRequest},
+		{http.MethodGet, base + "/project-files/text", text, testToken, http.StatusBadRequest},
+		{http.MethodPost, base + "/file/link", text, testToken, http.StatusForbidden},
+	} {
+		code, body := request(t, ts, tc.method, tc.endpoint+pathQuery(tc.path), nil, tc.token)
+		if code != tc.status {
+			t.Errorf("%s %s %q: %d %s; want %d", tc.method, tc.endpoint, tc.path, code, body, tc.status)
+		}
+	}
+
+	if err := os.Symlink(outside, filepath.Join(root, "link")); err == nil {
+		code, body := request(t, ts, http.MethodGet, content+pathQuery(filepath.Join(root, "link", filepath.Base(text))), nil, testToken)
+		if code != http.StatusNotFound {
+			t.Errorf("preview through a symlink: %d %s", code, body)
+		}
+	}
+}

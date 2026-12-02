@@ -111,7 +111,7 @@ export function Sidebar({ variant = 'desktop', onClose }: { variant?: 'desktop' 
   );
 }
 
-/** Host-wide actions, next to the tabs: archive every idle session of every project. */
+/** Host-wide archive actions, next to the tabs. */
 function GlobalMenu({ mobile }: { mobile: boolean }) {
   const backend = useBackend();
   const sessions = useApp(s => s.sessions);
@@ -407,8 +407,7 @@ function SessionList({ query, mobile }: { query: string; mobile: boolean }) {
 
 /** Opens the new-session form with this project's folder (and its newest session's engine) filled in. */
 function newSessionIn(open: (s: Surface) => void, g: ProjectGroup) {
-  const newest = g.shown[0] ?? g.folded[0];
-  open({ type: 'new-session', cwd: g.cwd, provider: newest?.provider });
+  open({ type: 'new-session', cwd: g.cwd, provider: g.newest.provider });
 }
 
 /** Archives (or brings back) sessions; archiving offers an undo. */
@@ -447,6 +446,14 @@ function SessionRow({ session, active, mobile, showFolder, now }: { session: Ses
   const canArchive = hasFeature(info, 'archive');
   const queued = s.queued?.filter(m => !m.sending).length ?? 0;
   const choose = () => select({ kind: 'session', id: s.id });
+  const togglePin = async () => {
+    try {
+      await backend.patchSession(s.id, { pinned: !s.pinned });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      toast(t(`Could not update session pin: ${reason}`, `更改会话置顶状态失败：${reason}`), { variant: 'warning', position: 'bottom-center' });
+    }
+  };
   return (
     <div
       role="button"
@@ -469,6 +476,7 @@ function SessionRow({ session, active, mobile, showFolder, now }: { session: Ses
       </span>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5">
+          {s.pinned && <Pin className="size-3 shrink-0 text-foreground-subtlest" role="img" aria-label={t('Pinned session', '已置顶会话')} />}
           <span className={cn('min-w-0 flex-1 truncate text-ui-base', active ? 'font-medium text-foreground' : 'text-foreground')}>{s.title}</span>
           <span className="shrink-0 whitespace-nowrap text-ui-xs text-foreground-subtlest" title={time.title}>
             {time.iso ? <time dateTime={time.iso}>{time.label}</time> : time.label}
@@ -500,6 +508,12 @@ function SessionRow({ session, active, mobile, showFolder, now }: { session: Ses
           const surface = useApp.getState().surface;
           if (surface?.type === 'rename-session' && surface.id === s.id) e.preventDefault();
         }}>
+          {hasFeature(info, 'session-pin') && (
+            <DropdownMenuItem onSelect={() => void togglePin()}>
+              {s.pinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
+              {s.pinned ? t('Unpin session', '取消置顶') : t('Pin session', '置顶会话')}
+            </DropdownMenuItem>
+          )}
           {hasFeature(info, 'session-rename') && (
             <DropdownMenuItem onSelect={() => open({ type: 'rename-session', id: s.id })}>
               <Pencil className="size-3.5" /> {t('Rename session…', '重命名会话…')}
@@ -519,9 +533,8 @@ function SessionRow({ session, active, mobile, showFolder, now }: { session: Ses
               <ArchiveRestore className="size-3.5" /> {t('Restore', '取消归档')}
             </DropdownMenuItem>
           ) : (
-            // A running turn would bring it straight back; archive it once it is done.
-            <DropdownMenuItem disabled={busy(s)} onSelect={() => void archiveSessions(backend, [s], true)}>
-              <Archive className="size-3.5" /> {busy(s) ? t('Archive (when done)', '归档（结束后可用）') : t('Archive', '归档')}
+            <DropdownMenuItem disabled={s.pinned || busy(s)} onSelect={() => void archiveSessions(backend, [s], true)}>
+              <Archive className="size-3.5" /> {s.pinned ? t('Archive (unpin first)', '归档（请先取消置顶）') : busy(s) ? t('Archive (when done)', '归档（结束后可用）') : t('Archive', '归档')}
             </DropdownMenuItem>
           ))}
           <DropdownMenuSeparator />

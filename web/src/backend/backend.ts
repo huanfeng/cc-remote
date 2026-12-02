@@ -9,7 +9,7 @@ import type { SupplierConfigs, SupplierConfigWrite, SupplierProbe, SupplierProbe
 import type {
   Attachment, UploadLimit, CodexAccount, CodexAccountLogin, CodexAccountLoginStatus, CommandReply, FileContent, FileScope, HostIdentity, HostInfo, HostStatus, ModelContext, ModelList, NativeSession,
   NewSessionRequest, PendingRequest, Preferences, ProfileCatalog, ProfileUsageReply, Provider, RequestAnswer, SendRequest, Session,
-  ProjectFileListing, ProjectTextFile, ProjectGitChanges, ProjectGitDiff, ProjectGitStage, ProjectShell, ProjectShellHandlers, ProjectShellStart, ProjectShellStream,
+  HostFileListing, ProjectFileListing, ProjectTextFile, ProjectGitChanges, ProjectGitDiff, ProjectGitStage, ProjectShell, ProjectShellHandlers, ProjectShellStart, ProjectShellStream,
   SessionEvent, SessionForkReply, SessionForkRequest, SessionPatch, SessionStats, SlashCommand, TaskInfo, TerminalHandlers, TerminalStream,
   UsageHistory, UsageReply, UsageMonitor, MonitorHistory,
   MessageSearchQuery, MessageSearchPage, MessageSearchHit, MessageSearchContext,
@@ -131,6 +131,7 @@ export interface Backend {
   tasks(id: string): Promise<TaskInfo[]>;
   stats(id: string): Promise<SessionStats>;
   projectFiles(id: string, path: string, signal?: AbortSignal): Promise<ProjectFileListing>;
+  hostFiles(id: string, path: string, signal?: AbortSignal): Promise<HostFileListing>;
   searchProjectFiles(id: string, query: string, signal?: AbortSignal): Promise<ProjectFileListing>;
   projectGitChanges(id: string, signal?: AbortSignal): Promise<ProjectGitChanges>;
   projectGitDiff(id: string, path: string, stage: ProjectGitStage, signal?: AbortSignal): Promise<ProjectGitDiff>;
@@ -138,7 +139,7 @@ export interface Backend {
   saveProjectText(id: string, path: string, revision: string, text: string): Promise<void>;
   readFile(id: string, path: string, base?: string[], scope?: FileScope): Promise<FileContent>;
   /** A one-time download URL for a file too large to read inline (POST /file/link). */
-  fileLink(id: string, path: string, base?: string[], scope?: FileScope): Promise<{ url: string; name: string; size: number }>;
+  fileLink(id: string, path: string, base?: string[], scope?: 'project'): Promise<{ url: string; name: string; size: number }>;
 
   // Native history
   nativeSessions(provider: Provider): Promise<NativeSession[]>;
