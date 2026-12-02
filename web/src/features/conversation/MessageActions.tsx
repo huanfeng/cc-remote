@@ -21,10 +21,12 @@ export function MessageActions({ event }: { event: TranscriptEvent }) {
   const [loading, setLoading] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const canFork = enabled && event.branchable && !!event.branchAnchor;
-  const canEdit = canFork && event.kind === 'user' && !!event.editableInBranch && !!editor;
+  const canRevert = !native && !!backend.previewHistoryEdit && !!backend.resendHistoryEdit;
+  const canEditHere = canRevert && !!event.editableInPlace && !!event.branchAnchor;
+  const canEdit = event.kind === 'user' && !!editor && (canEditHere || canFork && !!event.editableInBranch);
   const canCopy = !!event.text;
   const seq = event.actionSeq ?? event.seq;
-  if (!canCopy && !canFork) return null;
+  if (!canCopy && !canFork && !canEdit) return null;
 
   async function perform(action: 'copy' | 'edit') {
     if (loading) return;
@@ -37,11 +39,13 @@ export function MessageActions({ event }: { event: TranscriptEvent }) {
           toast(t('Message copied.', '已复制消息。'), { dedupeKey: 'message-copy' });
         }
       } else if (canEdit && !editor?.busy) {
-        if (event.truncated && full.branchAnchor !== event.branchAnchor) {
+        const inPlace = canRevert && !!full.editableInPlace;
+        const inBranch = enabled && !!full.branchable && !!full.editableInBranch;
+        if (!full.branchAnchor || full.branchAnchor !== event.branchAnchor || (!inPlace && !inBranch)) {
           throw new Error(t('This message changed. Reload it and try again.', '这条消息已变化，请重新加载后再试。'));
         }
         const attachments = Array.isArray(full.payload?.attachments) ? full.payload.attachments : [];
-        editor?.edit({ seq, token: event.branchAnchor!, text: full.text ?? '', attachments });
+        editor?.edit({ seq, token: full.branchAnchor, text: full.text ?? '', attachments, inPlace, inBranch });
       }
     } catch (err) {
       toast(err instanceof Error ? err.message : String(err), { variant: 'warning' });
@@ -61,7 +65,7 @@ export function MessageActions({ event }: { event: TranscriptEvent }) {
   return (
     <div data-open={menuOpen || undefined} className="flex items-center gap-0.5 transition-opacity [@media(hover:hover)]:opacity-0 group-focus-within/message:opacity-100 group-hover/message:opacity-100 data-[open=true]:opacity-100">
       {canCopy && shortcut(t('Copy message', '复制消息'), <Copy className="size-3.5" />, () => void perform('copy'), loading)}
-      {canEdit && shortcut(t('Edit in a new branch', '编辑后在新分支发送'), <Pencil className="size-3.5" />,
+      {canEdit && shortcut(canEditHere ? t('Edit message', '编辑消息') : t('Edit in a new branch', '编辑后在新分支发送'), <Pencil className="size-3.5" />,
         () => void perform('edit'), unavailable || busy || loading || editor?.busy)}
       {canFork && (
         <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>

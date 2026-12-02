@@ -476,6 +476,32 @@ test('forkSession sends the verified boundary and attachments to the appropriate
   backend.dispose();
 });
 
+test('history edit preview and resend use the original session and preserve the pending request on retry', async () => {
+  const anchor = { anchorSeq: 2, anchorToken: 'anchor' };
+  const edit = { ...anchor, token: 'preview', text: 'Edited message', attachmentIds: ['upload'], requestId: 'retry-id' };
+  const preview = { token: edit.token, messages: [{ kind: 'user', text: 'Old message' }], messageCount: 2, pending: edit };
+  let resendCount = 0;
+  const host = fakeHost((method, path) => {
+    if (method === 'POST' && path === '/api/sessions/source-1/revert/preview') return preview;
+    if (method === 'POST' && path === '/api/sessions/source-1/revert') {
+      if (++resendCount === 1) return { status: 502, body: { error: 'Could not confirm the edit' } };
+      return { status: 202, body: { status: 'running' } };
+    }
+  });
+  const backend = make(host);
+  const recovered = await backend.previewHistoryEdit('source-1', anchor);
+  assert.deepEqual(recovered, preview);
+  assert.equal(resendCount, 0);
+  await assert.rejects(backend.resendHistoryEdit('source-1', recovered.pending), error => error instanceof BackendError && error.status === 502 && error.message === 'Could not confirm the edit');
+  await backend.resendHistoryEdit('source-1', recovered.pending);
+  assert.deepEqual(host.log.map(({ method, path, body }) => ({ method, path, body })), [
+    { method: 'POST', path: '/api/sessions/source-1/revert/preview', body: anchor },
+    { method: 'POST', path: '/api/sessions/source-1/revert', body: edit },
+    { method: 'POST', path: '/api/sessions/source-1/revert', body: edit },
+  ]);
+  backend.dispose();
+});
+
 test('unsubscribe stops polling and ignores replies still in flight', async () => {
   let release;
   const host = fakeHost(async (m, p) => {

@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -1036,6 +1038,16 @@ func (s *Server) rebindFreeLocked(id, next string, ts *terminalSession) (bool, *
 		if s.terminals[other.ID] != nil || s.runs[other.ID] != nil || s.switching[other.ID] || other.Status == "running" || other.Status == "waiting" {
 			_, _ = s.store.Append(id, "error", i18n.T("The terminal switched to a Claude session another web session is using; the web does not follow it. Go back to the original session or continue in that one.", "终端里切换到了另一个网页会话正在使用的 Claude 会话，网页不会跟随；请回到原会话或在该会话中继续。"), nil)
 			return false, nil
+		}
+		if canEditHistory(other) {
+			if _, err := s.store.PendingHistoryEdit(other.ID); !errors.Is(err, sql.ErrNoRows) {
+				note := i18n.T("This Claude conversation has an unfinished edit in another web session. Finish the edit there before taking it over.", "此 Claude 会话在另一个网页会话中有尚未完成的编辑，请先完成该编辑再接管。")
+				if err != nil {
+					note = i18n.T("Could not read the edit state of this Claude conversation.", "无法读取此 Claude 会话的编辑状态。")
+				}
+				_, _ = s.store.Append(id, "error", note, nil)
+				return false, nil
+			}
 		}
 		// An idle managed process still holds the conversation in memory, and
 		// background tasks keep it busy: leave both alone.

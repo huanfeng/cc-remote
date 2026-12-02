@@ -1,7 +1,6 @@
 package claude
 
 import (
-	"bufio"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -143,45 +142,45 @@ func forkEnvironment(env []string, configDir string) []string {
 }
 
 func verifyForkHistory(ctx context.Context, f *os.File, anchor string, child bool) error {
-	if _, err := f.Seek(0, 0); err != nil {
+	hidden, err := nativeRewindRanges(ctx, f)
+	if err != nil {
 		return err
 	}
-	scan := bufio.NewScanner(f)
-	scan.Buffer(make([]byte, 64<<10), 16<<20)
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
 	foundBoundary, hasConversation := false, false
 	var metadata NativeSession
-	for scan.Scan() {
-		if err := ctx.Err(); err != nil {
-			return err
+	err = scanNativeRewindRows(ctx, f, 0, info.Size(), func(line []byte, at int64) error {
+		if !nativeRewindVisible(hidden, at) {
+			return nil
 		}
 		var record struct {
 			UUID        string `json:"uuid"`
 			IsSidechain bool   `json:"isSidechain"`
 		}
-		if json.Unmarshal(scan.Bytes(), &record) != nil || record.IsSidechain {
-			continue
+		if json.Unmarshal(line, &record) != nil || record.IsSidechain {
+			return nil
 		}
 		if anchor != "" && record.UUID == anchor {
-			if !child {
-				return nil
-			}
 			foundBoundary = true
-			continue
+			return nil
 		}
-		if !child {
-			continue
-		}
-		for _, event := range transcriptRecordEvents(scan.Bytes(), &metadata) {
-			switch event.Kind {
-			case "user", "assistant", "tool", "tool_result", "compact":
-				if foundBoundary {
-					return errors.New("Claude fork continued past the requested message")
+		if child {
+			for _, event := range transcriptRecordEvents(line, &metadata) {
+				switch event.Kind {
+				case "user", "assistant", "tool", "tool_result", "compact":
+					if foundBoundary {
+						return errors.New("Claude fork continued past the requested message")
+					}
+					hasConversation = true
 				}
-				hasConversation = true
 			}
 		}
-	}
-	if err := scan.Err(); err != nil {
+		return nil
+	})
+	if err != nil {
 		return err
 	}
 	if anchor != "" && !foundBoundary {

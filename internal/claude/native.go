@@ -3,6 +3,7 @@ package claude
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -22,6 +23,14 @@ type NativeSession struct {
 	Provider                  string  `json:"provider,omitempty"`
 	ProfileID                 string  `json:"profileId,omitempty"`
 	ModelProvider             string  `json:"-"` // Codex's original model_provider, if recorded
+	CodexHistoryMode          string  `json:"-"`
+	CodexLatestTurnID         string  `json:"-"`
+	ClaudeLatestUserID        string  `json:"-"`
+	ClaudeRewindCutID         string  `json:"-"`
+	ClaudeRewindParentID      string  `json:"-"`
+	ClaudeRewindHead          bool    `json:"-"`
+	CodexHistoryBaseID        string  `json:"-"` // Physical rollout ID, which can differ from the thread ID.
+	CodexHistoryBaseOrdinal   *uint64 `json:"-"`
 	ForkedFromID              string  `json:"-"`
 	ForkedFromOrdinal         *uint64 `json:"-"` // Exclusive bound in a linked Codex rollout.
 	ID                        string  `json:"id"`
@@ -207,6 +216,10 @@ func inspectLine(line []byte, s *NativeSession) {
 }
 
 func inspectIdentity(line []byte, s *NativeSession) {
+	inspectIdentityRecord(line, s, true)
+}
+
+func inspectIdentityRecord(line []byte, s *NativeSession, usePrompt bool) {
 	var v struct {
 		Type        string `json:"type"`
 		Cwd         string `json:"cwd"`
@@ -231,7 +244,7 @@ func inspectIdentity(line []byte, s *NativeSession) {
 	if v.AITitle != "" && !s.customTitle {
 		s.Title = v.AITitle
 	}
-	if v.Type == "user" && !v.IsMeta && !v.IsSidechain && s.Title == "Claude session" {
+	if usePrompt && v.Type == "user" && !v.IsMeta && !v.IsSidechain && s.Title == "Claude session" {
 		for _, e := range contentEvents(v.Message.Content, "user") {
 			text := UnwrapPastes(e.Text)
 			if e.Kind == "user" && !syntheticText(text) {
@@ -280,6 +293,7 @@ type historyEntry struct {
 type transcriptCursor struct {
 	info    os.FileInfo
 	offset  int64 // bytes consumed: complete lines only
+	start   int64 // first line inside the bounded history window
 	session NativeSession
 	prefix  []byte
 	anchor  []byte // bytes ending at offset, to detect rewrites that keep the prefix
@@ -464,22 +478,50 @@ func (c *transcriptCursor) read(path, id string) (events []Event, reset, changed
 	}()
 	offset := c.offset
 	if reset {
-		offset = 0
+		c.start = 0
 		c.session = NativeSession{ID: id, Title: "Claude session"}
 		if info.Size() > maxNativeHistory {
-			offset, err = lineStart(f, info.Size()-maxNativeHistory)
+			c.start, err = lineStart(f, info.Size()-maxNativeHistory)
 			if err != nil {
 				return nil, false, false, err
 			}
 			c.session.Truncated = true
 		}
+		offset = c.start
+	}
+	ctx := context.Background()
+	markers, err := readNativeRewindMarkers(ctx, f, offset, info.Size())
+	if err != nil {
+		return nil, false, false, err
+	}
+	var hidden []nativeRewindRange
+	var latest nativeRewindMarker
+	if len(markers) != 0 {
+		// A rewind changes rows callers already hold: parse the window again
+		// and report a reset so they replace their events.
+		if !reset || offset != c.start {
+			markers, err = readNativeRewindMarkers(ctx, f, c.start, info.Size())
+			if err != nil {
+				return nil, false, false, err
+			}
+		}
+		hidden, latest, err = resolveNativeRewindRanges(ctx, f, c.start, markers)
+		if err != nil {
+			return nil, false, false, err
+		}
+		reset = true
+		offset = c.start
+		c.session = NativeSession{ID: id, Title: "Claude session", Truncated: c.start > 0,
+			ClaudeRewindCutID: latest.cut, ClaudeRewindParentID: latest.parent, ClaudeRewindHead: latest.cut != ""}
 	}
 	if _, err = f.Seek(offset, io.SeekStart); err != nil {
 		return nil, false, false, err
 	}
 	scanner := bufio.NewScanner(io.LimitReader(f, info.Size()-offset))
 	scanner.Buffer(make([]byte, 64*1024), 16*1024*1024)
+	recordStart := offset
 	scanner.Split(func(data []byte, atEOF bool) (int, []byte, error) {
+		recordStart = offset
 		if i := bytes.IndexByte(data, '\n'); i >= 0 {
 			offset += int64(i) + 1
 			return i + 1, data[:i], nil
@@ -491,7 +533,23 @@ func (c *transcriptCursor) read(path, id string) (events []Event, reset, changed
 		return 0, nil, nil // a partial last line waits for the next read
 	})
 	for scanner.Scan() {
-		events = append(events, transcriptEvents(scanner.Bytes(), &c.session)...)
+		if !nativeRewindVisible(hidden, recordStart) {
+			// Session names and cwd remain meaningful even after a first-turn rewind.
+			inspectIdentityRecord(scanner.Bytes(), &c.session, false)
+			continue
+		}
+		afterRewind := recordStart > latest.at
+		for _, ev := range transcriptEvents(scanner.Bytes(), &c.session) {
+			if ev.NativeAnchor != "" {
+				if ev.Kind == "user" {
+					c.session.ClaudeLatestUserID = ev.NativeAnchor
+				}
+				if afterRewind {
+					c.session.ClaudeRewindHead = false
+				}
+			}
+			events = append(events, ev)
+		}
 	}
 	if err = scanner.Err(); err != nil {
 		return nil, false, false, err

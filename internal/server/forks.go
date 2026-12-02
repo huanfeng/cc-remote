@@ -383,12 +383,32 @@ func (s *Server) markForkEvents(ctx context.Context, source store.Session, event
 			native, history, err := s.forkHistory(ctx, source.Provider, source.ClaudeSessionID)
 			if err == nil {
 				projected := nativeEvents(native, history)
-				anchors := trackedForkAnchors(s, source.ID, projected)
+				local, older, err := s.store.EventsPage(source.ID, 0, 10000, 0)
+				if err != nil || older {
+					return
+				}
+				anchors, exact := matchTrackedForkAnchors(local, projected)
+				editable := exact && s.historyEditHead(ctx, source, native) != ""
+				firstEditable := historyEditStart(source.Provider, history)
 				for i := range events {
 					if index := anchors[events[i].Seq]; index > 0 {
 						events[i].Branchable = true
 						events[i].EditableInBranch = projected[index-1].EditableInBranch
+						events[i].EditableInPlace = editable && index > firstEditable && events[i].EditableInBranch
 						events[i].BranchAnchor = projected[index-1].BranchAnchor
+					}
+				}
+			}
+			if canEditHistory(source) {
+				// A lost native response can leave only the tracked copy of the
+				// selected message. Keep its confirmation path available to retry.
+				if pending, err := s.store.PendingHistoryEdit(source.ID); err == nil {
+					for i := range events {
+						ev := &events[i]
+						ev.EditableInPlace = ev.Seq == pending.AnchorSeq
+						if ev.EditableInPlace {
+							ev.BranchAnchor = pending.AnchorToken
+						}
 					}
 				}
 			}
@@ -413,10 +433,15 @@ func forkMessageKey(ev store.Event) string {
 // ordered message list when possible, otherwise only unambiguous matches.
 func trackedForkAnchors(s *Server, id string, projected []store.Event) map[int64]int {
 	local, older, err := s.store.EventsPage(id, 0, 10000, 0)
-	anchors := map[int64]int{}
 	if err != nil || older {
-		return anchors
+		return nil
 	}
+	anchors, _ := matchTrackedForkAnchors(local, projected)
+	return anchors
+}
+
+func matchTrackedForkAnchors(local, projected []store.Event) (map[int64]int, bool) {
+	anchors := map[int64]int{}
 	var localMessages, nativeMessages []store.Event
 	for _, ev := range local {
 		if ev.Kind == "compact" {
@@ -448,7 +473,7 @@ func trackedForkAnchors(s *Server, id string, projected []store.Event) map[int64
 					anchors[ev.Seq] = int(nativeMessages[i].Seq)
 				}
 			}
-			return anchors
+			return anchors, true
 		}
 	}
 	localCount, nativeCount := map[string]int{}, map[string]int{}
@@ -469,7 +494,7 @@ func trackedForkAnchors(s *Server, id string, projected []store.Event) map[int64
 			anchors[ev.Seq] = index
 		}
 	}
-	return anchors
+	return anchors, false
 }
 
 func forkMessageTimeMatches(local, native store.Event) bool {

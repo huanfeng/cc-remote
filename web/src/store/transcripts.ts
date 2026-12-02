@@ -15,10 +15,11 @@ export interface TranscriptState {
   hasMore: boolean;
   loaded: boolean;
   loadingOlder: boolean;
+  generation: number;
   error?: string;
 }
 
-const empty: TranscriptState = { events: [], requests: [], hasMore: false, loaded: false, loadingOlder: false };
+const empty: TranscriptState = { events: [], requests: [], hasMore: false, loaded: false, loadingOlder: false, generation: 0 };
 
 interface Store {
   byKey: Record<string, TranscriptState>;
@@ -46,7 +47,7 @@ export function mergeEvents(prev: SessionEvent[], next: SessionEvent[]): Session
     const cached = map.get(e.seq);
     // A tail refresh can supply a new fork anchor for an already expanded event.
     map.set(e.seq, cached && !cached.truncated && e.truncated && cached.createdAt === e.createdAt && cached.kind === e.kind
-      ? { ...cached, branchable: e.branchable, editableInBranch: e.editableInBranch, branchAnchor: e.branchAnchor }
+      ? { ...cached, branchable: e.branchable, editableInBranch: e.editableInBranch, editableInPlace: e.editableInPlace, branchAnchor: e.branchAnchor }
       : e);
   }
   return [...map.values()].sort((a, b) => a.seq - b.seq);
@@ -79,6 +80,7 @@ export function acquireTranscript(backend: Backend, key: string, id: string, nat
           events: reset ? u.events : mergeEvents(cur.events, u.events),
           requests: u.requests,
           hasMore: reset ? u.hasMore : cur.hasMore,
+          ...(reset ? { generation: cur.generation + 1, loadingOlder: false } : {}),
           loaded: true,
         };
       });
@@ -139,11 +141,13 @@ export async function loadOlder(backend: ReturnType<typeof useBackend>, key: str
   try {
     const r = await backend.loadOlder(id, first, native ? { native } : undefined);
     // Drop the page if the transcript moved on underneath it (renumbered or reset).
-    patch(key, s => (s.events[0]?.seq !== first ? { loadingOlder: false } : {
-      events: mergeEvents(r.events, s.events), hasMore: r.hasMore, loadingOlder: false,
-    }));
+    patch(key, s => {
+      if (s.generation !== cur.generation) return {};
+      if (s.events[0]?.seq !== first) return { loadingOlder: false };
+      return { events: mergeEvents(r.events, s.events), hasMore: r.hasMore, loadingOlder: false };
+    });
   } catch (e) {
-    patch(key, { loadingOlder: false, error: String(e) });
+    patch(key, s => s.generation === cur.generation ? { loadingOlder: false, error: String(e) } : {});
   }
 }
 
