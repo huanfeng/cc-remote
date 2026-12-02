@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { BackendError, useBackend, type Backend } from '@/backend/backend';
 import type { HostInfo, ServerComponentUpdate, ServerUpdateHistoryEntry, ServerUpdateSnapshot, UpdateComponentId } from '@/backend/types';
 import { ConfirmDialog, ErrorText, errorMessage } from '@/features/dialogs/common';
-import { GroupCard, Row } from '@/features/dialogs/SurfaceShell';
+import { GroupCard } from '@/features/dialogs/SurfaceShell';
 import { apiBase, currentHost } from '@/lib/hosts';
 import { locale, t } from '@/lib/i18n';
 import { ComponentUpdateRow, displayVersion, ReleaseNotesLink } from './ComponentUpdateRow';
@@ -11,12 +11,10 @@ import { GroupTitle } from './parts';
 const names: Record<UpdateComponentId, string> = { core: 'CC Remote Core', claude: 'Claude Code', codex: 'Codex' };
 
 function messageFor(component: ServerComponentUpdate): string {
+  if (component.phase === 'idle' || component.phase === 'available') return '';
   if (component.message) return component.message;
-  const version = component.version ? displayVersion(component.version) : '';
   switch (component.phase) {
-    case 'idle': return t('Check for updates on this server.', '检查此服务器上是否有更新。');
     case 'checking': return t('Checking for updates…', '正在检查更新…');
-    case 'available': return t(`${version} is available.`, `${version} 可更新。`);
     case 'ready': return t('The component will check and update using its configured channel.', '组件将按已配置的渠道检查并更新。');
     case 'current': return t('Already up to date.', '已是最新版本。');
     case 'installing': return t('Updating on the server…', '正在服务器上更新…');
@@ -68,7 +66,7 @@ function ServerUpdatesContent({ api, info, host }: { api?: UpdateAPI; info?: Hos
   const [confirmation, setConfirmation] = useState<InstallTarget>();
 
   useEffect(() => api?.watch(value => {
-    if (value) setSnapshot(value);
+    setSnapshot(value ?? undefined);
     setConnectionError(value ? '' : t('This server does not support component updates.', '此服务器版本不支持组件更新。'));
   }, e => setConnectionError(errorMessage(e))), [api]);
 
@@ -91,11 +89,9 @@ function ServerUpdatesContent({ api, info, host }: { api?: UpdateAPI; info?: Hos
   const candidate = confirmation && snapshot?.components.find(row => row.id === confirmation.id && row.version === confirmation.version);
   const confirmName = confirmation ? names[confirmation.id] ?? confirmation.id : '';
   const current: Record<UpdateComponentId, string | undefined> = { core: info?.version, claude: info?.claudeVersion, codex: info?.codexVersion };
-  const fallback = [
-    { id: 'core' as const, value: current.core ? displayVersion(current.core) : t('Not reported', '未报告') },
-    { id: 'claude' as const, value: info?.claudeAvailable === false ? t('Unavailable', '不可用') : current.claude || t('Installed', '已安装') },
-    ...(info?.codexAvailable !== undefined ? [{ id: 'codex' as const, value: info.codexAvailable ? current.codex || t('Installed', '已安装') : t('Unavailable', '不可用') }] : []),
-  ];
+  const availability: Record<UpdateComponentId, boolean | undefined> = { core: undefined, claude: info?.claudeAvailable, codex: info?.codexAvailable };
+  const knownComponents: UpdateComponentId[] = ['core', 'claude'];
+  if (availability.codex !== undefined || current.codex) knownComponents.push('codex');
 
   return <>
     <GroupTitle>{t('Component updates', '组件更新')}</GroupTitle>
@@ -104,12 +100,19 @@ function ServerUpdatesContent({ api, info, host }: { api?: UpdateAPI; info?: Hos
       {snapshot ? snapshot.components.map(component => <ComponentUpdateRow key={component.id} component={{
         id: component.id, name: names[component.id] ?? component.id,
         current: component.currentVersion || (component.phase === 'unavailable' ? undefined : current[component.id]),
+        currentLabel: component.phase === 'unavailable' ? t('Unavailable', '不可用') : undefined,
+        latest: component.phase === 'available' ? component.version : undefined,
         message: messageFor(component), notes: component.notes, notesUrl: component.notesUrl,
         busy: busy || !!connectionError,
+        spinning: component.phase === 'checking',
         check: () => { void run(component.id, 'check'); },
         install: canInstall(component)
           ? { label: t('Update', '一键更新'), run: () => setConfirmation({ id: component.id, version: component.version }) } : undefined,
-      }} />) : fallback.map(row => <Row key={row.id} label={names[row.id]} control={<span className="text-ui-sm tabular-nums text-foreground-subtle">{row.value}</span>} />)}
+      }} />) : knownComponents.map(id => <ComponentUpdateRow key={id} component={{
+        id, name: names[id], current: availability[id] === false ? undefined : current[id],
+        currentLabel: availability[id] === false ? t('Unavailable', '不可用')
+          : availability[id] ? t('Installed', '已安装') : undefined,
+      }} />)}
     </GroupCard>
     {!api && <p className="mt-2 px-1 text-ui-sm text-foreground-subtle">{t('Component updates are unavailable.', '当前无法使用组件更新。')}</p>}
     {api && !snapshot && !connectionError && <p className="mt-2 px-1 text-ui-sm text-foreground-subtle" role="status">{t('Loading update status…', '正在读取更新状态…')}</p>}

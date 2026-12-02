@@ -41,7 +41,9 @@ function ManagedWorkspace({ session, mobile }: { session: Session; mobile: boole
   const preferTerminal = usePrefs(s => !!s.terminalView[session.id]);
   const terminalView = session.mode === 'terminal' && (session.provider === 'codex' || preferTerminal);
   const referenceTarget = useRef<((reference: FileReference) => void) | null>(null);
+  const quoteTarget = useRef<((text: string) => void) | null>(null);
   const referenceFile = useCallback((reference: FileReference) => referenceTarget.current?.(reference), []);
+  const quote = useCallback((text: string) => quoteTarget.current?.(text), []);
   const running = session.status === 'running';
   const stop = useCallback(() => { void backend.stop(session.id); }, [backend, session.id]);
   useUnclaimedEscape(running && !terminalView ? stop : undefined);
@@ -52,13 +54,13 @@ function ManagedWorkspace({ session, mobile }: { session: Session; mobile: boole
         <SessionHeader session={session} dockKey={session.id} mobile={mobile} terminalView={terminalView} />
         <FileDockLayout dockKey={session.id} projectCwd={session.cwd} mobile={mobile} onReference={terminalView ? undefined : referenceFile} footer={!terminalView && (
           <HistoryComposer session={session} mobile={mobile} referenceTarget={referenceTarget}>
-            <Composer session={session} transcript={transcript} mobile={mobile} referenceTarget={referenceTarget} />
+            <Composer session={session} transcript={transcript} mobile={mobile} referenceTarget={referenceTarget} quoteTarget={quoteTarget} />
           </HistoryComposer>
         )}>
           {terminalView ? (
             <TerminalView session={session} mobile={mobile} />
           ) : (
-            <ConversationView tkey={key} session={session} transcript={transcript} mobile={mobile} />
+            <ConversationView tkey={key} session={session} transcript={transcript} mobile={mobile} quote={quote} referenceFile={referenceFile} />
           )}
         </FileDockLayout>
       </div>

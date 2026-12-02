@@ -5,6 +5,15 @@
 export const MAX_ATTACHMENTS = 8;
 export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 
+export function appendConversationQuote(draft: string, text: string): string {
+  const selected = text.trim();
+  if (!selected) return draft;
+  const excerpt = selected.length > 8000 ? selected.slice(0, 8000) + '\n…' : selected;
+  const quote = excerpt.split(/\r\n?|\n/).map(line => line ? `> ${line}` : '>').join('\n');
+  const separator = !draft || draft.endsWith('\n\n') ? '' : draft.endsWith('\n') ? '\n' : '\n\n';
+  return `${draft}${separator}${quote}\n\n`;
+}
+
 /** The command being typed: "/x" at the very start, before any whitespace. */
 export function slashQuery(draft: string): string | undefined {
   if (!draft.startsWith('/') || /\s/.test(draft)) return;
