@@ -24,6 +24,12 @@
 </p>
 <p align="center"><sub>界面示例；实际样式以当前版本为准。</sub></p>
 
+## Claude Code 请求如何发送
+
+CC Remote 调用宿主上安装的官方 `claude` CLI，负责把输入交给 CLI，并把原生输出、工具过程和审批整理成网页界面。会话发往模型服务的实际请求由 Claude Code CLI 直接生成并发送，CC Remote 不代理、不改写这些请求。
+
+从这条会话链路看，界面展示和交互不会增加因代理或改写请求带来的封号风险。账号使用仍遵循 [Anthropic 服务条款](https://www.anthropic.com/legal/consumer-terms)和[使用政策](https://www.anthropic.com/legal/aup)。[订阅用量监控](docs/subscription-monitor.md#账号与授权)会独立查询额度，某些令牌需要额外的额度探测请求。
+
 ## 主要功能
 
 ### 1. 用 Web 管理多台服务器的会话
@@ -66,8 +72,6 @@
 - **Windows 桌面客户端**：通过独立标签页同时连接多台服务器，提供前进、后退、刷新和应用内更新；内置托盘可悬停查看用量。
 - **手机与 PWA**：从手机查看进度、回复消息和处理审批，也可将网页安装为 PWA。
 - **Codex 会话**：支持新建托管会话、读取本机历史并导入继续，具体范围见下方对照表。
-
-CC Remote 是自托管工具。会话使用服务器上的 CLI 与配置运行，模型请求发往你选择的提供方。
 
 ## 先选适合你的入口
 
@@ -198,6 +202,6 @@ ccr update             # 仅更新命令行与后台
 
 使用中遇到问题，请在 [Issues](https://github.com/huanfeng/cc-remote/issues) 提供版本、系统、复现步骤和去除敏感信息的日志；功能建议和改进也欢迎提交。开发前请阅读[开发指南](docs/development.md)。
 
-如果 CC Remote 帮你把任务从工位带到了手机上，欢迎分享项目地址，或点一个 Star，让更多使用 Claude Code / Codex 的人找到它。
+如果 CC Remote 帮你更方便地管理 Claude Code 或 Codex 会话，欢迎分享项目地址，或点一个 Star。
 
 [MIT License](LICENSE)

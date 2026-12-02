@@ -5,7 +5,7 @@ export const unixCommand = `curl -fsSL ${repo}/releases/latest/download/install.
 export const languages = {
   zh: {
     lang: 'zh-CN', title: 'CC Remote · 离开电脑，继续你的 AI 编程会话',
-    description: '自托管 Claude Code 和 Codex 会话，在浏览器和 CLI 共用项目 Shell、切换供应商，并使用 Claude 官方 OAuth 账号。',
+    description: '统一管理 Claude Code 和 Codex 会话，在浏览器和 CLI 共用项目 Shell、切换供应商，并使用 Claude 官方 OAuth 账号。',
     skip: '跳到正文', features: '能做什么', install: '开始使用', docs: '使用指南', language: 'English',
     guide: 'getting-started.md', switchHref: 'en/', appHref: '../', assets: './assets',
     app: '打开网页客户端', eyebrow: '你的电脑执行 · 你的设备接力',
@@ -19,7 +19,7 @@ export const languages = {
     desktopAlt: '桌面端界面示例，包含项目会话、工具结果与提问卡片', mobileAlt: '手机端界面示例，继续查看会话和回答问题',
     screenshot: '同一项工作，在不同设备继续。界面示例，实际样式以当前版本为准。',
     featureHeading: '把任务带走，<br>把执行留在自己的电脑上。',
-    featureIntro: '一个自托管后台，连接本机 CLI、项目文件和你的常用设备。模型请求仍发往你配置的提供方。',
+    featureIntro: '在常用设备上打开网页，连接宿主上的 CLI、会话和项目文件。模型请求由 CLI 发往你配置的提供方。',
     featureItems: [
       ['浏览器里的项目 Shell', '通过 xterm.js 在宿主上运行命令。浮动面板可拖动和缩放，断线后可重新接入。Web 和 <code>ccr shell</code> 共用项目中的同一个 Shell。'],
       ['Web 和命令行都能切换供应商', '在网页新建会话或从标题栏切换供应商，保留会话历史。用 <code>ccr claude --new</code> 或 <code>ccr claude resume</code> 也能为 Claude Code 会话选择供应商。支持自定义 API 和 CC-Switch 配置。'],
@@ -70,7 +70,7 @@ export const languages = {
     desktopAlt: 'Desktop interface example with project sessions, tool results and a question card', mobileAlt: 'Phone interface example showing a conversation and questions',
     screenshot: 'The same work, across your devices. Interface examples; current appearance may differ.',
     featureHeading: 'Take the task with you.<br>Keep it on your computer.',
-    featureIntro: 'One self-hosted backend connects your local CLIs, project files and devices. Model requests still go to your configured provider.',
+    featureIntro: 'Connect to the CLI, sessions and project files on your host from the devices you use. The CLI sends model requests to your configured provider.',
     featureItems: [
       ['A project shell in your browser', 'Run commands on the host in an xterm.js terminal. Move or resize the floating panel and reconnect after a disconnect. The web client and <code>ccr shell</code> attach to the same project shell.'],
       ['Switch providers from the web or CLI', 'Pick a provider when creating a web session, or switch from its header and keep the history. Choose a Claude Code provider in the terminal with <code>ccr claude --new</code> or <code>ccr claude resume</code>. Use custom API or CC-Switch profiles.'],
