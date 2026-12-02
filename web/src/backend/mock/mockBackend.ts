@@ -6,14 +6,14 @@ import { nanoid } from 'nanoid';
 import { BackendError, type Backend, type ClaudeSettings, type StatuslineOptions, type StatuslineSettings, type StatuslineStyle, type TranscriptUpdate, type Unsubscribe, type UploadOptions } from '../backend';
 import type {
   Attachment, FileContent, ModelContext, NewSessionRequest, PendingRequest, Preferences, Provider, RequestAnswer, SendRequest,
-  ProjectFileListing, ProjectTextFile, ProjectGitChanges, ProjectGitDiff, ProjectGitStage, ProjectShell, ProjectShellStream,
+  HostFileListing, ProjectFileListing, ProjectTextFile, ProjectGitChanges, ProjectGitDiff, ProjectGitStage, ProjectShell, ProjectShellStream,
   Session, SessionEvent, SessionForkReply, SessionForkRequest, SessionPatch, TerminalHandlers, TerminalStream, UsageReply, ProfileUsageReply,
   MessageSearchQuery, MessageSearchHit,
 } from '../types';
 import * as fx from './fixtures';
 import { dangerousPermission } from '@/domain/providers';
 import { t } from '@/lib/i18n';
-import { projectRelativeFile } from '@/domain/filePaths';
+import { basename, dirname, projectRelativeFile } from '@/domain/filePaths';
 import type { SupplierConfigs, SupplierConfigWrite } from '../supplierConfig';
 
 const clone = <T,>(v: T): T => structuredClone(v);
@@ -202,12 +202,18 @@ export class MockBackend implements Backend {
   async patchSession(id: string, patch: SessionPatch) {
     await latency();
     const s = this.session(id);
-    const { title, ...settings } = patch;
+    const { title, archived, pinned, ...settings } = patch;
     const name = title?.trim();
     if (name !== undefined && (!name || new TextEncoder().encode(name).length > 300)) {
       throw new BackendError(t('Session name must contain between 1 and 300 UTF-8 bytes', '会话名称不能为空，且不能超过 300 个 UTF-8 字节'), 400);
     }
+    if (archived && (pinned ?? s.pinned)) {
+      throw new BackendError(t('Unpin this session before archiving it.', '请先取消置顶，再归档此会话。'), 409);
+    }
     Object.assign(s, { ...settings, ...(name !== undefined ? { title: name } : {}), confirmDangerous: undefined });
+    if (pinned !== undefined) s.pinned = pinned;
+    if (pinned) s.archived = false;
+    else if (archived !== undefined) s.archived = archived;
     this.emitList(); this.emit(id, []);
     return clone(s);
   }
@@ -468,6 +474,29 @@ export class MockBackend implements Backend {
     ] };
     const name = path === 'docs' ? 'guide.md' : 'index.ts';
     return { entries: [{ name, path: `${path}/${name}`, kind: 'file' }] };
+  }
+
+  async hostFiles(id: string, path: string, signal?: AbortSignal): Promise<HostFileListing> {
+    const cwd = this.session(id).cwd.replace(/\\/g, '/');
+    const normalized = (path || cwd).replace(/\\/g, '/');
+    if (!/^(?:[A-Za-z]:)?\//.test(normalized)) {
+      throw new BackendError(t('Enter an absolute directory path', '请输入绝对目录路径'), 400);
+    }
+    const directory = /^(?:[A-Za-z]:)?\/$/.test(normalized) ? normalized : normalized.replace(/\/+$/, '');
+    const parent = dirname(directory);
+    const prefix = directory.endsWith('/') ? directory : `${directory}/`;
+    if (directory === cwd) {
+      const { entries } = await this.projectFiles(id, '', signal);
+      return { path: directory, parent, entries: entries.map(entry => ({ ...entry, path: prefix + entry.path })) };
+    }
+    await latency();
+    signal?.throwIfAborted();
+    const child = cwd.startsWith(prefix) ? cwd.slice(prefix.length).split('/')[0] : 'examples';
+    const name = 'host-notes.txt';
+    return { path: directory, parent: parent === directory ? undefined : parent, entries: [
+      ...(child ? [{ name: basename(child), path: prefix + child, kind: 'directory' as const }] : []),
+      { name, path: prefix + name, kind: 'file' },
+    ] };
   }
 
   async searchProjectFiles(id: string, query: string, signal?: AbortSignal): Promise<ProjectFileListing> {

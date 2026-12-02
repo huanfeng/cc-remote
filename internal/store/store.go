@@ -41,6 +41,7 @@ type Session struct {
 	// conversation or a running turn (see archived).
 	ArchivedAt string `json:"-"`
 	Archived   bool   `json:"archived,omitempty"`
+	Pinned     bool   `json:"pinned,omitempty"`
 	// Per-session launch overrides; empty follows cc-remote preferences.
 	PermissionMode string `json:"permissionMode"`
 	Model          string `json:"model"`
@@ -148,7 +149,7 @@ func ID() string {
 
 func now() string { return time.Now().UTC().Format(time.RFC3339Nano) }
 
-const sessionSchema = `id TEXT PRIMARY KEY,title TEXT NOT NULL,cwd TEXT NOT NULL,claude_id TEXT NOT NULL,status TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,resume INTEGER NOT NULL DEFAULT 0,mode TEXT NOT NULL DEFAULT 'managed',permission_mode TEXT NOT NULL DEFAULT '',model TEXT NOT NULL DEFAULT '',effort TEXT NOT NULL DEFAULT '',claude_args TEXT NOT NULL DEFAULT '[]',provider TEXT NOT NULL DEFAULT 'claude',profile_id TEXT NOT NULL DEFAULT '',profile_json TEXT NOT NULL DEFAULT '',archived_at TEXT NOT NULL DEFAULT '',forked_from_id TEXT NOT NULL DEFAULT '',title_source TEXT NOT NULL DEFAULT '',UNIQUE(provider,claude_id)`
+const sessionSchema = `id TEXT PRIMARY KEY,title TEXT NOT NULL,cwd TEXT NOT NULL,claude_id TEXT NOT NULL,status TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,resume INTEGER NOT NULL DEFAULT 0,mode TEXT NOT NULL DEFAULT 'managed',permission_mode TEXT NOT NULL DEFAULT '',model TEXT NOT NULL DEFAULT '',effort TEXT NOT NULL DEFAULT '',claude_args TEXT NOT NULL DEFAULT '[]',provider TEXT NOT NULL DEFAULT 'claude',profile_id TEXT NOT NULL DEFAULT '',profile_json TEXT NOT NULL DEFAULT '',archived_at TEXT NOT NULL DEFAULT '',forked_from_id TEXT NOT NULL DEFAULT '',title_source TEXT NOT NULL DEFAULT '',pinned INTEGER NOT NULL DEFAULT 0,UNIQUE(provider,claude_id)`
 
 func Open(path string) (*Store, error) {
 	db, err := sql.Open("sqlite", path)
@@ -180,6 +181,14 @@ CREATE INDEX IF NOT EXISTS interactions_session ON interactions(session_id,statu
 		}
 	}
 	if err = migrateNativeIdentity(db); err != nil {
+		db.Close()
+		return nil, err
+	}
+	var pinnedColumn int
+	if err = db.QueryRow(`SELECT count(*) FROM pragma_table_info('sessions') WHERE name='pinned'`).Scan(&pinnedColumn); err == nil && pinnedColumn == 0 {
+		_, err = db.Exec(`ALTER TABLE sessions ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0`)
+	}
+	if err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -322,12 +331,12 @@ func (s *Store) createProvider(x Session) (Session, error) {
 // added before it runs, so it is always there.
 const sessionColumns = `id,title,cwd,claude_id,status,created_at,updated_at,resume,mode,permission_mode,model,effort,claude_args,provider,profile_id,profile_json,archived_at,forked_from_id`
 
-const sessionReadColumns = sessionColumns + `,COALESCE((SELECT last_at FROM session_activity WHERE session_id=sessions.id),''),COALESCE((SELECT estimated FROM session_activity WHERE session_id=sessions.id),0),COALESCE((SELECT completed_at FROM session_completion WHERE session_id=sessions.id),''),COALESCE((SELECT event_seq FROM session_completion WHERE session_id=sessions.id),0),COALESCE((SELECT read_completed_at FROM session_completion WHERE session_id=sessions.id),'')`
+const sessionReadColumns = sessionColumns + `,pinned,COALESCE((SELECT last_at FROM session_activity WHERE session_id=sessions.id),''),COALESCE((SELECT estimated FROM session_activity WHERE session_id=sessions.id),0),COALESCE((SELECT completed_at FROM session_completion WHERE session_id=sessions.id),''),COALESCE((SELECT event_seq FROM session_completion WHERE session_id=sessions.id),0),COALESCE((SELECT read_completed_at FROM session_completion WHERE session_id=sessions.id),'')`
 
 func scanSession(r interface{ Scan(...any) error }) (Session, error) {
 	var x Session
 	var args string
-	err := r.Scan(&x.ID, &x.Title, &x.Cwd, &x.ClaudeSessionID, &x.Status, &x.CreatedAt, &x.UpdatedAt, &x.Resume, &x.Mode, &x.PermissionMode, &x.Model, &x.Effort, &args, &x.Provider, &x.ProfileID, &x.ProfileJSON, &x.ArchivedAt, &x.ForkedFromID, &x.LastConversationAt, &x.ConversationTimeEstimated, &x.CompletedAt, &x.CompletionEventSeq, &x.CompletionReadAt)
+	err := r.Scan(&x.ID, &x.Title, &x.Cwd, &x.ClaudeSessionID, &x.Status, &x.CreatedAt, &x.UpdatedAt, &x.Resume, &x.Mode, &x.PermissionMode, &x.Model, &x.Effort, &args, &x.Provider, &x.ProfileID, &x.ProfileJSON, &x.ArchivedAt, &x.ForkedFromID, &x.Pinned, &x.LastConversationAt, &x.ConversationTimeEstimated, &x.CompletedAt, &x.CompletionEventSeq, &x.CompletionReadAt)
 	if err == nil {
 		x.Archived = archived(x)
 		_ = json.Unmarshal([]byte(args), &x.ClaudeArgs)
@@ -426,7 +435,7 @@ func (s *Store) SetMode(id, mode string) error {
 // conversation after it was archived, or a running turn, brings it back
 // without anyone clearing archived_at.
 func archived(x Session) bool {
-	if x.ArchivedAt == "" || x.Status == "running" || x.Status == "waiting" {
+	if x.Pinned || x.ArchivedAt == "" || x.Status == "running" || x.Status == "waiting" {
 		return false
 	}
 	at, err := time.Parse(time.RFC3339Nano, x.ArchivedAt)
@@ -437,15 +446,27 @@ func archived(x Session) bool {
 	return err != nil || !last.After(at)
 }
 
-// SetArchived archives a session now, or brings it back.
+var ErrPinnedSessionArchive = errors.New("cannot archive a pinned session")
+
+// SetArchived archives an unpinned session now, or brings it back.
 func (s *Store) SetArchived(id string, on bool) error {
-	r, err := s.db.Exec(`UPDATE sessions SET archived_at=? WHERE id=?`, archivedTimestamp(on), id)
-	if err == nil {
-		if n, _ := r.RowsAffected(); n == 0 {
-			err = sql.ErrNoRows
-		}
+	r, err := s.db.Exec(`UPDATE sessions SET archived_at=?1 WHERE id=?2 AND (?1='' OR pinned=0)`, archivedTimestamp(on), id)
+	return s.sessionSettingsResult(id, r, err)
+}
+
+func (s *Store) sessionSettingsResult(id string, r sql.Result, err error) error {
+	if err != nil {
+		return err
 	}
-	return err
+	n, err := r.RowsAffected()
+	if err != nil || n > 0 {
+		return err
+	}
+	var exists int
+	if err = s.db.QueryRow(`SELECT 1 FROM sessions WHERE id=?`, id).Scan(&exists); err != nil {
+		return err
+	}
+	return ErrPinnedSessionArchive
 }
 
 func archivedTimestamp(on bool) string {
@@ -462,16 +483,19 @@ func (s *Store) SetOverrides(id, permissionMode, model, effort string) error {
 }
 
 // UpdateSessionSettings saves a settings patch in one write without advancing conversation activity.
-func (s *Store) UpdateSessionSettings(x Session, title *string, archived *bool) error {
+func (s *Store) UpdateSessionSettings(x Session, title *string, archived, pinned *bool) error {
 	var archivedAt *string
 	if archived != nil {
 		at := archivedTimestamp(*archived)
 		archivedAt = &at
 	}
-	_, err := s.db.Exec(`UPDATE sessions SET permission_mode=?1,model=?2,effort=?3,
+	r, err := s.db.Exec(`UPDATE sessions SET permission_mode=?1,model=?2,effort=?3,
 		title=COALESCE(?4,title),title_source=CASE WHEN ?4 IS NULL THEN title_source ELSE 'user' END,
-		archived_at=COALESCE(?5,archived_at) WHERE id=?6`, x.PermissionMode, x.Model, x.Effort, title, archivedAt, x.ID)
-	return err
+		archived_at=CASE WHEN ?6=1 THEN '' ELSE COALESCE(?5,archived_at) END,
+		pinned=COALESCE(?6,pinned)
+		WHERE id=?7 AND (?5 IS NULL OR ?5='' OR COALESCE(?6,pinned)=0)`,
+		x.PermissionMode, x.Model, x.Effort, title, archivedAt, pinned, x.ID)
+	return s.sessionSettingsResult(x.ID, r, err)
 }
 
 // SetTitle syncs the provider title while a session has no manually set title.

@@ -370,6 +370,10 @@ func (s *Server) file(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	s.serveFilePreview(w, r, f, path, info)
+}
+
+func (s *Server) serveFilePreview(w http.ResponseWriter, r *http.Request, f *os.File, path string, info os.FileInfo) {
 	defer f.Close()
 	l := s.lang(r)
 	w.Header().Set("X-CC-Path", url.PathEscape(path))

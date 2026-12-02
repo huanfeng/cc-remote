@@ -8,10 +8,11 @@ const day = 86_400_000;
 const session = (id, cwd, daysAgo, extra = {}) => ({ id, cwd, title: id, updatedAt: '', lastConversationAt: new Date(NOW - daysAgo * day).toISOString(), ...extra });
 const ids = list => list.map(s => s.id);
 
-test('bulk idle archive preserves unread results and active work, then accepts viewed results', () => {
+test('bulk idle archive preserves pinned, unread and active sessions, then accepts viewed results', () => {
   const done = session('done', '/p', 1, { status: 'completed', completedAt: 'turn-1' });
   const list = [done, session('idle', '/p', 2, { status: 'idle' }), session('run', '/p', 3, { status: 'running' }),
-    session('background', '/p', 4, { status: 'completed', activeTasks: 1 }), session('archived', '/p', 5, { archived: true })];
+    session('background', '/p', 4, { status: 'completed', activeTasks: 1 }), session('archived', '/p', 5, { archived: true }),
+    session('pinned', '/p', 6, { status: 'idle', pinned: true })];
   assert.deepEqual(ids(idleSessions(list, s => isCompletionPending(s, { completedAt: 'turn-1', viewedAt: '' }))), ['idle']);
   assert.deepEqual(ids(idleSessions(list, s => isCompletionPending(s, { completedAt: 'turn-1', viewedAt: 'turn-1' }))), ['done', 'idle']);
 });
@@ -77,6 +78,24 @@ test('pinned projects stay above recent projects even when their sessions fall p
   const unpinned = projectSessionPage(list, 2, () => false);
   assert.deepEqual(ids(unpinned.visible), ['newest', 'second']);
   assert.equal(unpinned.remaining, 3);
+});
+
+test('pinned sessions bypass pagination and age folding while the most recent session still supplies the project defaults', () => {
+  const newest = session('newest', '/p', 0, { provider: 'codex' });
+  const ordinary = Array.from({ length: FOLD_KEEP }, (_, i) => session(`ordinary-${i}`, '/p', 10 + i));
+  const pinned = session('old pin', '/p', 30, { provider: 'claude', pinned: true });
+  const oldProjectPin = session('only pin', '/other', 31, { pinned: true });
+  const list = [newest, ...ordinary, pinned, oldProjectPin];
+  const page = projectSessionPage(list, FOLD_KEEP, () => false);
+  assert.deepEqual(ids(page.visible), ['newest', ...ids(ordinary.slice(0, FOLD_KEEP - 1)), 'old pin', 'only pin']);
+  assert.equal(page.remaining, 1);
+  assert.equal(projectSessionPage(list, FOLD_KEEP + 1, () => false).remaining, 0);
+
+  const [project, other] = projectGroups(list, NOW);
+  assert.deepEqual(ids(project.shown), ['old pin', 'newest', ...ids(ordinary.slice(0, FOLD_KEEP - 1))]);
+  assert.deepEqual(ids(project.folded), ids(ordinary.slice(-1)));
+  assert.equal(project.newest, newest);
+  assert.deepEqual(ids(other.shown), ['only pin']);
 });
 
 test('in-progress shortcuts retain order and project membership for running, waiting and background work', () => {

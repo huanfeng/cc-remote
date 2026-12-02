@@ -35,7 +35,7 @@ export type SessionStatus =
   | 'running' | 'waiting' | 'idle' | 'completed' | 'interrupted' | 'failed' | 'stopped' | 'error';
 
 /** Features a host declares in /api/info; request bodies may only use fields a host declares. */
-export type HostFeature = 'sendId' | 'mentions' | 'codex' | 'codexSteer' | 'queueControls' | 'archive' | 'session-rename' | 'project-shell' | 'project-shell-tabs' | 'project-shell-pane-groups' | 'project-shell-pane-layout' | 'message-search' | 'session-fork' | 'project-files' | 'project-text-edit' | 'project-file-search' | 'project-git' | 'codex-terminal';
+export type HostFeature = 'sendId' | 'mentions' | 'codex' | 'codexSteer' | 'queueControls' | 'archive' | 'session-rename' | 'session-pin' | 'project-shell' | 'project-shell-tabs' | 'project-shell-pane-groups' | 'project-shell-pane-layout' | 'message-search' | 'session-fork' | 'project-files' | 'host-files' | 'project-text-edit' | 'project-file-search' | 'project-git' | 'codex-terminal';
 
 export interface MessageSearchQuery {
   q: string;
@@ -188,6 +188,8 @@ export interface Session {
   activeTasks?: number;
   /** Archived: hidden from the list until its next conversation (host feature `archive`). */
   archived?: boolean;
+  /** Pinned in the session list and protected from archive actions. */
+  pinned?: boolean;
   /** Whether the current native conversation can be forked. */
   canFork?: boolean;
   forkedFromId?: string;
@@ -488,6 +490,8 @@ export interface SessionPatch {
   confirmDangerous?: boolean;
   /** Needs the host feature `archive`. */
   archived?: boolean;
+  /** Needs the host feature `session-pin`. Pinning also restores an archived session. */
+  pinned?: boolean;
 }
 
 export interface SendRequest {
@@ -517,11 +521,16 @@ export interface Transcript {
   hasMore: boolean;
 }
 
-export type FileScope = 'project';
+export type FileScope = 'project' | 'host';
 
 export interface ProjectFileListing {
   entries: { name: string; path: string; kind: 'directory' | 'file' }[];
   truncated?: boolean;
+}
+
+export interface HostFileListing extends ProjectFileListing {
+  path: string;
+  parent?: string;
 }
 
 export type ProjectGitStage = 'working' | 'staged' | 'untracked';

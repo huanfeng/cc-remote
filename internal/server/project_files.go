@@ -61,15 +61,18 @@ func projectLocalPath(relative string, directory bool) (string, error) {
 	return local, nil
 }
 
-// openProjectPath only lists and opens ordinary files in the session's working
-// directory. os.Root keeps the lookup under that directory even if paths are
-// concurrently replaced. Check each component for links and verify the file
-// we return is still the same path, including on Windows with junctions.
+// openProjectPath only lists and opens ordinary files in the session's working directory.
 func openProjectPath(cwd, relative string, directory bool) (*os.File, string, fs.FileInfo, error) {
 	local, err := projectLocalPath(relative, directory)
 	if err != nil {
 		return nil, "", nil, err
 	}
+	return openOrdinaryPath(cwd, local, directory)
+}
+
+// openOrdinaryPath uses os.Root to keep a validated local path within cwd.
+// Check each component for links and verify the open handle against that path.
+func openOrdinaryPath(cwd, local string, directory bool) (*os.File, string, fs.FileInfo, error) {
 	if !filepath.IsAbs(cwd) {
 		return nil, "", nil, fs.ErrNotExist
 	}
@@ -122,9 +125,19 @@ func openProjectPath(cwd, relative string, directory bool) (*os.File, string, fs
 	return f, filepath.Join(cwd, local), opened, nil
 }
 
-// readProjectEntries reads a single directory, with independent caps on the
-// number of items returned and the number scanned (including ignored entries).
 func readProjectEntries(dir *os.File, relative string) (projectListing, error) {
+	return readBrowserEntries(dir, func(name string, directory bool) (string, bool) {
+		path := name
+		if relative != "" {
+			path = relative + "/" + name
+		}
+		_, err := projectLocalPath(path, directory)
+		return path, err == nil
+	})
+}
+
+// readBrowserEntries caps both the listed items and scanned directory entries.
+func readBrowserEntries(dir *os.File, entryPath func(string, bool) (string, bool)) (projectListing, error) {
 	listing := projectListing{Entries: []projectEntry{}}
 	scanned := 0
 scan:
@@ -140,11 +153,8 @@ scan:
 			if mode != fs.ModeDir && !mode.IsRegular() {
 				continue
 			}
-			path := entry.Name()
-			if relative != "" {
-				path = relative + "/" + path
-			}
-			if _, err := projectLocalPath(path, mode.IsDir()); err != nil {
+			path, valid := entryPath(entry.Name(), mode.IsDir())
+			if !valid {
 				continue
 			}
 			if len(listing.Entries) == maxProjectEntries {

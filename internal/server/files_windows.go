@@ -26,3 +26,17 @@ func finalPath(f *os.File, _ string) (string, error) {
 
 // hideWindow keeps a console program the host runs from opening a window.
 func hideWindow(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true} }
+
+// Browsing a mapped drive would make the host connect to a network share.
+func localBrowserVolume(root string) bool {
+	path, err := windows.UTF16PtrFromString(root)
+	if err != nil {
+		return false
+	}
+	switch windows.GetDriveType(path) {
+	case windows.DRIVE_FIXED, windows.DRIVE_REMOVABLE, windows.DRIVE_CDROM, windows.DRIVE_RAMDISK:
+		return true
+	default:
+		return false
+	}
+}

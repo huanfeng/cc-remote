@@ -10,6 +10,7 @@ export const FOLD_DAYS = 7;
 export interface ProjectGroup {
   key: string;
   cwd: string;
+  newest: Session;
   shown: Session[];
   /** Older sessions, behind a "N earlier" toggle. */
   folded: Session[];
@@ -17,14 +18,20 @@ export interface ProjectGroup {
 
 export const projectKey = (cwd: string) => cwd.replace(/\\/g, '/').toLowerCase();
 
-/** Pinned projects stay visible regardless of how many newer sessions exist. */
+/** Pinned projects and sessions stay visible outside the regular page limit. */
 export function projectSessionPage(ordered: Session[], limit: number, isPinned: (key: string) => boolean) {
   const pinned: Session[] = [];
   const regular: Session[] = [];
   for (const session of ordered) {
     (isPinned(projectKey(session.cwd)) ? pinned : regular).push(session);
   }
-  return { visible: [...pinned, ...regular.slice(0, limit)], remaining: Math.max(0, regular.length - limit) };
+  const visible = [...pinned];
+  let remaining = 0;
+  for (const [index, session] of regular.entries()) {
+    if (index < limit || session.pinned) visible.push(session);
+    else remaining++;
+  }
+  return { visible, remaining };
 }
 
 export const busy = (s: Session) => s.status === 'running' || s.status === 'waiting' || (s.activeTasks ?? 0) > 0;
@@ -34,9 +41,9 @@ export const busy = (s: Session) => s.status === 'running' || s.status === 'wait
  * Archived matches remain searchable in their original project, outside this group. */
 export const inProgressSessions = (ordered: Session[]) => ordered.filter(s => !s.archived && busy(s));
 
-/** Bulk idle actions must preserve work whose result still needs attention. */
+/** Bulk archiving preserves pinned work and work whose result still needs attention. */
 export const idleSessions = (sessions: Session[], pending: (s: Session) => boolean) =>
-  sessions.filter(s => !s.archived && !busy(s) && !pending(s));
+  sessions.filter(s => !s.archived && !s.pinned && !busy(s) && !pending(s));
 
 const lastAt = (s: Session) => {
   const at = Date.parse(s.lastConversationAt || s.createdAt || '');
@@ -45,8 +52,8 @@ const lastAt = (s: Session) => {
 
 /**
  * Groups `ordered` (newest first) by folder, keeping its order. A group shows its
- * first FOLD_KEEP sessions, those with a conversation in the last FOLD_DAYS,
- * running, waiting or background work and `keep` (the open one); the rest fold. `fold: false`
+ * pinned sessions first, then keeps its first FOLD_KEEP sessions, those with a
+ * conversation in the last FOLD_DAYS, active work and `keep` (the open one). `fold: false`
  * (a search) shows everything.
  */
 export function projectGroups(ordered: Session[], now: number, keep: (s: Session) => boolean = () => false, fold = true): ProjectGroup[] {
@@ -55,9 +62,12 @@ export function projectGroups(ordered: Session[], now: number, keep: (s: Session
   for (const s of ordered) {
     const key = projectKey(s.cwd);
     let g = groups.get(key);
-    if (!g) groups.set(key, g = { key, cwd: s.cwd, shown: [], folded: [] });
-    const show = !fold || g.shown.length + g.folded.length < FOLD_KEEP || lastAt(s) >= since || busy(s) || keep(s);
+    if (!g) groups.set(key, g = { key, cwd: s.cwd, newest: s, shown: [], folded: [] });
+    const show = !fold || s.pinned || g.shown.length + g.folded.length < FOLD_KEEP || lastAt(s) >= since || busy(s) || keep(s);
     (show ? g.shown : g.folded).push(s);
+  }
+  for (const g of groups.values()) {
+    g.shown.sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned));
   }
   return [...groups.values()];
 }

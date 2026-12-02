@@ -103,6 +103,51 @@ test('project text saves send UTF-8 text including an empty file and its revisio
   backend.dispose();
 });
 
+test('host file listings and previews use separate authenticated routes and preserve absolute paths', async () => {
+  const entries = [{ name: 'file & notes.txt', path: 'D:/other folder/file & notes.txt', kind: 'file' }];
+  const listing = { path: 'D:/other folder', parent: 'D:/', entries };
+  const controller = new AbortController();
+  const log = [];
+  const backend = make({ fetch: async (input, init) => {
+    const url = new URL(input, 'https://host.test');
+    log.push({ url, init });
+    if (url.pathname.endsWith('/host-files')) return Response.json(listing);
+    if (url.pathname.endsWith('/host-files/content')) {
+      const path = url.searchParams.get('path');
+      const headers = { 'Content-Type': 'application/octet-stream', 'X-CC-Path': encodeURIComponent(path) };
+      if (path.endsWith('large.zip')) return new Response(null, { status: 413, headers: { ...headers, 'X-CC-File-Size': '22000000' } });
+      if (path.endsWith('binary')) return new Response(new Uint8Array([0xFF, 0xFE, 0x41]), { headers });
+      return new Response('hello', { headers });
+    }
+    return new Response('project', { headers: { 'Content-Type': 'text/plain' } });
+  } });
+  try {
+    assert.deepEqual(await backend.hostFiles('s1', 'D:/other folder', controller.signal), listing);
+    assert.equal(log[0].init.signal, controller.signal);
+    assert.equal((await backend.readFile('s1', entries[0].path, ['/unused'], 'host')).text, 'hello');
+    const binary = await backend.readFile('s1', 'D:/binary', undefined, 'host');
+    try {
+      assert.ok(binary.url);
+      assert.deepEqual(new Uint8Array(await (await fetch(binary.url)).arrayBuffer()), new Uint8Array([0xFF, 0xFE, 0x41]));
+    } finally {
+      if (binary.url) URL.revokeObjectURL(binary.url);
+    }
+    assert.deepEqual(await backend.readFile('s1', 'D:/large.zip', undefined, 'host'), { path: 'D:/large.zip', mime: '', size: 22_000_000, tooLarge: true });
+    assert.equal((await backend.readFile('s1', 'README.md', undefined, 'project')).text, 'project');
+    assert.deepEqual(log.map(({ url, init }) => [
+      init.method, url.pathname, Object.fromEntries(url.searchParams), init.headers.Authorization,
+    ]), [
+      ['GET', '/api/sessions/s1/host-files', { path: 'D:/other folder' }, 'Bearer tok'],
+      ['GET', '/api/sessions/s1/host-files/content', { path: entries[0].path }, 'Bearer tok'],
+      ['GET', '/api/sessions/s1/host-files/content', { path: 'D:/binary' }, 'Bearer tok'],
+      ['GET', '/api/sessions/s1/host-files/content', { path: 'D:/large.zip' }, 'Bearer tok'],
+      ['GET', '/api/sessions/s1/file', { path: 'README.md', scope: 'project', downloadOnly: '1' }, 'Bearer tok'],
+    ]);
+  } finally {
+    backend.dispose();
+  }
+});
+
 test('renaming a session sends its title and refreshes the watched list', async () => {
   let title = 'Original';
   const host = fakeHost((method, path, body) => {
@@ -120,6 +165,31 @@ test('renaming a session sends its title and refreshes the watched list', async 
     assert.equal((await backend.patchSession('s1', { title: 'New name' })).title, 'New name');
     assert.deepEqual(host.log.find(r => r.method === 'PATCH')?.body, { title: 'New name' });
     await until(() => latest?.title === 'New name');
+  } finally {
+    stop();
+    backend.dispose();
+  }
+});
+
+test('pinning and unpinning a session send explicit booleans and refresh the watched list', async () => {
+  let pinned = false;
+  const host = fakeHost((method, path, body) => {
+    if (method === 'GET' && path === '/api/sessions') return [session('s1', { pinned })];
+    if (method === 'PATCH' && path === '/api/sessions/s1') {
+      pinned = body.pinned;
+      return session('s1', { pinned });
+    }
+  });
+  const backend = make(host, { intervals: { ...fast, sessions: 60_000 } });
+  let latest;
+  const stop = backend.watchSessions(list => { latest = list[0]; });
+  try {
+    await until(() => latest?.pinned === false);
+    assert.equal((await backend.patchSession('s1', { pinned: true })).pinned, true);
+    await until(() => latest?.pinned === true);
+    assert.equal((await backend.patchSession('s1', { pinned: false })).pinned, false);
+    await until(() => latest?.pinned === false);
+    assert.deepEqual(host.log.filter(r => r.method === 'PATCH').map(r => r.body), [{ pinned: true }, { pinned: false }]);
   } finally {
     stop();
     backend.dispose();

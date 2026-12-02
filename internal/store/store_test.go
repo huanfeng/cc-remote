@@ -502,3 +502,52 @@ func TestArchiveUntilNextConversation(t *testing.T) {
 		t.Fatalf("missing session: %v", err)
 	}
 }
+
+func TestSessionPinMigratesAndPersists(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.sqlite")
+	open := func() *Store {
+		t.Helper()
+		s, err := Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	s := open()
+	x, err := s.Create("Existing session", "/tmp", ID(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetArchived(x.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`ALTER TABLE sessions DROP COLUMN pinned`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	s = open()
+	existing, err := s.Get(x.ID)
+	if err != nil || existing.Pinned || !existing.Archived {
+		t.Fatalf("migrated session: %+v, %v", existing, err)
+	}
+	pinned := true
+	if err := s.UpdateSessionSettings(existing, nil, nil, &pinned); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	s = open()
+	defer s.Close()
+	if err := s.SetArchived(x.ID, true); err != ErrPinnedSessionArchive {
+		t.Fatalf("archive pinned session: %v", err)
+	}
+	got, err := s.Get(x.ID)
+	if err != nil || !got.Pinned || got.Archived || got.ArchivedAt != "" {
+		t.Fatalf("pinned after reopening: %+v, %v", got, err)
+	}
+}

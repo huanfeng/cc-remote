@@ -84,7 +84,7 @@ export function FilePane({ sessionId, entry, mobile, initialSource, onBack, onOp
   onReference?: (reference: FileReference) => void;
 }) {
   const backend = useBackend();
-  const { path: requested, line } = entry.scope === 'project' ? entry : splitLine(entry.path);
+  const { path: requested, line } = entry.scope ? entry : splitLine(entry.path);
   const [loaded, setLoaded] = useState<Loaded>();
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
@@ -124,7 +124,7 @@ export function FilePane({ sessionId, entry, mobile, initialSource, onBack, onOp
   const name = basename(shownPath);
   const kind = file ? viewKind(file) : undefined;
   const text = kind === 'binary' || kind === 'too-large' ? undefined : file?.text;
-  const editPath = canEditText && text !== undefined && (file?.size ?? text.length) <= MAX_EDIT_BYTES
+  const editPath = entry.scope !== 'host' && canEditText && text !== undefined && (file?.size ?? text.length) <= MAX_EDIT_BYTES
     ? entry.scope === 'project' ? requested : projectRelativeFile(cwd, shownPath)
     : undefined;
   const fileSize = file?.size === undefined ? undefined : formatBytes(file.size);
@@ -133,6 +133,7 @@ export function FilePane({ sessionId, entry, mobile, initialSource, onBack, onOp
   const iconClass = mobile ? 'size-9' : undefined;
   // The file in hand downloads at once; one sent without content (too large, or a binary) through a host link.
   const [saving, setSaving] = useState(false);
+  const canDownload = !!file && (entry.scope !== 'host' || !!file.url || file.text !== undefined);
   const [confirmPath, setConfirmPath] = useState<string>();
   const [opening, setOpening] = useState(false);
   const canOpenFile = !!file && canUseLocalPaths(apiBase) && isAbsoluteLocalPath(file.path);
@@ -151,6 +152,7 @@ export function FilePane({ sessionId, entry, mobile, initialSource, onBack, onOp
   const download = useCallback(async () => {
     if (!file || saving) return;
     if (file.url || file.text !== undefined) { save(file, name); return; }
+    if (entry.scope === 'host') return;
     setSaving(true);
     try {
       const link = await backend.fileLink(sessionId, requested, entry.base, entry.scope);
@@ -175,7 +177,7 @@ export function FilePane({ sessionId, entry, mobile, initialSource, onBack, onOp
 
   const fileActions = <div className="flex flex-wrap justify-center gap-2">
     {canOpenFile && <Button size="lg" onClick={() => setConfirmPath(shownPath)}><ExternalLink />{t('Open on this computer', '在本机打开')}</Button>}
-    <DownloadButton saving={saving} onClick={() => void download()} />
+    {canDownload && <DownloadButton saving={saving} onClick={() => void download()} />}
   </div>;
 
   let body: ReactNode;
@@ -253,7 +255,7 @@ export function FilePane({ sessionId, entry, mobile, initialSource, onBack, onOp
         <PathMenu path={shownPath} onOpenFile={canOpenFile ? () => setConfirmPath(shownPath) : undefined} />
         {onReference && file && <ViewerIconButton label={t('Reference file path in chat', '引用文件路径到对话')} className={iconClass}
           onClick={() => onReference({ path: referencePath })}><MessageSquarePlus aria-hidden /></ViewerIconButton>}
-        {file && <ViewerIconButton label={t('Download', '下载')} className={iconClass} disabled={saving} onClick={() => void download()}>{saving ? <Spinner /> : <Download />}</ViewerIconButton>}
+        {canDownload && <ViewerIconButton label={t('Download', '下载')} className={iconClass} disabled={saving} onClick={() => void download()}>{saving ? <Spinner /> : <Download />}</ViewerIconButton>}
         {onDock && <>
           <ViewerIconButton label={t('Move to the file panel', '移到文件栏')} className={iconClass} onClick={() => {
             const loadedEntry = shownPath === requested ? entry : { path: line ? `${shownPath}:${line}` : shownPath };

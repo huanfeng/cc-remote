@@ -13,7 +13,7 @@ import type { SupplierConfigs, SupplierConfigWrite, SupplierProbe, SupplierProbe
 import type {
   Attachment, UploadLimit, CodexAccount, CodexAccountLoginStatus, CommandReply, FileContent, FileScope, HostFeature, HostIdentity, HostInfo, HostStatus, ModelContext, ModelList, NativeSession,
   NewSessionRequest, PendingRequest, Preferences, ProfileCatalog, ProfileUsageReply, Provider, RequestAnswer, SendRequest, Session,
-  ProjectFileListing, ProjectTextFile, ProjectGitChanges, ProjectGitDiff, ProjectGitStage, ProjectShell, ProjectShellHandlers, ProjectShellStart, ProjectShellStream,
+  HostFileListing, ProjectFileListing, ProjectTextFile, ProjectGitChanges, ProjectGitDiff, ProjectGitStage, ProjectShell, ProjectShellHandlers, ProjectShellStart, ProjectShellStream,
   SessionEvent, SessionForkReply, SessionForkRequest, SessionPatch, SessionStats, SlashCommand, TaskInfo, TerminalHandlers, TerminalStream, UsageHistory,
   UsageReply, UsageMonitor, MonitorHistory,
   MessageSearchQuery, MessageSearchPage, MessageSearchHit, MessageSearchContext,
@@ -307,8 +307,8 @@ export class HttpBackend implements Backend {
   }
 
   async patchSession(id: string, patch: SessionPatch): Promise<Session> {
-    const { title, permissionMode, model, effort, confirmDangerous, archived } = patch;
-    const s = await this.call<Session>('PATCH', this.session(id), defined({ title, permissionMode, model, effort, confirmDangerous, archived }));
+    const { title, permissionMode, model, effort, confirmDangerous, archived, pinned } = patch;
+    const s = await this.call<Session>('PATCH', this.session(id), defined({ title, permissionMode, model, effort, confirmDangerous, archived, pinned }));
     this.refresh(id);
     return s;
   }
@@ -606,6 +606,10 @@ export class HttpBackend implements Backend {
     return this.get<ProjectFileListing>(`${this.session(id)}/project-files?${query}`, signal);
   }
 
+  hostFiles(id: string, path: string, signal?: AbortSignal) {
+    return this.get<HostFileListing>(`${this.session(id)}/host-files?${new URLSearchParams({ path })}`, signal);
+  }
+
   searchProjectFiles(id: string, q: string, signal?: AbortSignal) {
     return this.get<ProjectFileListing>(`${this.session(id)}/project-files/search?${new URLSearchParams({ q })}`, signal);
   }
@@ -626,7 +630,7 @@ export class HttpBackend implements Backend {
     await this.client.raw(`${this.session(id)}/project-files/text?${new URLSearchParams({ path, revision })}`, { method: 'PUT', textBody: text });
   }
 
-  private fileQuery(path: string, base?: string[], scope?: FileScope) {
+  private fileQuery(path: string, base?: string[], scope?: 'project') {
     const q = new URLSearchParams({ path });
     if (scope) q.set('scope', scope);
     else for (const b of base ?? []) q.append('base', b);
@@ -634,7 +638,10 @@ export class HttpBackend implements Backend {
   }
 
   async readFile(id: string, path: string, base?: string[], scope?: FileScope): Promise<FileContent> {
-    const response = await this.client.raw(`${this.session(id)}/file?${this.fileQuery(path, base, scope)}&downloadOnly=1`, { okStatuses: [413, 415] });
+    const route = scope === 'host'
+      ? `${this.session(id)}/host-files/content?${new URLSearchParams({ path })}`
+      : `${this.session(id)}/file?${this.fileQuery(path, base, scope)}&downloadOnly=1`;
+    const response = await this.client.raw(route, { okStatuses: [413, 415] });
     let shown = path;
     try { shown = decodeURIComponent(response.headers.get('X-CC-Path') || '') || path; } catch { /* keep the requested path */ }
     if (response.status === 413 || response.status === 415) {
@@ -651,10 +658,14 @@ export class HttpBackend implements Backend {
     const bytes = new Uint8Array(await blob.arrayBuffer());
     // A NUL byte early on marks a binary file: offered as a download.
     if (bytes.subarray(0, 8000).includes(0)) return { path: shown, mime, size: blob.size, url: URL.createObjectURL(blob) };
-    return { path: shown, mime, size: blob.size, text: new TextDecoder().decode(bytes) };
+    try {
+      return { path: shown, mime, size: blob.size, text: new TextDecoder('utf-8', { fatal: scope === 'host' }).decode(bytes) };
+    } catch {
+      return { path: shown, mime, size: blob.size, url: URL.createObjectURL(blob) };
+    }
   }
 
-  async fileLink(id: string, path: string, base?: string[], scope?: FileScope) {
+  async fileLink(id: string, path: string, base?: string[], scope?: 'project') {
     const r = await this.call<{ url: string; name: string; size: number }>('POST', `${this.session(id)}/file/link?${this.fileQuery(path, base, scope)}`);
     // The ticket in the path is the credential: the browser downloads it without the token.
     return { ...r, url: this.client.url(r.url) };

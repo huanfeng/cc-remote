@@ -31,3 +31,5 @@ func finalPath(f *os.File, path string) (string, error) {
 }
 
 func hideWindow(*exec.Cmd) {}
+
+func localBrowserVolume(string) bool { return true }

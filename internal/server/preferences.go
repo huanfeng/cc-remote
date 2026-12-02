@@ -113,7 +113,8 @@ func (s *Server) effectivePreferences(x store.Session) prefs.Preferences {
 func (s *Server) patchSession(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		overrideRequest
-		Title *string `json:"title"`
+		Title  *string `json:"title"`
+		Pinned *bool   `json:"pinned"`
 	}
 	if !decode(w, r, &req) {
 		return
@@ -144,8 +145,12 @@ func (s *Server) patchSession(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, i18n.Text(s.lang(r), err))
 		return
 	}
-	if err = s.store.UpdateSessionSettings(x, req.Title, req.Archived); err != nil {
-		fail(w, 500, s.lang(r).T("Could not save session settings", "无法保存会话设置"))
+	if err = s.store.UpdateSessionSettings(x, req.Title, req.Archived, req.Pinned); err != nil {
+		if errors.Is(err, store.ErrPinnedSessionArchive) {
+			fail(w, 409, l.T("Unpin this session before archiving it", "请先取消置顶，再归档此会话"))
+			return
+		}
+		fail(w, 500, l.T("Could not save session settings", "无法保存会话设置"))
 		return
 	}
 	x, err = s.store.Get(id)
