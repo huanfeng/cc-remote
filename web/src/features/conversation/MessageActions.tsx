@@ -1,43 +1,55 @@
-import { useState, type ReactNode } from 'react';
-import { Copy, GitBranch, MoreHorizontal, Pencil } from 'lucide-react';
+import { useState, type ComponentProps, type ReactNode } from 'react';
+import { Copy, GitBranch, MoreHorizontal, Pencil, Quote } from 'lucide-react';
 import { useBackend } from '@/backend/backend';
 import { Button } from '@/components/ui/button';
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '@/components/ui/context-menu';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Spinner } from '@/components/ui/spinner';
 import { toast } from '@/components/ui/toast';
-import { copyText } from '@/domain/clipboard';
 import type { TranscriptEvent } from '@/domain/toolGroups';
 import { t } from '@/lib/i18n';
 import { useConversation } from './context';
 import { useHistoryEdit } from './HistoryComposer';
 import { useForkConversation } from './useForkConversation';
+import { copyMenuText, getMenuTarget, TranscriptTargetItems, type MenuTarget } from './TranscriptContextMenu';
 
-export function MessageActions({ event }: { event: TranscriptEvent }) {
+/** One action set for the transcript toolbar and the message context menu. */
+export function MessageActions({ event, nested, streaming, children, ...props }: Omit<ComponentProps<'div'>, 'children'> & {
+  event: TranscriptEvent;
+  nested?: boolean;
+  streaming?: boolean;
+  children: ReactNode;
+}) {
   const backend = useBackend();
-  const { session, native, mobile } = useConversation();
+  const { session, native, mobile, quote, referenceFile } = useConversation();
   const editor = useHistoryEdit();
   const { enabled, unavailable, busy, fork } = useForkConversation(session, native);
   const [loading, setLoading] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const canFork = enabled && event.branchable && !!event.branchAnchor;
+  const [target, setTarget] = useState<MenuTarget>({});
+  const actionable = !nested && !streaming && !!event.branchAnchor;
+  const canFork = actionable && enabled && event.branchable;
   const canRevert = !native && !!backend.previewHistoryEdit && !!backend.resendHistoryEdit;
-  const canEditHere = canRevert && !!event.editableInPlace && !!event.branchAnchor;
+  const canEditHere = actionable && canRevert && !!event.editableInPlace;
   const canEdit = event.kind === 'user' && !!editor && (canEditHere || canFork && !!event.editableInBranch);
+  const editLabel = canEditHere ? t('Edit message', '编辑消息') : t('Edit in a new branch', '编辑后在新分支发送');
   const canCopy = !!event.text;
+  const activeQuote = !editor?.draft ? quote : undefined;
+  const activeReference = !editor?.draft ? referenceFile : undefined;
   const seq = event.actionSeq ?? event.seq;
-  if (!canCopy && !canFork && !canEdit) return null;
+  const editDisabled = unavailable || busy || loading || editor?.busy;
+  const branchDisabled = unavailable || busy || editor?.busy;
 
-  async function perform(action: 'copy' | 'edit') {
+  async function perform(action: 'copy' | 'edit' | 'quote') {
     if (loading) return;
     setLoading(true);
     try {
       const full = event.truncated ? await backend.fullEvent(session.id, seq, { native }) : event;
       if (action === 'copy') {
-        if (full.text) {
-          await copyText(full.text);
-          toast(t('Message copied.', '已复制消息。'), { dedupeKey: 'message-copy' });
-        }
+        if (full.text) await copyMenuText(full.text, t('Message copied.', '已复制消息。'));
+      } else if (action === 'quote') {
+        if (full.text) activeQuote?.(full.text);
       } else if (canEdit && !editor?.busy) {
         const inPlace = canRevert && !!full.editableInPlace;
         const inBranch = enabled && !!full.branchable && !!full.editableInBranch;
@@ -62,12 +74,13 @@ export function MessageActions({ event }: { event: TranscriptEvent }) {
       <TooltipContent>{label}</TooltipContent>
     </Tooltip>
   );
-  return (
+
+  const toolbar = !nested && !streaming && (canCopy || canFork || canEdit) && (
     <div data-open={menuOpen || undefined} className="flex items-center gap-0.5 transition-opacity [@media(hover:hover)]:opacity-0 group-focus-within/message:opacity-100 group-hover/message:opacity-100 data-[open=true]:opacity-100">
       {canCopy && shortcut(t('Copy message', '复制消息'), <Copy className="size-3.5" />, () => void perform('copy'), loading)}
-      {canEdit && shortcut(canEditHere ? t('Edit message', '编辑消息') : t('Edit in a new branch', '编辑后在新分支发送'), <Pencil className="size-3.5" />,
-        () => void perform('edit'), unavailable || busy || loading || editor?.busy)}
-      {canFork && (
+      {canEdit && shortcut(editLabel, <Pencil className="size-3.5" />,
+        () => void perform('edit'), editDisabled)}
+      {(canFork || canCopy && activeQuote) && (
         <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
           <DropdownMenuTrigger asChild>
             <Button type="button" variant="ghost" size={size} className="text-foreground-subtle"
@@ -76,12 +89,34 @@ export function MessageActions({ event }: { event: TranscriptEvent }) {
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align={event.kind === 'user' ? 'end' : 'start'}>
-            <DropdownMenuItem disabled={unavailable || busy || editor?.busy} onSelect={() => void fork(seq, event.branchAnchor)}>
+            {canCopy && activeQuote && <DropdownMenuItem disabled={loading} onSelect={() => void perform('quote')}>
+              <Quote />{t('Quote message in prompt', '在输入框中引用消息')}
+            </DropdownMenuItem>}
+            {canFork && <DropdownMenuItem disabled={branchDisabled} onSelect={() => void fork(seq, event.branchAnchor)}>
               <GitBranch />{t('Branch from here', '从这里分支')}
-            </DropdownMenuItem>
+            </DropdownMenuItem>}
           </DropdownMenuContent>
         </DropdownMenu>
       )}
     </div>
   );
+
+  if (mobile || !canCopy && !canFork && !canEdit) return <div {...props}>{children}{toolbar}</div>;
+
+  return <ContextMenu modal={false}>
+    <ContextMenuTrigger asChild>
+      <div {...props}
+        onContextMenu={event => { if (!event.defaultPrevented) setTarget(getMenuTarget(event)); }}
+        onPointerDown={event => { if (event.pointerType !== 'mouse') setTarget(getMenuTarget(event)); }}>
+        {children}{toolbar}
+      </div>
+    </ContextMenuTrigger>
+    <ContextMenuContent className="max-h-(--radix-context-menu-content-available-height) overflow-y-auto">
+      <TranscriptTargetItems target={target} quote={activeQuote} referenceFile={activeReference} />
+      {canCopy && <ContextMenuItem disabled={loading} onSelect={() => void perform('copy')}><Copy />{t('Copy message', '复制消息')}</ContextMenuItem>}
+      {canCopy && activeQuote && !target.selection && <ContextMenuItem disabled={loading} onSelect={() => void perform('quote')}><Quote />{t('Quote message in prompt', '在输入框中引用消息')}</ContextMenuItem>}
+      {canEdit && <ContextMenuItem disabled={editDisabled} onSelect={() => void perform('edit')}><Pencil />{editLabel}</ContextMenuItem>}
+      {canFork && <ContextMenuItem disabled={branchDisabled} onSelect={() => void fork(seq, event.branchAnchor)}><GitBranch />{t('Branch from here', '从这里分支')}</ContextMenuItem>}
+    </ContextMenuContent>
+  </ContextMenu>;
 }

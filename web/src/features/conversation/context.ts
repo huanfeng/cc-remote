@@ -3,6 +3,7 @@
 import { createContext, useContext } from 'react';
 import type { PendingRequest, Provider, Session, TaskInfo } from '@/backend/types';
 import type { Interaction } from '@/features/requests/QuestionCard';
+import type { FileReference } from '@/features/files/fileReference';
 
 export interface ConversationContextValue {
   tkey: string;
@@ -18,6 +19,8 @@ export interface ConversationContextValue {
   openers: Set<number>;
   /** Opens a host file in the viewer; undefined for read-only history. */
   openFile?: (path: string, base?: string[], line?: number) => void;
+  quote?: (text: string) => void;
+  referenceFile?: (file: FileReference) => void;
 }
 
 export const ConversationContext = createContext<ConversationContextValue | null>(null);

@@ -22,10 +22,12 @@ import { locateCall, revealCall } from './locate';
 import { agentStateFrom, buildItems, containsCall, extractTurns, interactionsByCall, placeRequests, turnOpeners } from './fold';
 import { ConversationContext, type ConversationContextValue } from './context';
 import { TranscriptItems } from './TranscriptItems';
+import { TranscriptContextMenu } from './TranscriptContextMenu';
 import { TurnRail } from './TurnRail';
 import { WorkingIndicator } from './WorkingIndicator';
 import { CodexUsageFooter } from './CodexCards';
 import { useCompletionViewed } from '@/features/session/useCompletionViewed';
+import type { FileReference } from '@/features/files/fileReference';
 
 export interface ConversationViewProps {
   /** Selection key the transcript is cached under (store/transcripts). */
@@ -35,6 +37,8 @@ export interface ConversationViewProps {
   /** Set for read-only terminal history. */
   native?: Provider;
   mobile: boolean;
+  quote?: (text: string) => void;
+  referenceFile?: (file: FileReference) => void;
 }
 
 const NO_TASKS: TaskInfo[] = [];
@@ -86,7 +90,7 @@ function Empty({ session, native }: { session: Session; native?: Provider }) {
   );
 }
 
-export function ConversationView({ tkey, session, transcript, native, mobile }: ConversationViewProps) {
+export function ConversationView({ tkey, session, transcript, native, mobile, quote, referenceFile }: ConversationViewProps) {
   const backend = useBackend();
   const { scrollRef, contentRef, scrollToBottom, stopScroll } = useStickToBottom({ initial: 'instant', resize: 'instant' });
   // A message sent with nothing ahead of it is in the conversation at once, before the
@@ -130,8 +134,8 @@ export function ConversationView({ tkey, session, transcript, native, mobile }: 
 
   const ctx = useMemo<ConversationContextValue>(() => ({
     tkey, session, native, mobile, tasks, requestsByCall: placement.byCall, interactions,
-    streamingSeq: built.streamingSeq, openers, openFile: native ? undefined : openFile,
-  }), [tkey, session, native, mobile, tasks, placement.byCall, interactions, built.streamingSeq, openers, openFile]);
+    streamingSeq: built.streamingSeq, openers, openFile: native ? undefined : openFile, quote, referenceFile,
+  }), [tkey, session, native, mobile, tasks, placement.byCall, interactions, built.streamingSeq, openers, openFile, quote, referenceFile]);
 
   // ---- Locate a call (task panel): open its group/card, scroll to it and flash it. ----
   const itemsRef = useRef(items);
@@ -210,6 +214,7 @@ export function ConversationView({ tkey, session, transcript, native, mobile }: 
       <MarkdownFiles.Provider value={native ? null : openMarkdownFile}>
       <MarkdownImages.Provider value={images}>
         <div className="relative flex min-h-0 flex-1 flex-col">
+          <TranscriptContextMenu latest={() => void scrollToBottom()}>
           <div ref={scrollRef as React.RefCallback<HTMLDivElement>} className="min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]">
             <div ref={contentRef as React.RefCallback<HTMLDivElement>}
               className={cn('@container/conversation mx-auto w-full max-w-3xl', mobile ? 'px-3 pt-4 pb-4' : 'px-4 pt-6 pb-8')}>
@@ -241,6 +246,7 @@ export function ConversationView({ tkey, session, transcript, native, mobile }: 
               )}
             </div>
           </div>
+          </TranscriptContextMenu>
           {!mobile && <TurnRail turns={turns} scroller={scrollRef} />}
           <div className={cn('pointer-events-none absolute inset-x-0 bottom-3 flex justify-center transition-all duration-200',
             away ? 'translate-y-0 opacity-100' : 'translate-y-2 opacity-0')}>
