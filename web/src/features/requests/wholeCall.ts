@@ -27,26 +27,28 @@ export function useWholeCall(call: ToolCall, o: {
 } = {}): boolean {
   const backend = useBackend();
   const { tkey, session, native } = useConversation();
+  const generation = useTranscripts(s => s.byKey[tkey]?.generation);
   const content = o.content ?? hasCardContent(call);
   const own = call.truncated?.length ? call.truncated : content ? [] : [call.seq];
   const wanted = [...new Set([...own, ...(o.extra ?? [])])].join(',');
+  const loadKey = `${generation}:${wanted}`;
   const [done, setDone] = useState('');
   useEffect(() => {
     if (!wanted) return;
     let live = true;
     Promise.allSettled(wanted.split(',').map(Number).map(seq => {
-      const key = `${tkey}#${seq}`;
+      const key = `${tkey}#${generation}#${seq}`;
       let p = loads.get(key);
       if (!p) {
         p = backend.fullEvent(session.id, seq, native ? { native } : undefined)
-          .then(event => useTranscripts.getState().patch(tkey, s => ({ events: mergeEvents(s.events, [event]) })));
+          .then(event => useTranscripts.getState().patch(tkey, s => s.generation === generation ? { events: mergeEvents(s.events, [event]) } : {}));
         // A failed load may be tried again when the card shows next time.
         p.catch(() => loads.delete(key));
         loads.set(key, p);
       }
       return p;
-    })).then(() => { if (live) setDone(wanted); });
+    })).then(() => { if (live) setDone(loadKey); });
     return () => { live = false; };
-  }, [backend, wanted, native, session.id, tkey]);
-  return !!wanted && !content && done !== wanted;
+  }, [backend, wanted, generation, loadKey, native, session.id, tkey]);
+  return !!wanted && !content && done !== loadKey;
 }

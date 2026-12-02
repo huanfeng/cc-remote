@@ -55,6 +55,8 @@ func fakeAppServer() {
 	ack := false
 	active := ""
 	turn := 0
+	revertMode := os.Getenv("CODEX_ADAPTER_TEST_MODE")
+	revertSent := false
 	finish := func(status string) {
 		notify("turn/completed", map[string]any{"threadId": "actual-thread", "turn": map[string]any{"id": fmt.Sprintf("turn-%d", turn), "status": status, "items": []any{}}})
 		active = ""
@@ -128,6 +130,20 @@ func fakeAppServer() {
 			if os.Getenv("CODEX_ADAPTER_TEST_MODE") == "models" || os.Getenv("CODEX_ADAPTER_TEST_MODE") == "usage" {
 				fail("model discovery started thread")
 			}
+			if msg.Method == "thread/resume" && strings.HasPrefix(revertMode, "revert-") {
+				if params["threadId"] != testNativeID || params["excludeTurns"] != true || params["deferGoalContinuation"] != true {
+					fail("invalid thread revert resume request")
+				}
+				id, mode := testNativeID, "paginated"
+				if revertMode == "revert-legacy" {
+					mode = "legacy"
+				}
+				if revertMode == "revert-wrong-resume" {
+					id = testForkChild
+				}
+				reply(map[string]any{"thread": map[string]any{"id": id, "historyMode": mode}})
+				continue
+			}
 			mode := os.Getenv("CODEX_ADAPTER_TEST_SANDBOX")
 			if mode == "" {
 				if _, ok := params["sandbox"]; ok {
@@ -168,6 +184,37 @@ func fakeAppServer() {
 			}
 			reply(map[string]any{"thread": map[string]any{"id": testForkChild, "sessionId": testNativeID}})
 		case "thread/turns/list":
+			if strings.HasPrefix(revertMode, "revert-") {
+				limit := float64(100)
+				if revertSent {
+					limit = 1
+				}
+				if params["threadId"] != testNativeID || params["sortDirection"] != "desc" || params["limit"] != limit {
+					fail("invalid revert verification request")
+				}
+				data := []map[string]string{}
+				cursor := ""
+				switch {
+				case revertMode == "revert-retry" || revertSent && revertMode != "revert-noop":
+					data = append(data, map[string]string{"id": testFirstForkTurn, "status": "completed"})
+				case revertMode == "revert-retry-empty":
+				case revertMode == "revert-paginated" && params["cursor"] == "page-two":
+					data = append(data, map[string]string{"id": testFirstForkTurn, "status": "completed"})
+				default:
+					status := "completed"
+					if revertMode == "revert-active" {
+						status = "inProgress"
+					}
+					data = append(data, map[string]string{"id": testSecondForkTurn, "status": status})
+					if revertMode == "revert-paginated" && params["cursor"] == nil {
+						cursor = "page-two"
+					} else {
+						data = append(data, map[string]string{"id": testFirstForkTurn, "status": "completed"})
+					}
+				}
+				reply(map[string]any{"data": data, "nextCursor": cursor})
+				continue
+			}
 			if params["threadId"] != testForkChild || params["limit"] != float64(1) || params["sortDirection"] != "desc" {
 				fail("invalid child verification request")
 			}
@@ -176,6 +223,26 @@ func fakeAppServer() {
 				id = testSecondForkTurn
 			}
 			reply(map[string]any{"data": []map[string]string{{"id": id}}})
+		case "thread/revert":
+			switch revertMode {
+			case "revert-paginated", "revert-noop", "revert-unknown-rpc", "revert-lost-response", "revert-wrong-reply":
+			default:
+				fail("unexpected native revert")
+			}
+			if params["threadId"] != testNativeID || params["beforeTurnId"] != testSecondForkTurn || revertSent {
+				fail("invalid thread revert request")
+			}
+			revertSent = true
+			switch revertMode {
+			case "revert-unknown-rpc":
+				send(map[string]any{"id": msg.ID, "error": map[string]any{"code": -32601, "message": "method not found"}})
+			case "revert-lost-response":
+				fail("lost revert response")
+			case "revert-wrong-reply":
+				reply(map[string]any{"thread": map[string]any{"id": testForkChild}})
+			default:
+				reply(map[string]any{"thread": map[string]any{"id": testNativeID}})
+			}
 		case "turn/start", "thread/compact/start":
 			if active != "" {
 				fail("overlapping turns")

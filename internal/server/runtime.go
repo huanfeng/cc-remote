@@ -301,10 +301,12 @@ func (s *Server) turnOutputLocked(rt *sessionRuntime) {
 	}
 }
 
-func (s *Server) recordLocked(rt *sessionRuntime, m outgoing) {
+func (s *Server) recordLocked(rt *sessionRuntime, m outgoing) bool {
 	if _, e := s.store.Append(rt.id, "user", m.Text, m.Payload); e != nil {
 		log.Printf("save message: %v", e)
+		return false
 	}
+	return true
 }
 
 // queuedMessages lists messages Claude has not started yet, for the web.
@@ -328,8 +330,10 @@ func (s *Server) enqueueLocked(rt *sessionRuntime, m outgoing) bool {
 	// Nothing ahead of it: it is a plain send, not a queued message. It enters the
 	// conversation now instead of sitting in the queue until Claude echoes it.
 	if !rt.turn && len(rt.sent) == 0 && !rt.steering && rt.approvals == 0 {
-		m.deferred, m.recorded = false, true
-		s.recordLocked(rt, m)
+		m.deferred = false
+		if !m.recorded {
+			m.recorded = s.recordLocked(rt, m)
+		}
 	}
 	rt.sent = append(rt.sent, m)
 	rt.unwritten++
@@ -538,6 +542,9 @@ func (s *Server) processExit(rt *sessionRuntime, err error) {
 			unknown++
 		} else {
 			notRun++
+		}
+		if m.recorded {
+			continue
 		}
 		if _, e := s.store.Append(rt.id, "user", m.Text, payload); e != nil {
 			log.Printf("save message: %v", e)

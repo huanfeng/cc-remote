@@ -7,7 +7,7 @@ import { createContext, useContext, useEffect, useState } from 'react';
 import { BackendError } from './errors';
 import type { SupplierConfigs, SupplierConfigWrite, SupplierProbe, SupplierProbeResult } from './supplierConfig';
 import type {
-  Attachment, UploadLimit, CodexAccount, CodexAccountLogin, CodexAccountLoginStatus, CommandReply, FileContent, FileScope, HostIdentity, HostInfo, HostStatus, ModelContext, ModelList, NativeSession,
+  Attachment, UploadLimit, CodexAccount, CodexAccountLogin, CodexAccountLoginStatus, CommandReply, FileContent, FileScope, HistoryEditAnchor, HistoryEditPreview, HistoryEditRequest, HostIdentity, HostInfo, HostStatus, ModelContext, ModelList, NativeSession,
   NewSessionRequest, PendingRequest, Preferences, ProfileCatalog, ProfileUsageReply, Provider, RequestAnswer, SendRequest, Session,
   HostFileListing, ProjectFileListing, ProjectTextFile, ProjectGitChanges, ProjectGitDiff, ProjectGitStage, ProjectShell, ProjectShellHandlers, ProjectShellStart, ProjectShellStream,
   SessionEvent, SessionForkReply, SessionForkRequest, SessionPatch, SessionStats, SlashCommand, TaskInfo, TerminalHandlers, TerminalStream,
@@ -91,6 +91,8 @@ export interface Backend {
   markCompletionRead?(id: string, completedAt: string): void;
   createSession(body: NewSessionRequest): Promise<Session>;
   forkSession(id: string, body: SessionForkRequest, native?: Provider): Promise<SessionForkReply>;
+  previewHistoryEdit?(id: string, anchor: HistoryEditAnchor): Promise<HistoryEditPreview>;
+  resendHistoryEdit?(id: string, body: HistoryEditRequest): Promise<void>;
   patchSession(id: string, patch: SessionPatch): Promise<Session>;
   deleteSession(id: string, opts?: { stop?: boolean }): Promise<void>;
   stop(id: string): Promise<void>;
