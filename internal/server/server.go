@@ -35,6 +35,7 @@ type Config struct {
 	CodexExecutable, CodexConfigDir                                          string
 	StartCodexProcess                                                        ProcessStarter
 	ForkNativeSession                                                        func(context.Context, claude.Options, string) (string, error) // Overrides provider tooling in tests.
+	revertNativeSession                                                      func(context.Context, claude.Options, string, string, string, bool) error
 	UploadDir                                                                string
 	Token, ClaudeExecutable, HostExecutable, Cwd, ClaudeConfigDir, BridgeURL string
 	AttachCommand                                                            string // ccr session attach with this host's flags; the web appends a session
@@ -231,6 +232,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/sessions", s.list)
 	mux.HandleFunc("POST /api/sessions", s.create)
 	mux.HandleFunc("POST /api/sessions/{id}/fork", s.forkSession)
+	mux.HandleFunc("POST /api/sessions/{id}/revert/preview", s.previewHistoryEdit)
+	mux.HandleFunc("POST /api/sessions/{id}/revert", s.resendHistoryEdit)
 	mux.HandleFunc("GET /api/sessions/{id}", s.get)
 	mux.HandleFunc("PUT /api/sessions/{id}/completion-read", s.markCompletionRead)
 	mux.HandleFunc("GET /api/sessions/{id}/events", s.events)
@@ -828,6 +831,17 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, s.lang(r).T("Could not read messages", "无法读取消息"))
 		return
 	}
+	if session.Mode == "managed" && q.Has("after") {
+		reset, err := s.store.HasHistoryResetAfter(id, after)
+		if err != nil {
+			fail(w, 500, s.lang(r).T("Could not read messages", "无法读取消息"))
+			return
+		}
+		if reset {
+			fail(w, 409, s.lang(r).T("The conversation history changed; reload it", "会话历史已变化，请重新加载"))
+			return
+		}
+	}
 	if compact {
 		x = trimEvents(x)
 	}
@@ -876,6 +890,10 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 	if e != nil {
 		s.mu.Unlock()
 		fail(w, 404, s.lang(r).T("Session not found", "会话不存在"))
+		return
+	}
+	if canEditHistory(x) && !s.historyEditReady(w, r, id) {
+		s.mu.Unlock()
 		return
 	}
 	if s.updatingProvider != "" && s.updatingProvider == x.Provider {

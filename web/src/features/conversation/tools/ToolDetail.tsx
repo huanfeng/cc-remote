@@ -81,6 +81,7 @@ export function PathLink({ path, line }: { path: string; line?: number }) {
 function useFullCall(call: ToolCall) {
   const backend = useBackend();
   const { tkey, session, native } = useConversation();
+  const generation = useTranscripts(s => s.byKey[tkey]?.generation);
   const [state, setState] = useState<'idle' | 'loading' | 'failed'>('idle');
   const cut = call.truncated?.join(',');
   useEffect(() => {
@@ -90,11 +91,11 @@ function useFullCall(call: ToolCall) {
     Promise.all(cut.split(',').map(seq => backend.fullEvent(session.id, Number(seq), native ? { native } : undefined)))
       .then(events => {
         if (!live) return;
-        useTranscripts.getState().patch(tkey, s => ({ events: mergeEvents(s.events, events) }));
+        useTranscripts.getState().patch(tkey, s => s.generation === generation ? { events: mergeEvents(s.events, events) } : {});
         setState('idle');
       }, () => { if (live) setState('failed'); });
     return () => { live = false; };
-  }, [backend, cut, native, session.id, tkey]);
+  }, [backend, cut, generation, native, session.id, tkey]);
   return state;
 }
 

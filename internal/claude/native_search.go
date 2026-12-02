@@ -37,7 +37,7 @@ func SearchNative(ctx context.Context, configDir, id string, visit func(Event, s
 		return NativeSession{}, err
 	}
 	defer f.Close()
-	return session, ScanNativeMessages(ctx, f, claudeSearchMessages, visit)
+	return session, searchClaudeMessages(ctx, f, visit)
 }
 
 // SearchNativeAll resolves transcripts once for a host-wide search.
@@ -83,7 +83,7 @@ func SearchNativeAll(ctx context.Context, configDir string, include func(NativeS
 		}
 		keepGoing := true
 		if include(session) {
-			err = ScanNativeMessages(ctx, f, claudeSearchMessages, func(event Event, cursor string) bool {
+			err = searchClaudeMessages(ctx, f, func(event Event, cursor string) bool {
 				keepGoing = visit(session, event, cursor)
 				return keepGoing
 			})
@@ -109,8 +109,20 @@ func NativeSearchContext(ctx context.Context, configDir, id, cursor string) (Nat
 		return NativeSession{}, nil, 0, err
 	}
 	defer f.Close()
-	events, focus, err := ReadNativeMessageContext(ctx, f, claudeSearchMessages, cursor)
+	hidden, err := nativeRewindRanges(ctx, f)
+	if err != nil {
+		return NativeSession{}, nil, 0, err
+	}
+	events, focus, err := readNativeMessageContext(ctx, f, claudeSearchMessages, cursor, hidden)
 	return session, events, focus, err
+}
+
+func searchClaudeMessages(ctx context.Context, f *os.File, visit func(Event, string) bool) error {
+	hidden, err := nativeRewindRanges(ctx, f)
+	if err != nil {
+		return err
+	}
+	return scanNativeMessages(ctx, f, 0, -1, claudeSearchMessages, visit, hidden)
 }
 
 func openNativeSearch(configDir, id string) (*os.File, NativeSession, error) {
@@ -190,12 +202,16 @@ func claudeSearchMessages(line []byte) []Event {
 // memory. The cursor identifies a byte offset, a message within the record,
 // and a hash that detects records replaced between searching and opening.
 func ScanNativeMessages(ctx context.Context, f *os.File, decode func([]byte) []Event, visit func(Event, string) bool) error {
-	return scanNativeMessages(ctx, f, 0, -1, decode, visit)
+	return scanNativeMessages(ctx, f, 0, -1, decode, visit, nil)
 }
 
 // ReadNativeMessageContext reads nearby messages without loading a whole
 // transcript. A missing or rewritten hit returns os.ErrNotExist.
 func ReadNativeMessageContext(ctx context.Context, f *os.File, decode func([]byte) []Event, cursor string) ([]Event, int, error) {
+	return readNativeMessageContext(ctx, f, decode, cursor, nil)
+}
+
+func readNativeMessageContext(ctx context.Context, f *os.File, decode func([]byte) []Event, cursor string, hidden []nativeRewindRange) ([]Event, int, error) {
 	offset, rest, ok := strings.Cut(cursor, ".")
 	position, err := strconv.ParseInt(offset, 16, 64)
 	if !ok || err != nil || position < 0 {
@@ -214,7 +230,7 @@ func ReadNativeMessageContext(ctx context.Context, f *os.File, decode func([]byt
 	if err != nil {
 		return nil, 0, err
 	}
-	if position >= info.Size() {
+	if position >= info.Size() || !nativeRewindVisible(hidden, position) {
 		return nil, 0, os.ErrNotExist
 	}
 	start, err := lineStart(f, max(0, position-nativeSearchContextSpan))
@@ -251,7 +267,7 @@ func ReadNativeMessageContext(ctx context.Context, f *os.File, decode func([]byt
 		}
 		events = append(events, event)
 		return focus < 0 || len(events) <= focus+nativeSearchContextSize
-	})
+	}, hidden)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -261,7 +277,7 @@ func ReadNativeMessageContext(ctx context.Context, f *os.File, decode func([]byt
 	return events, focus, nil
 }
 
-func scanNativeMessages(ctx context.Context, f *os.File, offset, through int64, decode func([]byte) []Event, visit func(Event, string) bool) error {
+func scanNativeMessages(ctx context.Context, f *os.File, offset, through int64, decode func([]byte) []Event, visit func(Event, string) bool, hidden []nativeRewindRange) error {
 	info, err := f.Stat()
 	if err != nil {
 		return err
@@ -280,6 +296,9 @@ func scanNativeMessages(ctx context.Context, f *os.File, offset, through int64, 
 	for scanner.Scan() {
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+		if !nativeRewindVisible(hidden, recordStart) {
+			continue
 		}
 		record := scanner.Bytes()
 		events := decode(record)

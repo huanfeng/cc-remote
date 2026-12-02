@@ -224,6 +224,7 @@ export interface SessionEvent {
   truncated?: boolean;
   branchable?: boolean;
   editableInBranch?: boolean;
+  editableInPlace?: boolean;
   branchAnchor?: string;
 }
 
@@ -513,6 +514,25 @@ export interface SessionForkReply {
   session: Session;
   attachmentIds?: string[];
   attachments?: Attachment[];
+}
+
+export interface HistoryEditAnchor {
+  anchorSeq: number;
+  anchorToken: string;
+}
+
+export interface HistoryEditPreview {
+  token: string;
+  messages: { kind: string; text: string; attachments?: string[] }[];
+  messageCount: number;
+  pending?: HistoryEditRequest;
+}
+
+export interface HistoryEditRequest extends HistoryEditAnchor {
+  token: string;
+  requestId: string;
+  text: string;
+  attachmentIds: string[];
 }
 
 export interface Transcript {

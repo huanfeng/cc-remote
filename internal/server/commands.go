@@ -234,6 +234,10 @@ func (s *Server) commands(w http.ResponseWriter, r *http.Request) {
 			fail(w, 409, l.T("Stop or wait for the current turn to finish first", "请先停止或等待当前轮次结束"))
 			return
 		}
+		if canEditHistory(x) && !s.historyEditReady(w, r, id) {
+			s.mu.Unlock()
+			return
+		}
 		err = s.store.ResetContext(id)
 		if err == nil {
 			_, err = s.store.Append(id, "compact", "", json.RawMessage(`{"clear":true}`))

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 
 	"cc-remote/internal/claude"
 	"cc-remote/internal/codex"
+	"cc-remote/internal/i18n"
 	"cc-remote/internal/store"
 )
 
@@ -328,6 +330,17 @@ func (s *Server) switchProfile(w http.ResponseWriter, r *http.Request) {
 		respond(w, 200, x)
 		return
 	}
+	if canEditHistory(x) {
+		if _, err := s.store.PendingHistoryEdit(id); !errors.Is(err, sql.ErrNoRows) {
+			s.mu.Unlock()
+			if err == nil {
+				fail(w, http.StatusLocked, historyEditPending(s.lang(r)))
+			} else {
+				fail(w, http.StatusInternalServerError, s.lang(r).T("Could not read the edit state", "无法读取编辑状态"))
+			}
+			return
+		}
+	}
 	if err := checkCodexAccountSwitch(x, p.ID, s.procs[id] != nil); err != nil {
 		s.mu.Unlock()
 		fail(w, 400, err.Error())
@@ -490,6 +503,13 @@ func (s *Server) applyResumeProfile(x *store.Session, p *supplierProfile) error 
 	}
 	if busy {
 		return errors.New("会话正在运行，请先停止会话或使用供应商切换入口")
+	}
+	if canEditHistory(*x) {
+		if _, err := s.store.PendingHistoryEdit(x.ID); err == nil {
+			return errors.New(historyEditPending(i18n.Current()))
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return i18n.NewError("Could not read the edit state", "无法读取编辑状态")
+		}
 	}
 	if err := s.store.SetProfile(x.ID, p.ID, p.snapshot()); err != nil {
 		return errors.New("无法保存供应商配置")

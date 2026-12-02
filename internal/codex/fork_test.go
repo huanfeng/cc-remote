@@ -3,6 +3,7 @@ package codex
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -64,6 +65,11 @@ func TestNativeCodexHistoryCompletesForkAnchorsAfterAppend(t *testing.T) {
 	_, events, err = NativeHistory(home, testNativeID)
 	if err != nil || len(events) != 4 || !events[3].NativeParentKnown || events[3].NativeParentAnchor != testFirstForkTurn {
 		t.Fatalf("next turn lost previous boundary after cache extension: %+v, %v", events, err)
+	}
+	appendText(codexForkMarker("task_started", testForkChild) + `{"type":"response_item","payload":{"type":"function_call","name":"fixture","call_id":"call-1"}}` + "\n" + codexForkMarker("task_complete", testForkChild))
+	session, events, err := NativeHistory(home, testNativeID)
+	if err != nil || len(events) != 5 || session.CodexLatestTurnID != testForkChild {
+		t.Fatalf("tool-only turn did not update the latest boundary: %+v, %+v, %v", session, events, err)
 	}
 }
 
@@ -205,13 +211,11 @@ func testNativeCodexPaginatedFork(t *testing.T, executable string) {
 			ID string `json:"id"`
 		} `json:"thread"`
 	}
-	params := threadOptions(o)
-	params["historyMode"] = "paginated"
-	if err := r.call(ctx, "thread/start", params, &response); err != nil {
+	if err := r.call(ctx, "thread/start", threadOptions(o), &response); err != nil {
 		t.Fatal(err)
 	}
 	o.SessionID = response.Thread.ID
-	var firstTurnID string
+	var firstTurnID, latestTurnID string
 	for _, prompt := range []string{"original question", "later question"} {
 		var started struct {
 			Turn struct {
@@ -224,6 +228,7 @@ func testNativeCodexPaginatedFork(t *testing.T, executable string) {
 		if firstTurnID == "" {
 			firstTurnID = started.Turn.ID
 		}
+		latestTurnID = started.Turn.ID
 		select {
 		case status := <-completed:
 			if status != "completed" {
@@ -233,6 +238,7 @@ func testNativeCodexPaginatedFork(t *testing.T, executable string) {
 			t.Fatal(ctx.Err())
 		}
 	}
+	originalID := o.SessionID
 	child, err := ForkNativeSession(ctx, o, firstTurnID)
 	if err != nil {
 		t.Fatal(err)
@@ -250,4 +256,94 @@ func testNativeCodexPaginatedFork(t *testing.T, executable string) {
 	if err != nil || len(events) != 2 || events[1].Text != "fixture response" {
 		t.Fatalf("nested paginated Codex history: %+v, %v", events, err)
 	}
+	r.close()
+	t.Run("revert", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		o.SessionID = originalID
+		session, events, err := NativeHistory(o.ConfigDir, originalID)
+		if err != nil || len(events) != 4 || session.CodexLatestTurnID != latestTurnID || !SupportsNativeRevert(ctx, executable, session) {
+			t.Fatalf("history before revert: %+v, %+v, %v", session, events, err)
+		}
+		if err := RevertNativeSession(ctx, o, firstTurnID, firstTurnID, "", false); !errors.Is(err, ErrNativeRevertStale) {
+			t.Fatalf("expected a stale confirmation, got %v", err)
+		}
+		if err := RevertNativeSession(ctx, o, latestTurnID, latestTurnID, firstTurnID, false); err != nil {
+			t.Fatal(err)
+		}
+		session, events, err = NativeHistory(o.ConfigDir, originalID)
+		if err != nil || session.ID != originalID || session.CodexLatestTurnID != firstTurnID || len(events) != 2 || events[0].Text != "original question" {
+			t.Fatalf("history after revert: %+v, %+v, %v", session, events, err)
+		}
+		var hit string
+		var matches []string
+		_, err = SearchNative(ctx, o.ConfigDir, originalID, func(event claude.Event, cursor string) bool {
+			matches = append(matches, event.Text)
+			if event.Text == "original question" {
+				hit = cursor
+			}
+			return true
+		})
+		if err != nil || len(matches) != 2 || hit == "" {
+			t.Fatalf("search after revert: %v, %v", matches, err)
+		}
+		_, result, focus, err := NativeSearchContext(ctx, o.ConfigDir, originalID, hit)
+		if err != nil || len(result) != 2 || result[focus].Text != "original question" {
+			t.Fatalf("search context after revert: %+v, %d, %v", result, focus, err)
+		}
+		matches = nil
+		err = SearchNativeAll(ctx, o.ConfigDir, func(s claude.NativeSession) bool { return s.ID == originalID }, func(_ claude.NativeSession, event claude.Event, _ string) bool {
+			matches = append(matches, event.Text)
+			return true
+		})
+		if err != nil || len(matches) != 2 || matches[0] != "original question" {
+			t.Fatalf("host-wide search after revert: %v, %v", matches, err)
+		}
+		newBranch, err := ForkNativeSession(ctx, o, firstTurnID)
+		if err != nil {
+			t.Fatalf("fork reverted thread: %v", err)
+		}
+		if err := RevertNativeSession(ctx, o, latestTurnID, latestTurnID, firstTurnID, true); err != nil {
+			t.Fatalf("retry of applied revert: %v", err)
+		}
+		if err := RevertNativeSession(ctx, o, firstTurnID, firstTurnID, "", false); err != nil {
+			t.Fatalf("revert from first turn: %v", err)
+		}
+		session, events, err = NativeHistory(o.ConfigDir, originalID)
+		if err != nil || session.ID != originalID || session.CodexLatestTurnID != "" || len(events) != 0 {
+			t.Fatalf("history after first-turn revert: %+v, %+v, %v", session, events, err)
+		}
+		if err := RevertNativeSession(ctx, o, firstTurnID, firstTurnID, "", true); err != nil {
+			t.Fatalf("retry of applied first-turn revert: %v", err)
+		}
+		o.Resume, o.BridgeURL, o.BridgeToken = true, mock.URL+"/bridge", "fixture-bridge-token"
+		finished := make(chan error, 1)
+		process, err := StartProcess(o, claude.ProcessHooks{Result: func(err error, _ bool) { finished <- err }})
+		if err != nil {
+			t.Fatalf("resume reverted thread: %v", err)
+		}
+		defer process.Close()
+		if err := process.Send("replacement question"); err != nil {
+			t.Fatalf("send replacement prompt: %v", err)
+		}
+		select {
+		case err := <-finished:
+			if err != nil {
+				t.Fatalf("replacement turn: %v", err)
+			}
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		process.Close()
+		session, events, err = NativeHistory(o.ConfigDir, originalID)
+		if err != nil || session.ID != originalID || len(events) != 2 || events[0].Text != "replacement question" || events[1].Text != "fixture response" {
+			t.Fatalf("history after resending: %+v, %+v, %v", session, events, err)
+		}
+		for _, branch := range []string{child, newBranch} {
+			_, events, err = NativeHistory(o.ConfigDir, branch)
+			if err != nil || len(events) != 2 || events[0].Text != "original question" {
+				t.Fatalf("revert changed a separate branch: %+v, %v", events, err)
+			}
+		}
+	})
 }

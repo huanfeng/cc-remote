@@ -11,7 +11,7 @@ import type {
 import { BackendError } from '../errors.ts';
 import type { SupplierConfigs, SupplierConfigWrite, SupplierProbe, SupplierProbeResult } from '../supplierConfig.ts';
 import type {
-  Attachment, UploadLimit, CodexAccount, CodexAccountLoginStatus, CommandReply, FileContent, FileScope, HostFeature, HostIdentity, HostInfo, HostStatus, ModelContext, ModelList, NativeSession,
+  Attachment, UploadLimit, CodexAccount, CodexAccountLoginStatus, CommandReply, FileContent, FileScope, HistoryEditAnchor, HistoryEditPreview, HistoryEditRequest, HostFeature, HostIdentity, HostInfo, HostStatus, ModelContext, ModelList, NativeSession,
   NewSessionRequest, PendingRequest, Preferences, ProfileCatalog, ProfileUsageReply, Provider, RequestAnswer, SendRequest, Session,
   HostFileListing, ProjectFileListing, ProjectTextFile, ProjectGitChanges, ProjectGitDiff, ProjectGitStage, ProjectShell, ProjectShellHandlers, ProjectShellStart, ProjectShellStream,
   SessionEvent, SessionForkReply, SessionForkRequest, SessionPatch, SessionStats, SlashCommand, TaskInfo, TerminalHandlers, TerminalStream, UsageHistory,
@@ -318,6 +318,18 @@ export class HttpBackend implements Backend {
     const reply = await this.call<SessionForkReply>('POST', path, body);
     this.refresh();
     return reply;
+  }
+
+  previewHistoryEdit(id: string, anchor: HistoryEditAnchor): Promise<HistoryEditPreview> {
+    return this.call('POST', `${this.session(id)}/revert/preview`, anchor);
+  }
+
+  async resendHistoryEdit(id: string, body: HistoryEditRequest): Promise<void> {
+    try {
+      await this.call('POST', `${this.session(id)}/revert`, body);
+    } finally {
+      this.refresh(id);
+    }
   }
 
   async deleteSession(id: string, opts?: { stop?: boolean }) {

@@ -46,13 +46,13 @@ export function CopyField({ value, className, multiline }: { value: string; clas
 }
 
 /** A controlled confirmation dialog. */
-export function ConfirmDialog({ open, onOpenChange, title, description, confirmLabel, destructive, busy, confirmDisabled, onConfirm, children }: {
+export function ConfirmDialog({ open, onOpenChange, title, description, confirmLabel, destructive, busy, confirmDisabled, onConfirm, children, contentClassName }: {
   open: boolean; onOpenChange: (open: boolean) => void; title: ReactNode; description?: ReactNode; confirmLabel: string;
-  destructive?: boolean; busy?: boolean; confirmDisabled?: boolean; onConfirm: () => void; children?: ReactNode;
+  destructive?: boolean; busy?: boolean; confirmDisabled?: boolean; onConfirm: () => void; children?: ReactNode; contentClassName?: string;
 }) {
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent>
+      <AlertDialogContent className={contentClassName}>
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           {description && <AlertDialogDescription>{description}</AlertDialogDescription>}

@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -28,7 +29,10 @@ import (
 const nativeHistoryLimit int64 = 64 << 20
 const nativeFileLimit = 5000
 
-var nativeUUID = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+const nativeUUIDPattern = `[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`
+
+var nativeUUID = regexp.MustCompile(`(?i)^` + nativeUUIDPattern + `$`)
+var nativeRolloutIDs = regexp.MustCompile(`(?i)-(` + nativeUUIDPattern + `)(?:_(` + nativeUUIDPattern + `))?\.jsonl$`)
 var nativeStateDatabase = regexp.MustCompile(`^state_[0-9]+\.sqlite$`)
 
 type nativeMetadataKey struct {
@@ -166,8 +170,12 @@ func nativeRoot(configDir string) (*os.Root, error) {
 }
 
 func nativeFiles(root *os.Root) ([]string, error) {
+	return nativeFilesIn(root, "sessions")
+}
+
+func nativeFilesIn(root *os.Root, dir string) ([]string, error) {
 	var files []string
-	err := fs.WalkDir(root.FS(), "sessions", func(path string, d fs.DirEntry, err error) error {
+	err := fs.WalkDir(root.FS(), dir, func(path string, d fs.DirEntry, err error) error {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
 		}
@@ -218,13 +226,9 @@ func openNative(root *os.Root, path string) (*os.File, error) {
 	return f, nil
 }
 
-// nativeTitles reads the Codex-maintained session index. An index entry is only
-// used after its UUID has been matched to a discovered rollout.
-func nativeTitles(root *os.Root) map[string]string {
-	titles := make(map[string]string)
-	// Codex also maintains titles in its versioned state database. Open it
-	// read-only (including its WAL), and tolerate absent or older schemas.
-	entries, _ := os.ReadDir(root.Name())
+// openNativeState opens the versioned Codex state database read-only, including its WAL.
+func openNativeState(root *os.Root) *sql.DB {
+	entries, _ := fs.ReadDir(root.FS(), ".")
 	var database string
 	var version int
 	for _, entry := range entries {
@@ -236,29 +240,38 @@ func nativeTitles(root *os.Root) map[string]string {
 			}
 		}
 	}
-	if database != "" {
-		path := filepath.Join(root.Name(), database)
-		u := url.URL{Scheme: "file", Path: filepath.ToSlash(path)}
-		if !strings.HasPrefix(u.Path, "/") {
-			u.Path = "/" + u.Path
+	if database == "" {
+		return nil
+	}
+	path := filepath.Join(root.Name(), database)
+	u := url.URL{Scheme: "file", Path: filepath.ToSlash(path)}
+	if !strings.HasPrefix(u.Path, "/") {
+		u.Path = "/" + u.Path
+	}
+	u.RawQuery = url.Values{"mode": {"ro"}, "_pragma": {"query_only(1)", "busy_timeout(1000)"}}.Encode()
+	db, _ := sql.Open("sqlite", u.String())
+	return db
+}
+
+// nativeTitles reads the Codex-maintained session index. An index entry is only
+// used after its UUID has been matched to a discovered rollout.
+func nativeTitles(root *os.Root) map[string]string {
+	titles := make(map[string]string)
+	if db := openNativeState(root); db != nil {
+		rows, err := db.Query("SELECT id, COALESCE(NULLIF(name, ''), title) FROM threads")
+		if err != nil {
+			rows, err = db.Query("SELECT id, title FROM threads")
 		}
-		u.RawQuery = url.Values{"mode": {"ro"}, "_pragma": {"query_only(1)", "busy_timeout(1000)"}}.Encode()
-		if db, err := sql.Open("sqlite", u.String()); err == nil {
-			rows, err := db.Query("SELECT id, COALESCE(NULLIF(name, ''), title) FROM threads")
-			if err != nil {
-				rows, err = db.Query("SELECT id, title FROM threads")
-			}
-			if err == nil {
-				for rows.Next() {
-					var id, title string
-					if rows.Scan(&id, &title) == nil && nativeUUID.MatchString(id) && strings.TrimSpace(title) != "" {
-						titles[strings.ToLower(id)] = strings.TrimSpace(title)
-					}
+		if err == nil {
+			for rows.Next() {
+				var id, title string
+				if rows.Scan(&id, &title) == nil && nativeUUID.MatchString(id) && strings.TrimSpace(title) != "" {
+					titles[strings.ToLower(id)] = strings.TrimSpace(title)
 				}
-				rows.Close()
 			}
-			db.Close()
+			rows.Close()
 		}
+		db.Close()
 	}
 	f, err := openNative(root, "session_index.jsonl")
 	if err != nil {
@@ -281,6 +294,80 @@ func nativeTitles(root *os.Root) map[string]string {
 	return titles
 }
 
+func nativeActiveRollouts(ctx context.Context, root *os.Root) map[string]string {
+	paths := make(map[string]string)
+	db := openNativeState(root)
+	if db == nil {
+		return paths
+	}
+	defer db.Close()
+	rows, err := db.QueryContext(ctx, "SELECT id, rollout_path FROM threads")
+	if err != nil {
+		return paths
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, path string
+		if rows.Scan(&id, &path) == nil && nativeUUID.MatchString(id) && path != "" {
+			paths[strings.ToLower(id)] = nativeRelativeRollout(root, path)
+		}
+	}
+	return paths
+}
+
+// A selected path outside sessions still counts as a selection, so superseded
+// rollouts cannot replace an archived or otherwise unavailable current path.
+func nativeRelativeRollout(root *os.Root, path string) string {
+	rel, err := filepath.Rel(normalizeNativePath(root.Name()), normalizeNativePath(path))
+	rel = filepath.ToSlash(rel)
+	if err != nil || !filepath.IsLocal(rel) || !strings.HasPrefix(rel, "sessions/") {
+		return ""
+	}
+	return rel
+}
+
+func nativeActiveRollout(ctx context.Context, root *os.Root, id string) (string, bool) {
+	db := openNativeState(root)
+	if db == nil {
+		return "", false
+	}
+	defer db.Close()
+	var path string
+	if err := db.QueryRowContext(ctx, "SELECT rollout_path FROM threads WHERE id = ?", strings.ToLower(id)).Scan(&path); err != nil || path == "" {
+		return "", false
+	}
+	return nativeRelativeRollout(root, path), true
+}
+
+func normalizeNativePath(path string) string {
+	if runtime.GOOS == "windows" {
+		if strings.HasPrefix(strings.ToUpper(path), `\\?\UNC\`) {
+			return `\\` + path[len(`\\?\UNC\`):]
+		}
+		if local, ok := strings.CutPrefix(path, `\\?\`); ok && len(filepath.VolumeName(local)) == 2 {
+			return local
+		}
+	}
+	return path
+}
+
+func revisedNativeThreads(files []string) map[string]bool {
+	ids := map[string]bool{}
+	for _, path := range files {
+		if idsInName := nativeRolloutIDs.FindStringSubmatch(filepath.Base(path)); idsInName != nil && idsInName[2] != "" {
+			ids[strings.ToLower(idsInName[1])] = true
+		}
+	}
+	return ids
+}
+
+func isSelectedNativeRollout(path, id string, active map[string]string, revised map[string]bool) bool {
+	if selected, ok := active[id]; ok {
+		return selected == path || runtime.GOOS == "windows" && strings.EqualFold(selected, path)
+	}
+	return !revised[id]
+}
+
 // ListNative lists Codex sessions and their titles from the local session index.
 func ListNative(configDir string) ([]claude.NativeSession, error) {
 	root, err := nativeRoot(configDir)
@@ -297,6 +384,8 @@ func ListNative(configDir string) ([]claude.NativeSession, error) {
 	}
 	out := make([]claude.NativeSession, 0, len(files))
 	titles := nativeTitles(root)
+	active := nativeActiveRollouts(context.Background(), root)
+	revised := revisedNativeThreads(files)
 	seen := make(map[string]int)
 	for _, path := range files {
 		s, err := nativeMetadataCache.metadata(root, path)
@@ -304,6 +393,9 @@ func ListNative(configDir string) ([]claude.NativeSession, error) {
 			continue
 		}
 		key := strings.ToLower(s.ID)
+		if !isSelectedNativeRollout(path, key, active, revised) {
+			continue
+		}
 		if title := titles[key]; title != "" {
 			s.Title = title
 		}
@@ -356,9 +448,8 @@ func NativeHistory(configDir, id string) (claude.NativeSession, []claude.Event, 
 	}
 	var s claude.NativeSession
 	var events []claude.Event
-	if meta.ForkedFromID != "" && meta.ForkedFromOrdinal != nil {
-		reader := linkedRolloutReader{root: root, remaining: nativeHistoryLimit, turn: nativeForkTurn{priorKnown: true}, seen: map[string]bool{}}
-		s, events, err = reader.read(path, meta, nil)
+	if meta.CodexHistoryBaseOrdinal != nil || meta.ForkedFromOrdinal != nil && meta.ForkedFromID != "" {
+		s, events, err = readLinkedRollout(root, path, meta)
 	} else {
 		s, events, err = nativeHistoryCache.read(root, path, true)
 	}
@@ -371,9 +462,28 @@ func NativeHistory(configDir, id string) (claude.NativeSession, []claude.Event, 
 }
 
 func nativeHistoryPath(ctx context.Context, root *os.Root, id string) (string, claude.NativeSession, error) {
+	if err := ctx.Err(); err != nil {
+		return "", claude.NativeSession{}, err
+	}
+	if path, ok := nativeActiveRollout(ctx, root, id); ok {
+		if path == "" {
+			return "", claude.NativeSession{}, os.ErrNotExist
+		}
+		session, err := nativeMetadataCache.metadata(root, path)
+		if err != nil {
+			return "", claude.NativeSession{}, err
+		}
+		if !strings.EqualFold(session.ID, id) {
+			return "", claude.NativeSession{}, errors.New("Codex selected rollout belongs to another thread")
+		}
+		return path, session, nil
+	}
 	files, err := nativeFiles(root)
 	if err != nil {
 		return "", claude.NativeSession{}, err
+	}
+	if revisedNativeThreads(files)[strings.ToLower(id)] {
+		return "", claude.NativeSession{}, errors.New("could not resolve the active Codex rollout")
 	}
 	// Normal rollout filenames contain the UUID. Try those first so opening a
 	// session does not parse metadata for unrelated files on a cold cache. Keep
@@ -402,24 +512,29 @@ type rolloutRecord struct {
 	Timestamp string  `json:"timestamp"`
 	Ordinal   *uint64 `json:"ordinal"`
 	Payload   struct {
-		Type              string          `json:"type"`
-		ID                string          `json:"id"`
-		TurnID            string          `json:"turn_id"`
-		ForkedFromID      string          `json:"forked_from_id"`
-		ForkedFromOrdinal *uint64         `json:"forked_from_ordinal_exclusive"`
-		Cwd               string          `json:"cwd"`
-		Timestamp         string          `json:"timestamp"`
-		Title             string          `json:"title"`
-		SessionTitle      string          `json:"session_title"`
-		ModelProvider     string          `json:"model_provider"`
-		Role              string          `json:"role"`
-		Content           json.RawMessage `json:"content"`
-		Name              string          `json:"name"`
-		CallID            string          `json:"call_id"`
-		Arguments         json.RawMessage `json:"arguments"`
-		Output            json.RawMessage `json:"output"`
-		IsError           bool            `json:"is_error"`
-		Message           string          `json:"message"`
+		Type              string  `json:"type"`
+		ID                string  `json:"id"`
+		TurnID            string  `json:"turn_id"`
+		ForkedFromID      string  `json:"forked_from_id"`
+		ForkedFromOrdinal *uint64 `json:"forked_from_ordinal_exclusive"`
+		Cwd               string  `json:"cwd"`
+		Timestamp         string  `json:"timestamp"`
+		Title             string  `json:"title"`
+		SessionTitle      string  `json:"session_title"`
+		ModelProvider     string  `json:"model_provider"`
+		HistoryMode       string  `json:"history_mode"`
+		HistoryBase       *struct {
+			RolloutID string `json:"thread_id"`
+			End       uint64 `json:"end_ordinal_exclusive"`
+		} `json:"history_base"`
+		Role      string          `json:"role"`
+		Content   json.RawMessage `json:"content"`
+		Name      string          `json:"name"`
+		CallID    string          `json:"call_id"`
+		Arguments json.RawMessage `json:"arguments"`
+		Output    json.RawMessage `json:"output"`
+		IsError   bool            `json:"is_error"`
+		Message   string          `json:"message"`
 	} `json:"payload"`
 }
 
@@ -518,6 +633,10 @@ func parseNativeFrom(f *os.File, info fs.FileInfo, history bool, limit int64, s 
 			if nativeUUID.MatchString(p.ID) && s.ID == "" {
 				s.ID = p.ID
 				s.ModelProvider = p.ModelProvider
+				s.CodexHistoryMode = p.HistoryMode
+				if p.HistoryBase != nil {
+					s.CodexHistoryBaseID, s.CodexHistoryBaseOrdinal = p.HistoryBase.RolloutID, &p.HistoryBase.End
+				}
 				s.ForkedFromID, s.ForkedFromOrdinal = p.ForkedFromID, p.ForkedFromOrdinal
 			}
 			if p.Cwd != "" {
@@ -605,6 +724,12 @@ func parseNativeFrom(f *os.File, info fs.FileInfo, history bool, limit int64, s 
 		}
 	}
 	s.Truncated = history && !reachedBoundary && info.Size()-offset > limit
+	if history {
+		s.CodexLatestTurnID = ""
+		if !s.Truncated && forkTurn.active == "" && forkTurn.priorKnown {
+			s.CodexLatestTurnID = forkTurn.prior
+		}
+	}
 	if hasConversation && (s.LastConversationAt == "" || s.ConversationTimeEstimated) {
 		s.LastConversationAt = info.ModTime().UTC().Format(time.RFC3339Nano)
 		s.ConversationTimeEstimated = true
@@ -640,6 +765,11 @@ func (r rolloutRecord) message() (claude.Event, bool) {
 	text := strings.Join(texts, "\n")
 	if strings.TrimSpace(text) == "" || (p.Role == "user" && !meaningfulNativeText(text)) {
 		return claude.Event{}, false
+	}
+	if p.Role == "user" && strings.Contains(text, attachmentNote) {
+		if prompt, payload := claude.SplitAttachments(strings.Replace(text, attachmentNote, claude.AttachmentNote, 1)); payload != nil {
+			return claude.Event{Kind: p.Role, Text: prompt, Payload: payload}, true
+		}
 	}
 	return claude.Event{Kind: p.Role, Text: text}, true
 }

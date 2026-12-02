@@ -108,6 +108,7 @@ type Event struct {
 	Truncated        bool            `json:"truncated,omitempty"` // long tool text was cut for a listing
 	Branchable       bool            `json:"branchable,omitempty"`
 	EditableInBranch bool            `json:"editableInBranch,omitempty"`
+	EditableInPlace  bool            `json:"editableInPlace,omitempty"`
 	BranchAnchor     string          `json:"branchAnchor,omitempty"`
 }
 
@@ -216,6 +217,10 @@ CREATE INDEX IF NOT EXISTS interactions_session ON interactions(session_id,statu
 		return nil, err
 	}
 	if _, err = db.Exec(`CREATE TABLE IF NOT EXISTS session_forks(source TEXT NOT NULL,request_id TEXT NOT NULL,fingerprint TEXT NOT NULL,session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,attachments TEXT NOT NULL,PRIMARY KEY(source,request_id))`); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err = migrateHistoryEdits(db); err != nil {
 		db.Close()
 		return nil, err
 	}

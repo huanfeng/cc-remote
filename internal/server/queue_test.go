@@ -96,6 +96,25 @@ func TestLoneMessageEntersHistoryImmediatelyAndIsNotQueued(t *testing.T) {
 	}
 }
 
+func TestProcessStartFailureKeepsRecordedUserMessageOnce(t *testing.T) {
+	s, ts, st := setup(t, nil)
+	s.startProcess = func(claude.Options, claude.ProcessHooks) (claudeProcess, error) {
+		return nil, errors.New("test startup failure")
+	}
+	x := createSession(t, ts)
+	base := "/api/sessions/" + x.ID
+	if c, b := request(t, ts, "POST", base+"/messages", map[string]string{"text": "keep my message"}, testToken); c != 202 {
+		t.Fatalf("send %d %s", c, b)
+	}
+	await(t, func() bool {
+		after, err := st.Get(x.ID)
+		return err == nil && after.Status == "failed"
+	})
+	if got := strings.Join(userTexts(st, x.ID), ","); got != "keep my message" {
+		t.Fatalf("history after startup failure %q", got)
+	}
+}
+
 func TestDeferredQueueWithdrawReturnsOriginalAndDeleteIsScoped(t *testing.T) {
 	s, ts, _, procs := withFakeProc(t)
 	x := createSession(t, ts)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"cc-remote/internal/claude"
@@ -15,47 +16,95 @@ type rolloutReadBounds struct {
 	read   int64
 }
 
-// Paginated Codex forks keep their own records and a reference to a prefix of
-// the parent's rollout. Read that prefix from the same Codex home, so later
-// turns in the parent do not appear in the fork.
-type linkedRolloutReader struct {
-	root      *os.Root
-	remaining int64
-	turn      nativeForkTurn
-	seen      map[string]bool
+type rolloutSegment struct {
+	path   string
+	before *uint64
 }
 
-func (r *linkedRolloutReader) read(path string, metadata claude.NativeSession, before *uint64) (claude.NativeSession, []claude.Event, error) {
-	id := strings.ToLower(metadata.ID)
-	if r.seen[id] || len(r.seen) >= 64 {
-		return claude.NativeSession{}, nil, errors.New("invalid Codex fork history chain")
+// Paginated forks and reverts reference an immutable prefix of an older rollout.
+type rolloutLineage struct {
+	root  *os.Root
+	seen  map[string]bool
+	files []string
+}
+
+func nativeRolloutLineage(root *os.Root, path string, metadata claude.NativeSession) ([]rolloutSegment, error) {
+	lineage := rolloutLineage{root: root, seen: map[string]bool{}}
+	return lineage.resolve(path, metadata, nil)
+}
+
+func (r *rolloutLineage) resolve(path string, metadata claude.NativeSession, before *uint64) ([]rolloutSegment, error) {
+	if r.seen[path] || len(r.seen) >= 64 {
+		return nil, errors.New("invalid Codex history chain")
 	}
-	r.seen[id] = true
-	var parent claude.NativeSession
-	var inherited []claude.Event
-	if metadata.ForkedFromID != "" && metadata.ForkedFromOrdinal != nil {
-		parentID := metadata.ForkedFromID
-		if !nativeUUID.MatchString(parentID) {
-			return claude.NativeSession{}, nil, errors.New("invalid Codex fork parent")
+	r.seen[path] = true
+	var lineage []rolloutSegment
+	parentID, cutoff := metadata.CodexHistoryBaseID, metadata.CodexHistoryBaseOrdinal
+	legacy := cutoff == nil
+	if legacy && metadata.ForkedFromID != "" && metadata.ForkedFromOrdinal != nil && *metadata.ForkedFromOrdinal > 0 {
+		parentID, cutoff = metadata.ForkedFromID, metadata.ForkedFromOrdinal
+	}
+	if cutoff != nil {
+		if !nativeUUID.MatchString(parentID) || *cutoff == 0 {
+			return nil, errors.New("invalid Codex history base")
 		}
-		parentPath, parentMeta, err := nativeHistoryPath(context.Background(), r.root, parentID)
+		parentPath, parentMeta, err := r.rollout(parentID, legacy)
 		if err != nil {
-			return claude.NativeSession{}, nil, fmt.Errorf("read Codex fork parent: %w", err)
+			return nil, fmt.Errorf("read Codex history base: %w", err)
 		}
-		cutoff := metadata.ForkedFromOrdinal
 		if before != nil && *before < *cutoff {
 			cutoff = before
 		}
-		parent, inherited, err = r.read(parentPath, parentMeta, cutoff)
+		lineage, err = r.resolve(parentPath, parentMeta, cutoff)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return append(lineage, rolloutSegment{path, before}), nil
+}
+
+func readLinkedRollout(root *os.Root, path string, metadata claude.NativeSession) (claude.NativeSession, []claude.Event, error) {
+	lineage, err := nativeRolloutLineage(root, path, metadata)
+	if err != nil {
+		return claude.NativeSession{}, nil, err
+	}
+	var session claude.NativeSession
+	var events []claude.Event
+	remaining := nativeHistoryLimit
+	turn := nativeForkTurn{priorKnown: true}
+	for _, segment := range lineage {
+		if remaining <= 0 {
+			metadata.Truncated = true
+			return metadata, events, nil
+		}
+		// A fork may cut through a turn. Its child cannot finish that turn.
+		if turn.active != "" {
+			turn.active, turn.priorKnown = "", false
+		}
+		bounds := rolloutReadBounds{before: segment.before}
+		part, rows, err := readRolloutSegment(root, segment.path, remaining, &turn, &bounds)
 		if err != nil {
 			return claude.NativeSession{}, nil, err
 		}
+		remaining -= bounds.read
+		if part.ID == "" {
+			// The cutoff can lie entirely in an ancestor of this segment.
+			continue
+		}
+		part.Truncated = part.Truncated || session.Truncated
+		if part.LastConversationAt == "" {
+			part.LastConversationAt, part.ConversationTimeEstimated = session.LastConversationAt, session.ConversationTimeEstimated
+			if part.Title == "Codex session" && session.Title != "" {
+				part.Title = session.Title
+			}
+		}
+		session, events = part, append(events, rows...)
 	}
-	if r.remaining <= 0 {
-		metadata.Truncated = true
-		return metadata, inherited, nil
-	}
-	f, err := openNative(r.root, path)
+	return session, events, nil
+}
+
+func readRolloutSegment(root *os.Root, path string, limit int64, turn *nativeForkTurn, bounds *rolloutReadBounds) (claude.NativeSession, []claude.Event, error) {
+	f, err := openNative(root, path)
 	if err != nil {
 		return claude.NativeSession{}, nil, err
 	}
@@ -64,27 +113,40 @@ func (r *linkedRolloutReader) read(path string, metadata claude.NativeSession, b
 	if err != nil {
 		return claude.NativeSession{}, nil, err
 	}
-	// A fork may split off before a parent turn finished. Do not associate
-	// any child messages with that unfinished turn.
-	if r.turn.active != "" {
-		r.turn.active, r.turn.priorKnown = "", false
+	return parseNativeFrom(f, info, true, limit, newNativeSession(info), 0, turn, bounds)
+}
+
+func (r *rolloutLineage) rollout(id string, legacy bool) (string, claude.NativeSession, error) {
+	if r.files == nil {
+		active, err := nativeFiles(r.root)
+		if err != nil {
+			return "", claude.NativeSession{}, err
+		}
+		archived, err := nativeFilesIn(r.root, "archived_sessions")
+		if err != nil {
+			return "", claude.NativeSession{}, err
+		}
+		r.files = append(active, archived...)
 	}
-	bounds := rolloutReadBounds{before: before}
-	session, events, err := parseNativeFrom(f, info, true, r.remaining, newNativeSession(info), 0, &r.turn, &bounds)
-	if err != nil {
-		return claude.NativeSession{}, nil, err
-	}
-	r.remaining -= bounds.read
-	session.Truncated = session.Truncated || parent.Truncated
-	if session.ID == "" {
-		// The cutoff can lie entirely in an ancestor of this segment.
-		return parent, inherited, nil
-	}
-	if session.LastConversationAt == "" {
-		session.LastConversationAt, session.ConversationTimeEstimated = parent.LastConversationAt, parent.ConversationTimeEstimated
-		if session.Title == "Codex session" && parent.Title != "" {
-			session.Title = parent.Title
+	for _, path := range r.files {
+		ids := nativeRolloutIDs.FindStringSubmatch(filepath.Base(path))
+		if ids == nil {
+			continue
+		}
+		physicalID := ids[1]
+		if ids[2] != "" {
+			physicalID = ids[2]
+		}
+		if strings.EqualFold(physicalID, id) {
+			metadata, err := nativeMetadataCache.metadata(r.root, path)
+			if err == nil && strings.EqualFold(metadata.ID, ids[1]) {
+				return path, metadata, nil
+			}
 		}
 	}
-	return session, append(inherited, events...), nil
+	if legacy {
+		// Older fork records identify the parent thread rather than its rollout.
+		return nativeHistoryPath(context.Background(), r.root, id)
+	}
+	return "", claude.NativeSession{}, os.ErrNotExist
 }

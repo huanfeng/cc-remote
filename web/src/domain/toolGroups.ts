@@ -12,6 +12,7 @@ export type TranscriptEvent = {
   truncated?: boolean;
   branchable?: boolean;
   editableInBranch?: boolean;
+  editableInPlace?: boolean;
   branchAnchor?: string;
   /** The persisted final event for a reply rendered under its first streaming seq. */
   actionSeq?: number;
