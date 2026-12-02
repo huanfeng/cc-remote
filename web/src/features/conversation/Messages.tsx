@@ -57,7 +57,7 @@ export const UserMessage = memo(function UserMessage({ event, nested }: { event:
   const command = slashCommand(event.text);
   const text = command ? command.rest : event.text || '';
   return (
-    <div data-turn-seq={event.seq} className="group/message flex scroll-mt-4 flex-col items-end gap-1.5 pt-2">
+    <MessageActions event={event} nested={nested} data-turn-seq={event.seq} className="group/message flex scroll-mt-4 flex-col items-end gap-1.5 pt-2">
       {event.payload?.steer && <span className="text-ui-sm text-foreground-subtlest">{t('Steered into the running turn', '已插入当前轮次')}</span>}
       {attachments.length > 0 && <Attachments items={attachments} mobile={mobile} />}
       {(command || text) && (
@@ -70,8 +70,7 @@ export const UserMessage = memo(function UserMessage({ event, nested }: { event:
           {text && <Markdown text={text} className="[&_.cc-code]:my-2" />}
         </div>
       )}
-      {!nested && <MessageActions event={event} />}
-    </div>
+    </MessageActions>
   );
 });
 
@@ -80,7 +79,7 @@ export const AssistantMessage = memo(function AssistantMessage({ event, streamin
   const provider = providerOf(session);
   const model = session.live?.model || session.model;
   return (
-    <div className="group/message min-w-0">
+    <MessageActions event={event} nested={nested} streaming={streaming} className="group/message min-w-0">
       {opener && (
         <div className="mb-1.5 flex items-center gap-1.5 text-ui-sm text-foreground-subtlest">
           <span className={cn('size-1.5 rounded-full', provider === 'codex' ? 'bg-foreground-subtle' : 'bg-brand')} />
@@ -89,8 +88,7 @@ export const AssistantMessage = memo(function AssistantMessage({ event, streamin
         </div>
       )}
       <Markdown text={event.text || ''} streaming={streaming} />
-      {!nested && !streaming && <MessageActions event={event} />}
-    </div>
+    </MessageActions>
   );
 });
 

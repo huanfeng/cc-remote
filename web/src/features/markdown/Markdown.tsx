@@ -22,9 +22,10 @@ import { cjk } from '@streamdown/cjk';
 import { CheckIcon, CopyIcon, SparklesIcon } from 'lucide-react';
 import { cn } from '@/components/lib/utils';
 import { normalizeClaudeMarkdown, INSIGHT_LANG } from '@/domain/markdownPreprocess';
-import { absoluteDirs, FILE_SCHEME, headingSlug, parseFileHref, rehypeHostImages, relativeTarget, remarkFilePaths, type FileRef } from '@/domain/filePaths';
+import { absoluteDirs, fileHref, FILE_SCHEME, headingSlug, parseFileHref, rehypeHostImages, relativeTarget, remarkFilePaths, type FileRef } from '@/domain/filePaths';
 import { remarkCjkAutolinks } from '@/domain/autolinks';
 import { copyText } from '@/domain/clipboard';
+import { desktopSessionHash, isSessionHash } from '@/domain/conversationLinks';
 import { t } from '@/lib/i18n';
 import { useHighlight } from './highlight';
 import { HostImage } from './images';
@@ -57,6 +58,8 @@ export function FileLink({ file, children, className }: { file: FileRef; childre
   return (
     <a
       href="#"
+      data-cc-file-path={file.path}
+      data-cc-file-line={file.line}
       className={cn('cursor-pointer text-icon-blue underline decoration-icon-blue/30 underline-offset-2 hover:decoration-icon-blue', className)}
       title={t(`Open ${label}`, `打开 ${label}`)}
       onClick={e => { e.preventDefault(); open(file, bases); }}
@@ -83,6 +86,24 @@ function splitBreaks(node: MdNode): void {
 }
 const remarkBreaks = () => splitBreaks;
 
+type HtmlNode = { tagName?: string; properties?: Record<string, unknown>; children?: HtmlNode[] };
+
+function rewriteConversationLinks(node: HtmlNode) {
+  if (node.tagName === 'a' && node.properties && typeof node.properties.href === 'string') {
+    const { href } = node.properties;
+    const relativeSession = /^(?:\/?index\.html|\/)(#\/.*)$/.exec(href)?.[1];
+    const hash = desktopSessionHash(href) || (relativeSession && isSessionHash(relativeSession) ? relativeSession : undefined);
+    if (hash) node.properties.href = hash;
+    else {
+      const file = relativeTarget(href);
+      if (file) node.properties.href = fileHref(file);
+    }
+  }
+  node.children?.forEach(rewriteConversationLinks);
+}
+
+const rehypeConversationLinks = () => rewriteConversationLinks;
+
 const remarkPlugins = [...Object.values(defaultRemarkPlugins), remarkCjkAutolinks, remarkBreaks, remarkFilePaths];
 const plugins = { cjk };
 
@@ -90,7 +111,7 @@ const plugins = { cjk };
 const [sanitize, schema] = defaultRehypePlugins.sanitize as unknown as [unknown, { protocols?: Record<string, string[]> }];
 const fileProtocol = FILE_SCHEME.slice(0, -1);
 const fileSchema = { ...schema, protocols: { ...schema.protocols, href: [...(schema.protocols?.href ?? []), fileProtocol], src: [...(schema.protocols?.src ?? []), fileProtocol] } };
-const rehypePlugins = [defaultRehypePlugins.raw, rehypeHostImages, [sanitize, fileSchema], defaultRehypePlugins.harden] as never;
+const rehypePlugins = [defaultRehypePlugins.raw, rehypeHostImages, rehypeConversationLinks, [sanitize, fileSchema], defaultRehypePlugins.harden] as never;
 const urlTransform = (url: string, key: string, node: never) => url.startsWith(FILE_SCHEME) ? url : defaultUrlTransform(url, key, node);
 
 // ---------- Code ----------
@@ -189,6 +210,7 @@ const components: Components = {
     const file = parseFileHref(href) || relativeTarget(href);
     const content = <InsideLink.Provider value={true}>{children}</InsideLink.Provider>;
     if (file) return <FileLink file={file}>{content}</FileLink>;
+    if (href && isSessionHash(href)) return <a {...props} href={href} className="text-icon-blue hover:underline">{content}</a>;
     if (href?.startsWith('#')) {
       return <a {...props} href={href} className="text-icon-blue hover:underline" onClick={e => { e.preventDefault(); scrollToHeading(e.currentTarget, href.slice(1)); }}>{content}</a>;
     }

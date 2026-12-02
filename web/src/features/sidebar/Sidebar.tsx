@@ -2,9 +2,12 @@
 // component is the home page (and the drawer over a conversation).
 import { useMemo, useRef, useState } from 'react';
 import {
-  Activity, Archive, ArchiveRestore, ChevronDown, Eraser, History, Info, LogOut, MoreHorizontal, Palette, PanelLeftClose, Pencil, Pin, PinOff, Plus, Search, Settings, SquareTerminal, Trash2, X,
+  Activity, Archive, ArchiveRestore, ChevronDown, Copy, Eraser, ExternalLink, Hash, History, Info, Link, LogOut, MoreHorizontal, Palette, PanelLeftClose, Pencil, Pin, PinOff, Plus, Search, Settings, SquareTerminal, Trash2, X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import {
+  ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger,
+} from '@/components/ui/context-menu';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
@@ -12,14 +15,16 @@ import {
 import { cn } from '@/components/lib/utils';
 import { useBackend, type Backend } from '@/backend/backend';
 import type { NativeSession, Provider, Session } from '@/backend/types';
-import { hasFeature, select, selectionKey, useApp, type Surface } from '@/store/app';
+import { hasFeature, select, selectionKey, useApp, type Selection, type Surface } from '@/store/app';
 import { releaseSession, useTranscripts } from '@/store/transcripts';
 import { usePrefs } from '@/lib/prefs';
 import { hostKey } from '@/lib/hosts';
+import { browserSessionUrl } from '@/lib/sessionLinks';
 import { toast } from '@/components/ui/toast';
 import { t, lang } from '@/lib/i18n';
 import { useNow } from '@/lib/hooks';
 import { conversationOrder, conversationTime } from '@/domain/conversationTime';
+import { copyText } from '@/domain/clipboard';
 import { hostProviders, providerName } from '@/domain/providers';
 import { folderName, sessionMeta, shortPath, sessionStatusLabel, statusTone, toneDot } from '@/features/session/status';
 import { HostSwitcher } from './HostSwitcher';
@@ -30,6 +35,7 @@ import { displaySession, isCompletionPending } from '@/domain/completionRead';
 import { useProjectShellWorkspace } from '@/features/projectShell/ProjectShellWorkspace';
 import { isOpenProjectShell, matchesShellPath } from '@/features/projectShell/projectShellStatus';
 import { AppearanceMenu } from '@/features/settings/AppearanceMenu';
+import { DESKTOP } from '@/platform/desktop';
 
 const PAGE = 200;
 
@@ -431,6 +437,33 @@ async function archiveSessions(backend: Backend, list: Session[], on: boolean) {
   });
 }
 
+async function copySessionValue(value: string) {
+  try {
+    await copyText(value);
+    toast(t('Copied', '已复制'), { variant: 'success' });
+  } catch {
+    toast(t('Could not copy', '无法复制'), { variant: 'warning' });
+  }
+}
+
+function SessionCopyItems({ item: Item, selection, title }: {
+  item: typeof DropdownMenuItem | typeof ContextMenuItem;
+  selection: NonNullable<Selection>;
+  title: string;
+}) {
+  const sessionUrl = browserSessionUrl(selection);
+  return <>
+    {sessionUrl && <>
+      {DESKTOP && <Item onSelect={() => window.open(sessionUrl, '_blank', 'noopener,noreferrer')}>
+        <ExternalLink /> {t('Open session in browser', '在浏览器中打开会话')}
+      </Item>}
+      <Item onSelect={() => void copySessionValue(sessionUrl)}><Link /> {t('Copy session link', '复制会话链接')}</Item>
+    </>}
+    <Item onSelect={() => void copySessionValue(title)}><Copy /> {t('Copy session title', '复制会话标题')}</Item>
+    <Item onSelect={() => void copySessionValue(selection.id)}><Hash /> {t('Copy session ID', '复制会话 ID')}</Item>
+  </>;
+}
+
 function SessionRow({ session, active, mobile, showFolder, now }: { session: Session; active: boolean; mobile: boolean; showFolder?: boolean; now: number }) {
   const records = useCompletionRead(st => st.records);
   const s = displaySession(session, records[hostKey(session.id)]);
@@ -445,7 +478,8 @@ function SessionRow({ session, active, mobile, showFolder, now }: { session: Ses
   const canExit = hasFeature(info, 'queueControls') && (s.online || s.status === 'running');
   const canArchive = hasFeature(info, 'archive');
   const queued = s.queued?.filter(m => !m.sending).length ?? 0;
-  const choose = () => select({ kind: 'session', id: s.id });
+  const selection = { kind: 'session', id: s.id } as const;
+  const choose = () => select(selection);
   const togglePin = async () => {
     try {
       await backend.patchSession(s.id, { pinned: !s.pinned });
@@ -454,7 +488,53 @@ function SessionRow({ session, active, mobile, showFolder, now }: { session: Ses
       toast(t(`Could not update session pin: ${reason}`, `更改会话置顶状态失败：${reason}`), { variant: 'warning', position: 'bottom-center' });
     }
   };
-  return (
+  const items = (Item: typeof DropdownMenuItem | typeof ContextMenuItem, Separator: typeof DropdownMenuSeparator | typeof ContextMenuSeparator) => (
+    <>
+      {hasFeature(info, 'session-pin') && (
+        <Item onSelect={() => void togglePin()}>
+          {s.pinned ? <PinOff /> : <Pin />}
+          {s.pinned ? t('Unpin session', '取消置顶') : t('Pin session', '置顶会话')}
+        </Item>
+      )}
+      {hasFeature(info, 'session-rename') && (
+        <Item onSelect={() => open({ type: 'rename-session', id: s.id })}>
+          <Pencil /> {t('Rename session…', '重命名会话…')}
+        </Item>
+      )}
+      <Item onSelect={() => open({ type: 'session-details', id: s.id })}>
+        <Info /> {t('Session details', '会话详情')}
+      </Item>
+      <Separator />
+      <SessionCopyItems item={Item} selection={selection} title={s.title} />
+      <Separator />
+      <Item disabled={!isCached || active} onSelect={() => releaseSession(s.id)}>
+        <Eraser /> {t('Release page cache', '释放页面缓存')}
+      </Item>
+      {canExit && <Item onSelect={() => void backend.exit(s.id)}>
+        <LogOut /> {t('Exit session', '退出会话')}
+      </Item>}
+      {canArchive && (s.archived ? (
+        <Item onSelect={() => void archiveSessions(backend, [s], false)}>
+          <ArchiveRestore /> {t('Restore', '取消归档')}
+        </Item>
+      ) : (
+        <Item disabled={s.pinned || busy(s)} onSelect={() => void archiveSessions(backend, [s], true)}>
+          <Archive /> {s.pinned ? t('Archive (unpin first)', '归档（请先取消置顶）') : busy(s) ? t('Archive (when done)', '归档（结束后可用）') : t('Archive', '归档')}
+        </Item>
+      ))}
+      <Separator />
+      <Item variant="destructive" onSelect={() => open({ type: 'delete-session', id: s.id })}>
+        <Trash2 /> {t('Delete…', '删除…')}
+      </Item>
+    </>
+  );
+  const preserveDialogFocus = (event: Event) => {
+    const surface = useApp.getState().surface;
+    if ((surface?.type === 'rename-session' || surface?.type === 'session-details' || surface?.type === 'delete-session') && surface.id === s.id) {
+      event.preventDefault();
+    }
+  };
+  const row = (
     <div
       role="button"
       tabIndex={0}
@@ -468,7 +548,7 @@ function SessionRow({ session, active, mobile, showFolder, now }: { session: Ses
       className={cn(
         'group/row relative flex cursor-pointer items-start gap-2 rounded-lg pl-2.5 transition-colors',
         mobile ? 'py-2.5 pr-1' : 'py-1.5 pr-7',
-        active ? 'bg-selected' : 'hover:bg-surface-hover',
+        active ? 'bg-selected' : 'hover:bg-surface-hover data-[state=open]:bg-surface-hover',
       )}
     >
       <span className="mt-[7px] flex size-2 shrink-0 items-center justify-center">
@@ -504,46 +584,22 @@ function SessionRow({ session, active, mobile, showFolder, now }: { session: Ses
             <MoreHorizontal className="size-3.5" />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" onClick={e => e.stopPropagation()} onCloseAutoFocus={e => {
-          const surface = useApp.getState().surface;
-          if (surface?.type === 'rename-session' && surface.id === s.id) e.preventDefault();
-        }}>
-          {hasFeature(info, 'session-pin') && (
-            <DropdownMenuItem onSelect={() => void togglePin()}>
-              {s.pinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
-              {s.pinned ? t('Unpin session', '取消置顶') : t('Pin session', '置顶会话')}
-            </DropdownMenuItem>
-          )}
-          {hasFeature(info, 'session-rename') && (
-            <DropdownMenuItem onSelect={() => open({ type: 'rename-session', id: s.id })}>
-              <Pencil className="size-3.5" /> {t('Rename session…', '重命名会话…')}
-            </DropdownMenuItem>
-          )}
-          <DropdownMenuItem onSelect={() => open({ type: 'session-details', id: s.id })}>
-            <Info className="size-3.5" /> {t('Session details', '会话详情')}
-          </DropdownMenuItem>
-          <DropdownMenuItem disabled={!isCached || active} onSelect={() => releaseSession(s.id)}>
-            <Eraser className="size-3.5" /> {t('Release page cache', '释放页面缓存')}
-          </DropdownMenuItem>
-          {canExit && <DropdownMenuItem onSelect={() => void backend.exit(s.id)}>
-            <LogOut className="size-3.5" /> {t('Exit session', '退出会话')}
-          </DropdownMenuItem>}
-          {canArchive && (s.archived ? (
-            <DropdownMenuItem onSelect={() => void archiveSessions(backend, [s], false)}>
-              <ArchiveRestore className="size-3.5" /> {t('Restore', '取消归档')}
-            </DropdownMenuItem>
-          ) : (
-            <DropdownMenuItem disabled={s.pinned || busy(s)} onSelect={() => void archiveSessions(backend, [s], true)}>
-              <Archive className="size-3.5" /> {s.pinned ? t('Archive (unpin first)', '归档（请先取消置顶）') : busy(s) ? t('Archive (when done)', '归档（结束后可用）') : t('Archive', '归档')}
-            </DropdownMenuItem>
-          ))}
-          <DropdownMenuSeparator />
-          <DropdownMenuItem variant="destructive" onSelect={() => open({ type: 'delete-session', id: s.id })}>
-            <Trash2 className="size-3.5" /> {t('Delete…', '删除…')}
-          </DropdownMenuItem>
+        <DropdownMenuContent align="end" onClick={e => e.stopPropagation()} onCloseAutoFocus={preserveDialogFocus}>
+          {items(DropdownMenuItem, DropdownMenuSeparator)}
         </DropdownMenuContent>
       </DropdownMenu>
     </div>
+  );
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger asChild>{row}</ContextMenuTrigger>
+      <ContextMenuContent
+        className="max-h-(--radix-context-menu-content-available-height) max-w-(--radix-context-menu-content-available-width) overflow-y-auto"
+        onCloseAutoFocus={preserveDialogFocus}
+      >
+        {items(ContextMenuItem, ContextMenuSeparator)}
+      </ContextMenuContent>
+    </ContextMenu>
   );
 }
 
@@ -579,21 +635,29 @@ function HistoryList({ query, mobile }: { query: string; mobile: boolean }) {
 
 function HistoryRow({ item, provider, active, mobile }: { item: NativeSession; provider: Provider; active: boolean; mobile: boolean }) {
   const time = conversationTime({ ...item, lastConversationAt: item.lastConversationAt ?? item.updatedAt }, Date.now(), lang);
+  const selection = { kind: 'native', id: item.id, provider } as const;
   return (
-    <button
-      type="button"
-      onClick={() => select({ kind: 'native', id: item.id, provider })}
-      className={cn('flex items-start gap-2 rounded-lg pl-2.5 pr-2 text-left', mobile ? 'py-2.5' : 'py-1.5', active ? 'bg-selected' : 'hover:bg-surface-hover')}
-    >
-      <History className="mt-0.5 size-3.5 shrink-0 text-foreground-subtlest" />
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-1.5">
-          <span className="min-w-0 flex-1 truncate text-ui-base">{item.title}</span>
-          <span className="shrink-0 text-ui-xs text-foreground-subtlest" title={time.title}>{time.label}</span>
-        </div>
-        <div className="truncate text-ui-xs text-foreground-subtlest">{shortPath(item.cwd)}</div>
-      </div>
-    </button>
+    <ContextMenu>
+      <ContextMenuTrigger asChild>
+        <button
+          type="button"
+          onClick={() => select(selection)}
+          className={cn('flex items-start gap-2 rounded-lg pl-2.5 pr-2 text-left', mobile ? 'py-2.5' : 'py-1.5', active ? 'bg-selected' : 'hover:bg-surface-hover data-[state=open]:bg-surface-hover')}
+        >
+          <History className="mt-0.5 size-3.5 shrink-0 text-foreground-subtlest" />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5">
+              <span className="min-w-0 flex-1 truncate text-ui-base">{item.title}</span>
+              <span className="shrink-0 text-ui-xs text-foreground-subtlest" title={time.title}>{time.label}</span>
+            </div>
+            <div className="truncate text-ui-xs text-foreground-subtlest">{shortPath(item.cwd)}</div>
+          </div>
+        </button>
+      </ContextMenuTrigger>
+      <ContextMenuContent>
+        <SessionCopyItems item={ContextMenuItem} selection={selection} title={item.title} />
+      </ContextMenuContent>
+    </ContextMenu>
   );
 }
 

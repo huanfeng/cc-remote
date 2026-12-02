@@ -3,7 +3,7 @@
 // session; slash commands, @mentions, the pending queue, Codex steer and the
 // suggestion bar sit around the card. Request bodies follow the host's
 // features (sendId, defer, mentions, queueControls, codexSteer).
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { ArrowUp, AtSign, CornerDownRight, Hand, Maximize2, Plus, Square, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -27,7 +27,7 @@ import { PermissionPicker } from '@/features/pickers/Pickers';
 import { useModels } from '@/features/pickers/useModels';
 import { QuickSwitch, patchOverride, useModelSwitchConfirm, type QuickKind } from '@/features/pickers/QuickSwitch';
 import {
-  MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, admitFiles, canSteer, commandName, filterCommands, historyDirection, isCommand, isSendKey, modelArgument,
+  MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, admitFiles, appendConversationQuote, canSteer, commandName, filterCommands, historyDirection, isCommand, isSendKey, modelArgument,
   needsSteerConfirmation, quickSwitchCommand, sendContent, slashQuery,
 } from './composerLogic';
 import { sendIds } from './sendIds';
@@ -39,6 +39,7 @@ export interface ComposerProps {
   transcript: TranscriptState;
   mobile: boolean;
   referenceTarget?: FileReferenceTarget;
+  quoteTarget?: RefObject<((text: string) => void) | null>;
 }
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -49,7 +50,7 @@ interface HistoryRecall {
   text: string;
 }
 
-export function Composer({ session, transcript, mobile, referenceTarget }: ComposerProps) {
+export function Composer({ session, transcript, mobile, referenceTarget, quoteTarget }: ComposerProps) {
   const backend = useBackend();
   const info = useApp(s => s.info);
   const openSurface = useApp(s => s.open);
@@ -165,6 +166,17 @@ export function Composer({ session, transcript, mobile, referenceTarget }: Compo
     const next = appendFileReference(recall ? text : useDrafts.getState().drafts[id]?.text ?? '', reference);
     setDraftText(next);
     focusAt(next.length);
+  });
+
+  useLayoutEffect(() => {
+    if (!quoteTarget || historyEdit?.draft) return;
+    quoteTarget.current = selection => {
+      const next = appendConversationQuote(useDrafts.getState().drafts[id]?.text ?? '', selection);
+      setRecall(undefined);
+      setText(id, next);
+      focusAt(next.length);
+    };
+    return () => { quoteTarget.current = null; };
   });
 
   // ---------- auto-grow ----------
