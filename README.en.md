@@ -24,6 +24,12 @@
 </p>
 <p align="center"><sub>Interface examples; appearance may differ in the current release.</sub></p>
 
+## How Claude Code sends requests
+
+CC Remote launches the official `claude` CLI installed on the host, passes session input to it, and displays its native output, tool activity, and approval prompts in the web interface. The CLI constructs and sends each session’s model requests directly. CC Remote does not proxy or rewrite those requests.
+
+The session interface therefore adds no account suspension risk caused by proxying or rewriting model requests. Account use remains subject to the [Anthropic Terms of Service](https://www.anthropic.com/legal/consumer-terms) and [Usage Policy](https://www.anthropic.com/legal/aup). [Subscription monitoring](docs/subscription-monitor.md#账号与授权) checks limits independently and may send a separate usage probe for some tokens.
+
 ## Main features
 
 ### 1. Manage sessions across servers from the web
@@ -66,8 +72,6 @@ See [OAuth token setup](docs/supplier-profiles.md#oauth-令牌配置) and [subsc
 - **Windows desktop client**: keep several servers open in independent tabs, with back, forward, refresh and in-app updates. Hover over the built-in tray to check usage.
 - **Mobile and PWA**: follow tasks, send messages and answer approvals from your phone, or install the web UI as a PWA.
 - **Codex sessions**: start managed sessions and import local history to continue it. See the support table below for details.
-
-CC Remote is self-hosted. Sessions use the CLI and configuration on your server; model requests go to your chosen provider.
 
 ## Choose your starting point
 
@@ -200,6 +204,6 @@ The first-use guide is available in English; detailed reference docs are current
 
 Report problems in [Issues](https://github.com/huanfeng/cc-remote/issues) with the version, operating system, reproduction steps and logs with secrets removed. Suggestions and improvements are welcome; start with the [development guide](docs/development.md).
 
-If CC Remote helps you take work from your desk to your phone, share the project or leave a Star so other Claude Code and Codex users can find it.
+If CC Remote makes your Claude Code or Codex sessions easier to manage, share the project or leave a Star.
 
 [MIT License](LICENSE)
