@@ -53,7 +53,7 @@ export const hostInfo: HostInfo = {
   name: 'Demo 工作站',
   color: '#3b82f6',
   icon: 'laptop',
-  features: ['sendId', 'mentions', 'codex', 'codexSteer', 'queueControls', 'archive', 'session-rename', 'message-search', 'session-fork', 'project-files', 'project-text-edit', 'project-file-search', 'project-git', 'codex-terminal'],
+  features: ['sendId', 'mentions', 'codex', 'codexSteer', 'queueControls', 'archive', 'session-rename', 'session-pin', 'message-search', 'session-fork', 'project-files', 'host-files', 'project-text-edit', 'project-file-search', 'project-git', 'codex-terminal'],
 };
 
 // ---------- s1: Claude managed, running, tool groups + subagent + queue ----------

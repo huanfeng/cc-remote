@@ -391,3 +391,33 @@ func TestPatchRenamesSession(t *testing.T) {
 		t.Fatalf("rename after provider sync: %d %s", code, b)
 	}
 }
+
+func TestPatchPinsSessionAndProtectsItFromArchive(t *testing.T) {
+	_, ts, st := setup(t, nil)
+	x := createSession(t, ts)
+	path := "/api/sessions/" + x.ID
+	if err := st.SetArchived(x.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	check := func(patch map[string]bool, pinned, archived bool) {
+		t.Helper()
+		code, body := request(t, ts, "PATCH", path, patch, testToken)
+		var got store.Session
+		if code != 200 || json.Unmarshal(body, &got) != nil || got.Pinned != pinned || got.Archived != archived || got.UpdatedAt != x.UpdatedAt {
+			t.Fatalf("patch %v: %d %s", patch, code, body)
+		}
+	}
+	check(map[string]bool{"pinned": true}, true, false)
+	code, body := request(t, ts, "PATCH", path, map[string]any{"archived": true, "title": "Rejected rename"}, testToken)
+	if code != 409 {
+		t.Fatalf("archiving a pinned session: %d %s", code, body)
+	}
+	code, body = request(t, ts, "GET", "/api/sessions", nil, testToken)
+	var list []store.Session
+	if code != 200 || json.Unmarshal(body, &list) != nil || len(list) != 1 ||
+		!list[0].Pinned || list[0].Archived || list[0].Title != x.Title {
+		t.Fatalf("pinned session after rejected patch: %d %s", code, body)
+	}
+	check(map[string]bool{"pinned": false}, false, false)
+	check(map[string]bool{"archived": true}, false, true)
+}

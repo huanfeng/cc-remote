@@ -1,60 +1,90 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUp, ChevronRight, FileText, Folder, RefreshCw, Search } from 'lucide-react';
+import { ArrowUp, ChevronRight, FileText, Folder, FolderOpen, HardDrive, RefreshCw, Search } from 'lucide-react';
 import { useBackend } from '@/backend/backend';
-import type { ProjectFileListing } from '@/backend/types';
+import type { FileScope, HostFileListing, ProjectFileListing } from '@/backend/types';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { basename } from '@/domain/filePaths';
 import { t } from '@/lib/i18n';
 import { ViewerIconButton } from './ViewerIconButton';
 
 type DirectoryRequest = { path: string };
-type DirectoryResult = { request: DirectoryRequest } & ({ listing: ProjectFileListing } | { error: string });
+type DirectoryListing = ProjectFileListing & Partial<Pick<HostFileListing, 'path' | 'parent'>>;
+type DirectoryResult = { request: DirectoryRequest } & ({ listing: DirectoryListing } | { error: string });
 
-export function ProjectFiles({ sessionId, cwd, onOpen, onQuickOpen, visible }: {
-  sessionId: string; cwd: string; onOpen: (path: string) => void; onQuickOpen?: () => void; visible: boolean;
+export function ProjectFiles({ sessionId, cwd, canBrowseHost, onOpen, onQuickOpen, visible }: {
+  sessionId: string; cwd: string; canBrowseHost: boolean; onOpen: (path: string, scope: FileScope) => void;
+  onQuickOpen?: () => void; visible: boolean;
 }) {
   const backend = useBackend();
-  const [request, setRequest] = useState<DirectoryRequest>({ path: '' });
+  const [projectRequest, setProjectRequest] = useState<DirectoryRequest>({ path: '' });
+  const [hostRequest, setHostRequest] = useState<DirectoryRequest>();
+  const [address, setAddress] = useState<string>();
   const [result, setResult] = useState<DirectoryResult>();
+  const browsingHost = canBrowseHost && hostRequest !== undefined;
+  const request = browsingHost ? hostRequest : projectRequest;
   const breadcrumbs = useRef<HTMLElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const current = result?.request === request ? result : undefined;
-  const parts = request.path ? request.path.split('/') : [];
+  const listing = current && 'listing' in current ? current.listing : undefined;
+  const parts = projectRequest.path ? projectRequest.path.split('/') : [];
   const root = basename(cwd.replace(/[\\/]+$/, '')) || cwd || t('Project', '项目');
+  const hostPath = listing?.path ?? (request.path || cwd);
+  const hostParent = listing?.parent;
+  const input = address ?? hostPath;
 
   useEffect(() => {
     if (!visible) return;
     const controller = new AbortController();
-    backend.projectFiles(sessionId, request.path, controller.signal).then(listing => {
+    const loading = browsingHost
+      ? backend.hostFiles(sessionId, request.path, controller.signal)
+      : backend.projectFiles(sessionId, request.path, controller.signal);
+    loading.then(listing => {
       if (!controller.signal.aborted) setResult({ request, listing });
     }, error => {
       if (!controller.signal.aborted) setResult({ request, error: error instanceof Error ? error.message : String(error) });
     });
     return () => controller.abort();
-  }, [backend, sessionId, request, visible]);
+  }, [backend, browsingHost, sessionId, request, visible]);
 
   useEffect(() => {
     const nav = breadcrumbs.current;
     if (visible && nav) nav.scrollLeft = nav.scrollWidth;
-  }, [request.path, visible]);
+  }, [browsingHost, projectRequest.path, visible]);
 
-  const navigate = (path: string) => {
-    if (list.current) {
-      list.current.scrollTop = 0;
-      list.current.focus({ preventScroll: true });
-    }
-    setRequest({ path });
+  const focusList = () => {
+    if (!list.current) return;
+    list.current.scrollTop = 0;
+    list.current.focus({ preventScroll: true });
   };
-  const refresh = () => setRequest({ path: request.path });
-  const currentDirectory = parts.at(-1) ?? root;
+  const updateRequest = (path: string) => {
+    setAddress(undefined);
+    if (browsingHost) setHostRequest({ path });
+    else setProjectRequest({ path });
+  };
+  const navigate = (path: string) => {
+    focusList();
+    updateRequest(path);
+  };
+  const refresh = () => updateRequest(request.path);
+  const parent = browsingHost ? hostParent : parts.length ? parts.slice(0, -1).join('/') : undefined;
+  const currentDirectory = browsingHost ? hostPath : parts.at(-1) ?? root;
+  const toggleScope = () => {
+    focusList();
+    setAddress(undefined);
+    if (browsingHost) setHostRequest(undefined);
+    else setHostRequest({ path: projectRequest.path ? `${cwd.replace(/[\\/]+$/, '')}/${projectRequest.path}` : '' });
+  };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex h-9 shrink-0 items-center gap-0.5 border-b border-border/60 px-1">
-        <ViewerIconButton label={t('Parent folder', '上级目录')} disabled={!parts.length}
-          onClick={() => navigate(parts.slice(0, -1).join('/'))}><ArrowUp aria-hidden /></ViewerIconButton>
-        <nav ref={breadcrumbs} aria-label={t('Project path', '项目路径')} className="min-w-0 flex-1 overflow-x-auto [scrollbar-width:none]">
+        <ViewerIconButton label={t('Parent folder', '上级目录')} disabled={parent === undefined}
+          onClick={() => { if (parent !== undefined) navigate(parent); }}><ArrowUp aria-hidden /></ViewerIconButton>
+        {browsingHost ? (
+          <span className="min-w-0 flex-1 truncate px-1 text-ui-sm font-medium text-foreground">{t('Host folders', '宿主目录')}</span>
+        ) : <nav ref={breadcrumbs} aria-label={t('Project path', '项目路径')} className="min-w-0 flex-1 overflow-x-auto [scrollbar-width:none]">
           <ol className="flex w-max min-w-full items-center gap-0.5 px-1 text-ui-sm text-foreground-subtle">
             {['', ...parts].map((name, index) => {
               const path = parts.slice(0, index).join('/');
@@ -71,10 +101,27 @@ export function ProjectFiles({ sessionId, cwd, onOpen, onQuickOpen, visible }: {
               );
             })}
           </ol>
-        </nav>
-        {onQuickOpen && <ViewerIconButton label={t('Quick open project files (Ctrl/⌘+P)', '快速打开项目文件（Ctrl/⌘+P）')} onClick={onQuickOpen}><Search aria-hidden /></ViewerIconButton>}
+        </nav>}
+        {canBrowseHost && <Button type="button" variant="ghost" size="sm"
+          aria-label={browsingHost ? t('Back to project files', '返回项目文件') : t('Browse host folders', '浏览宿主目录')}
+          onClick={toggleScope} className="shrink-0 gap-1 px-2 text-foreground-subtle hover:text-foreground">
+          {browsingHost ? <FolderOpen aria-hidden /> : <HardDrive aria-hidden />}
+          {browsingHost ? t('Back to project', '返回项目') : t('Host folders', '宿主目录')}
+        </Button>}
+        {!browsingHost && onQuickOpen && <ViewerIconButton label={t('Quick open project files (Ctrl/⌘+P)', '快速打开项目文件（Ctrl/⌘+P）')} onClick={onQuickOpen}><Search aria-hidden /></ViewerIconButton>}
         <ViewerIconButton label={t('Refresh folder', '刷新目录')} disabled={!current} onClick={refresh}><RefreshCw aria-hidden /></ViewerIconButton>
       </div>
+
+      {browsingHost && <form className="flex shrink-0 items-center gap-1.5 border-b border-border/60 px-2 py-1.5"
+        onSubmit={event => {
+          event.preventDefault();
+          if (input) navigate(input);
+        }}>
+        <Input size="lg" aria-label={t('Absolute host directory path', '宿主目录绝对路径')}
+          autoCapitalize="off" autoComplete="off" spellCheck={false} value={input} onChange={event => setAddress(event.target.value)}
+          className="min-w-0 flex-1 font-mono max-sm:text-mobile-input-safe" />
+        <Button type="submit" variant="outline" size="sm" disabled={!input} className="shrink-0">{t('Go', '前往')}</Button>
+      </form>}
 
       <div ref={list} role="region" tabIndex={-1} aria-label={currentDirectory}
         className="min-h-0 flex-1 overflow-auto outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring">
@@ -98,7 +145,7 @@ export function ProjectFiles({ sessionId, cwd, onOpen, onQuickOpen, visible }: {
                   const Icon = directory ? Folder : FileText;
                   return (
                     <li key={entry.path}>
-                      <button type="button" title={entry.path} onClick={() => directory ? navigate(entry.path) : onOpen(entry.path)}
+                      <button type="button" title={entry.path} onClick={() => directory ? navigate(entry.path) : onOpen(entry.path, browsingHost ? 'host' : 'project')}
                         className="flex min-h-8 w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-ui-sm hover:bg-surface-hover focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring">
                         <Icon className="size-4 shrink-0 text-foreground-subtle" aria-hidden />
                         <span className="min-w-0 flex-1 truncate">{entry.name}</span>
