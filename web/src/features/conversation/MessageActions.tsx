@@ -11,6 +11,7 @@ import type { TranscriptEvent } from '@/domain/toolGroups';
 import { t } from '@/lib/i18n';
 import { useConversation } from './context';
 import { useHistoryEdit } from './HistoryComposer';
+import { MessageTimestamp } from './MessageTimestamp';
 import { useForkConversation } from './useForkConversation';
 import { copyMenuText, getMenuTarget, TranscriptTargetItems, type MenuTarget } from './TranscriptContextMenu';
 
@@ -35,6 +36,9 @@ export function MessageActions({ event, nested, streaming, children, ...props }:
   const canEdit = event.kind === 'user' && !!editor && (canEditHere || canFork && !!event.editableInBranch);
   const editLabel = canEditHere ? t('Edit message', '编辑消息') : t('Edit in a new branch', '编辑后在新分支发送');
   const canCopy = !!event.text;
+  const at = Date.parse(event.createdAt);
+  const hasTime = Number.isFinite(at);
+  const showActions = !nested && !streaming && (canCopy || canFork || canEdit);
   const activeQuote = !editor?.draft ? quote : undefined;
   const activeReference = !editor?.draft ? referenceFile : undefined;
   const seq = event.actionSeq ?? event.seq;
@@ -75,12 +79,13 @@ export function MessageActions({ event, nested, streaming, children, ...props }:
     </Tooltip>
   );
 
-  const toolbar = !nested && !streaming && (canCopy || canFork || canEdit) && (
+  const toolbar = (hasTime || showActions) && (
     <div data-open={menuOpen || undefined} className="flex items-center gap-0.5 transition-opacity [@media(hover:hover)]:opacity-0 group-focus-within/message:opacity-100 group-hover/message:opacity-100 data-[open=true]:opacity-100">
-      {canCopy && shortcut(t('Copy message', '复制消息'), <Copy className="size-3.5" />, () => void perform('copy'), loading)}
-      {canEdit && shortcut(editLabel, <Pencil className="size-3.5" />,
+      {hasTime && <MessageTimestamp at={at} />}
+      {showActions && canCopy && shortcut(t('Copy message', '复制消息'), <Copy className="size-3.5" />, () => void perform('copy'), loading)}
+      {showActions && canEdit && shortcut(editLabel, <Pencil className="size-3.5" />,
         () => void perform('edit'), editDisabled)}
-      {(canFork || canCopy && activeQuote) && (
+      {showActions && (canFork || canCopy && activeQuote) && (
         <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
           <DropdownMenuTrigger asChild>
             <Button type="button" variant="ghost" size={size} className="text-foreground-subtle"

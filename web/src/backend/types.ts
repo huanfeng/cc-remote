@@ -491,6 +491,8 @@ export interface SessionPatch {
   confirmDangerous?: boolean;
   /** Needs the host feature `archive`. */
   archived?: boolean;
+  /** Bulk archive must skip sessions whose terminal is still open. */
+  skipRunningTerminal?: boolean;
   /** Needs the host feature `session-pin`. Pinning also restores an archived session. */
   pinned?: boolean;
 }

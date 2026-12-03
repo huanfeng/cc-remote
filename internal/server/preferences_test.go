@@ -421,3 +421,33 @@ func TestPatchPinsSessionAndProtectsItFromArchive(t *testing.T) {
 	check(map[string]bool{"pinned": false}, false, false)
 	check(map[string]bool{"archived": true}, false, true)
 }
+
+func TestBulkArchiveProtectsTerminalOpenedSinceListFetch(t *testing.T) {
+	s, ts, st := setup(t, nil)
+	x := createSession(t, ts)
+	if err := st.SetMode(x.ID, "terminal"); err != nil {
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	s.terminals[x.ID] = &terminalSession{id: x.ID}
+	s.mu.Unlock()
+
+	path := "/api/sessions/" + x.ID + "?skipRunningTerminal=1"
+	patch := map[string]bool{"archived": true}
+	code, body := request(t, ts, "PATCH", path, patch, testToken)
+
+	s.mu.Lock()
+	delete(s.terminals, x.ID)
+	s.mu.Unlock()
+	if code != 409 {
+		t.Fatalf("archive with open terminal: %d %s", code, body)
+	}
+	if got, err := st.Get(x.ID); err != nil || got.ArchivedAt != "" {
+		t.Fatalf("open terminal session was changed: %+v, %v", got, err)
+	}
+	code, body = request(t, ts, "PATCH", path, patch, testToken)
+	var got store.Session
+	if code != 200 || json.Unmarshal(body, &got) != nil || !got.Archived {
+		t.Fatalf("archive after terminal exit: %d %s", code, body)
+	}
+}

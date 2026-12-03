@@ -131,7 +131,7 @@ function GlobalMenu({ mobile }: { mobile: boolean }) {
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <DropdownMenuItem disabled={!idle.length} onSelect={() => void archiveSessions(backend, idle, true)}>
+        <DropdownMenuItem disabled={!idle.length} onSelect={() => void archiveSessions(backend, idle, true, true)}>
           <Archive className="size-3.5" /> {t(`Archive all idle sessions (${idle.length})`, `归档全部空闲会话（${idle.length}）`)}
         </DropdownMenuItem>
       </DropdownMenuContent>
@@ -352,7 +352,7 @@ function SessionList({ query, mobile }: { query: string; mobile: boolean }) {
                   {canArchive && (
                     <>
                       <DropdownMenuSeparator />
-                      <DropdownMenuItem disabled={!idle.length} onSelect={() => void archiveSessions(backend, idle, true)}>
+                      <DropdownMenuItem disabled={!idle.length} onSelect={() => void archiveSessions(backend, idle, true, true)}>
                         <Archive className="size-3.5" /> {t(`Archive idle sessions (${idle.length})`, `归档空闲会话（${idle.length}）`)}
                       </DropdownMenuItem>
                     </>
@@ -417,22 +417,27 @@ function newSessionIn(open: (s: Surface) => void, g: ProjectGroup) {
 }
 
 /** Archives (or brings back) sessions; archiving offers an undo. */
-async function archiveSessions(backend: Backend, list: Session[], on: boolean) {
+async function archiveSessions(backend: Backend, list: Session[], on: boolean, skipRunningTerminal = false) {
   if (!list.length) return;
-  const results = await Promise.allSettled(list.map(s => backend.patchSession(s.id, { archived: on })));
+  const results = await Promise.allSettled(list.map(s => backend.patchSession(s.id, { archived: on, skipRunningTerminal })));
+  const archived = on ? list.filter((_, index) => results[index].status === 'fulfilled') : [];
   const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
-  if (failed) {
-    const reason = failed.reason instanceof Error ? failed.reason.message : String(failed.reason);
+  const reason = failed && (failed.reason instanceof Error ? failed.reason.message : String(failed.reason));
+  if (failed && !archived.length) {
     toast(t(`Could not ${on ? 'archive' : 'restore'}: ${reason}`, `${on ? '归档' : '取消归档'}失败：${reason}`), { variant: 'warning', position: 'bottom-center' });
     return;
   }
   if (!on) return;
-  toast(list.length === 1 ? t('Session archived', '会话已归档') : t(`${list.length} sessions archived`, `已归档 ${list.length} 个会话`), {
-    variant: 'success',
+  const count = archived.length;
+  const message = failed
+    ? t(`Archived ${count} of ${list.length} sessions. ${reason}`, `已归档 ${count} / ${list.length} 个会话。 ${reason}`)
+    : count === 1 ? t('Session archived', '会话已归档') : t(`${count} sessions archived`, `已归档 ${count} 个会话`);
+  toast(message, {
+    variant: failed ? 'warning' : 'success',
     durationMs: 8000,
     position: 'bottom-center',
     actionLabel: t('Undo', '撤销'),
-    onAction: () => void archiveSessions(backend, list, false),
+    onAction: () => void archiveSessions(backend, archived, false),
     dedupeKey: 'archive',
   });
 }

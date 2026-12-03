@@ -41,9 +41,9 @@ export const busy = (s: Session) => s.status === 'running' || s.status === 'wait
  * Archived matches remain searchable in their original project, outside this group. */
 export const inProgressSessions = (ordered: Session[]) => ordered.filter(s => !s.archived && busy(s));
 
-/** Bulk archiving preserves pinned work and work whose result still needs attention. */
+/** Bulk archiving preserves open terminals, pinned work and unread results. */
 export const idleSessions = (sessions: Session[], pending: (s: Session) => boolean) =>
-  sessions.filter(s => !s.archived && !s.pinned && !busy(s) && !pending(s));
+  sessions.filter(s => !s.archived && !s.pinned && !busy(s) && !(s.mode === 'terminal' && s.online) && !pending(s));
 
 const lastAt = (s: Session) => {
   const at = Date.parse(s.lastConversationAt || s.createdAt || '');

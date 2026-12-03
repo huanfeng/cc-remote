@@ -17,6 +17,17 @@ test('bulk idle archive preserves pinned, unread and active sessions, then accep
   assert.deepEqual(ids(idleSessions(list, s => isCompletionPending(s, { completedAt: 'turn-1', viewedAt: 'turn-1' }))), ['done', 'idle']);
 });
 
+test('bulk idle archive skips open Claude and Codex terminals, even when the conversation is idle', () => {
+  const open = { mode: 'terminal', online: true };
+  const list = [
+    session('open-claude', '/p', 20, { ...open, provider: 'claude', status: 'idle' }),
+    session('open-codex', '/p', 20, { ...open, provider: 'codex', status: 'completed' }),
+    session('exited', '/p', 20, { mode: 'terminal', online: false, status: 'idle' }),
+    session('managed', '/p', 20, { mode: 'managed', status: 'idle' }),
+  ];
+  assert.deepEqual(ids(idleSessions(list, () => false)), ['exited', 'managed']);
+});
+
 test('groups keep their order and fold old sessions past the first few', () => {
   const busy = Array.from({ length: 12 }, (_, i) => session(`a${i}`, 'D:\\work\\big', 10 + i));
   const groups = projectGroups([session('b0', '/other', 1), ...busy], NOW);

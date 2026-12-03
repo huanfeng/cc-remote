@@ -145,7 +145,22 @@ func (s *Server) patchSession(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, i18n.Text(s.lang(r), err))
 		return
 	}
-	if err = s.store.UpdateSessionSettings(x, req.Title, req.Archived, req.Pinned); err != nil {
+	// Hold the terminal lock through the archive write in case a terminal
+	// started after the client fetched its list. Explicit archives keep their existing behavior.
+	guardTerminal := req.Archived != nil && *req.Archived && r.URL.Query().Get("skipRunningTerminal") == "1"
+	if guardTerminal {
+		s.mu.Lock()
+		if s.terminals[id] != nil {
+			s.mu.Unlock()
+			fail(w, 409, l.T("This session still has an open terminal", "此会话的终端仍在运行"))
+			return
+		}
+	}
+	err = s.store.UpdateSessionSettings(x, req.Title, req.Archived, req.Pinned)
+	if guardTerminal {
+		s.mu.Unlock()
+	}
+	if err != nil {
 		if errors.Is(err, store.ErrPinnedSessionArchive) {
 			fail(w, 409, l.T("Unpin this session before archiving it", "请先取消置顶，再归档此会话"))
 			return

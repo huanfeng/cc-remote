@@ -196,6 +196,24 @@ test('pinning and unpinning a session send explicit booleans and refresh the wat
   }
 });
 
+test('bulk archive adds a terminal guard without changing the archive body', async () => {
+  const host = fakeHost((method, path, body) => {
+    if (method === 'PATCH') return session('s1', { archived: body.archived });
+  });
+  const backend = make(host);
+  try {
+    await backend.patchSession('s1', { archived: true, skipRunningTerminal: true });
+    await backend.patchSession('s1', { archived: false });
+    const requests = host.log.filter(r => r.method === 'PATCH');
+    assert.deepEqual(requests.map(({ path, body }) => ({ path, body })), [
+      { path: '/api/sessions/s1?skipRunningTerminal=1', body: { archived: true } },
+      { path: '/api/sessions/s1', body: { archived: false } },
+    ]);
+  } finally {
+    backend.dispose();
+  }
+});
+
 test('completion read receipts retry after an unchanged session poll and refresh the list', async () => {
   const at = '2026-11-26T00:00:00Z';
   let viewed = '';
