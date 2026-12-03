@@ -14,6 +14,7 @@ import { projectShellLabel } from '@/features/projectShell/projectShellLabel';
 import { useProjectShellWorkspace } from '@/features/projectShell/ProjectShellWorkspace';
 import { isOpenProjectShell } from '@/features/projectShell/projectShellStatus';
 import { folderName, sessionStatusLabel } from '@/features/session/status';
+import { closeSessionPage } from '@/features/session/closeSessionPage';
 import { useNow } from '@/lib/hooks';
 import { lang, t } from '@/lib/i18n';
 import { overlayHistory } from '@/lib/overlayHistory';
@@ -113,6 +114,7 @@ export function RunningTerminals({ open, onOpenChange, mobile }: {
     else {
       const selected = useApp.getState().selection;
       if (selected?.kind === 'session' && selected.id === item.id) setTerminalView(item.id, false);
+      closeSessionPage(item.id);
     }
   }
 
