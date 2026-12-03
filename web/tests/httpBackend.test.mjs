@@ -347,6 +347,11 @@ test('client: headers, and a cursorless GET answered 304 returns the cached obje
   await c.json('/api/sessions/s1/events?after=3');
   await c.json('/api/sessions/s1/events?after=3');
   assert.equal(host.log[3].headers['If-None-Match'], undefined);
+  // Managed transcripts keep their response in the page cache only.
+  const path = '/api/sessions/s1?tail=200&compact=1';
+  const snapshot = await c.json(path, { revalidate: false });
+  assert.notEqual(await c.json(path, { revalidate: false }), snapshot);
+  assert.equal(host.log[5].headers['If-None-Match'], undefined);
 });
 
 test('client: errors carry the host message, status, code and delivery', async () => {

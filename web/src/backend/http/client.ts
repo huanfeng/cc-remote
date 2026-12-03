@@ -24,6 +24,8 @@ export interface RequestOptions {
   /** Sent as JSON. */
   body?: unknown;
   signal?: AbortSignal;
+  /** Set to false when the caller owns the response's cache lifetime. */
+  revalidate?: boolean;
 }
 
 /** Cursor queries change every time; revalidating them would only fill the cache. */
@@ -63,7 +65,7 @@ export class HttpClient {
   /** A JSON request. A cursorless GET revalidates with its ETag and returns the cached object on 304. */
   async json<T>(path: string, o: RequestOptions = {}): Promise<T> {
     const method = (o.method ?? 'GET').toUpperCase();
-    const cacheable = method === 'GET' && !CURSOR.test(path);
+    const cacheable = method === 'GET' && o.revalidate !== false && !CURSOR.test(path);
     const cached = cacheable ? this.etags.get(path) : undefined;
     const headers: Record<string, string> = { ...this.authHeaders() };
     if (o.body !== undefined) headers['Content-Type'] = 'application/json';

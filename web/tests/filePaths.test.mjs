@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { absoluteDirs, dirname, fileKind, headingSlug, languageOf, parseFileHref, pathInCode, rehypeHostImages, relativeTarget, remarkFilePaths, splitPaths } from '../src/domain/filePaths.ts';
+import { absoluteDirs, dirname, fileKind, headingSlug, hostDirectoryParent, languageOf, parseFileHref, pathInCode, rehypeHostImages, relativeTarget, remarkFilePaths, splitPaths } from '../src/domain/filePaths.ts';
 
 const paths = text => splitPaths(text).filter(item => typeof item !== 'string').map(item => item.line ? `${item.path}@${item.line}` : item.path);
 
@@ -54,6 +54,19 @@ test('kinds, languages and directories', () => {
   assert.equal(dirname('C:\\c.md'), 'C:\\');
   assert.equal(dirname('C:/c.md'), 'C:/');
   assert.equal(dirname('C:\\'), 'C:\\');
+});
+
+test('host folder navigation stops at the filesystem root and accepts local absolute paths', () => {
+  assert.equal(hostDirectoryParent('/home/me/project/'), '/home/me');
+  assert.equal(hostDirectoryParent('/project'), '/');
+  assert.equal(hostDirectoryParent(String.raw`/work/folder\name`), '/work');
+  assert.equal(hostDirectoryParent('/'), undefined);
+  assert.equal(hostDirectoryParent('D:\\work\\project\\'), 'D:\\work');
+  assert.equal(hostDirectoryParent('D:/project'), 'D:/');
+  assert.equal(hostDirectoryParent('D:\\'), undefined);
+  assert.equal(hostDirectoryParent('D:/'), undefined);
+  assert.equal(hostDirectoryParent('project'), undefined);
+  assert.equal(hostDirectoryParent(String.raw`\\server\share\project`), undefined);
 });
 
 test('UNC shares are never file links', () => {

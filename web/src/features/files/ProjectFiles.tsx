@@ -5,7 +5,7 @@ import type { FileScope, HostFileListing, ProjectFileListing } from '@/backend/t
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
-import { basename } from '@/domain/filePaths';
+import { basename, hostDirectoryParent } from '@/domain/filePaths';
 import { t } from '@/lib/i18n';
 import { ViewerIconButton } from './ViewerIconButton';
 
@@ -68,20 +68,34 @@ export function ProjectFiles({ sessionId, cwd, canBrowseHost, onOpen, onQuickOpe
     updateRequest(path);
   };
   const refresh = () => updateRequest(request.path);
-  const parent = browsingHost ? hostParent : parts.length ? parts.slice(0, -1).join('/') : undefined;
+  const projectParent = parts.length ? parts.slice(0, -1).join('/') : undefined;
+  const outsideParent = canBrowseHost && !browsingHost && !parts.length ? hostDirectoryParent(cwd) : undefined;
+  const parent = browsingHost ? hostParent : projectParent ?? outsideParent;
   const currentDirectory = browsingHost ? hostPath : parts.at(-1) ?? root;
-  const toggleScope = () => {
+  const goUp = () => {
+    if (outsideParent) {
+      focusList();
+      setAddress(undefined);
+      setHostRequest({ path: outsideParent });
+    } else if (parent !== undefined) navigate(parent);
+  };
+  const returnToProject = () => {
     focusList();
     setAddress(undefined);
-    if (browsingHost) setHostRequest(undefined);
-    else setHostRequest({ path: projectRequest.path ? `${cwd.replace(/[\\/]+$/, '')}/${projectRequest.path}` : '' });
+    setHostRequest(undefined);
+    setProjectRequest({ path: '' });
   };
+  const browseHost = () => {
+    focusList();
+    setAddress(undefined);
+    setHostRequest({ path: projectRequest.path ? `${cwd.replace(/[\\/]+$/, '')}/${projectRequest.path}` : '' });
+  };
+  const projectRootLabel = t('Back to project root', '返回项目根目录');
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex h-9 shrink-0 items-center gap-0.5 border-b border-border/60 px-1">
-        <ViewerIconButton label={t('Parent folder', '上级目录')} disabled={parent === undefined}
-          onClick={() => { if (parent !== undefined) navigate(parent); }}><ArrowUp aria-hidden /></ViewerIconButton>
+        <ViewerIconButton label={t('Parent folder', '上级目录')} disabled={parent === undefined} onClick={goUp}><ArrowUp aria-hidden /></ViewerIconButton>
         {browsingHost ? (
           <span className="min-w-0 flex-1 truncate px-1 text-ui-sm font-medium text-foreground">{t('Host folders', '宿主目录')}</span>
         ) : <nav ref={breadcrumbs} aria-label={t('Project path', '项目路径')} className="min-w-0 flex-1 overflow-x-auto [scrollbar-width:none]">
@@ -102,12 +116,18 @@ export function ProjectFiles({ sessionId, cwd, canBrowseHost, onOpen, onQuickOpe
             })}
           </ol>
         </nav>}
-        {canBrowseHost && <Button type="button" variant="ghost" size="sm"
-          aria-label={browsingHost ? t('Back to project files', '返回项目文件') : t('Browse host folders', '浏览宿主目录')}
-          onClick={toggleScope} className="shrink-0 gap-1 px-2 text-foreground-subtle hover:text-foreground">
-          {browsingHost ? <FolderOpen aria-hidden /> : <HardDrive aria-hidden />}
-          {browsingHost ? t('Back to project', '返回项目') : t('Host folders', '宿主目录')}
-        </Button>}
+        {browsingHost ? (
+          <Button type="button" variant="ghost" size="sm" aria-label={projectRootLabel}
+            onClick={returnToProject} className="shrink-0 gap-1 px-2 text-foreground-subtle hover:text-foreground">
+            <FolderOpen aria-hidden />{projectRootLabel}
+          </Button>
+        ) : <>
+          {parts.length > 0 && <ViewerIconButton label={projectRootLabel} onClick={returnToProject}><FolderOpen aria-hidden /></ViewerIconButton>}
+          {canBrowseHost && <Button type="button" variant="ghost" size="sm" aria-label={t('Browse host folders', '浏览宿主目录')}
+            onClick={browseHost} className="shrink-0 gap-1 px-2 text-foreground-subtle hover:text-foreground">
+            <HardDrive aria-hidden />{t('Host folders', '宿主目录')}
+          </Button>}
+        </>}
         {!browsingHost && onQuickOpen && <ViewerIconButton label={t('Quick open project files (Ctrl/⌘+P)', '快速打开项目文件（Ctrl/⌘+P）')} onClick={onQuickOpen}><Search aria-hidden /></ViewerIconButton>}
         <ViewerIconButton label={t('Refresh folder', '刷新目录')} disabled={!current} onClick={refresh}><RefreshCw aria-hidden /></ViewerIconButton>
       </div>

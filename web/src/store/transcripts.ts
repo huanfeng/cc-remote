@@ -20,6 +20,7 @@ export interface TranscriptState {
 }
 
 const empty: TranscriptState = { events: [], requests: [], hasMore: false, loaded: false, loadingOlder: false, generation: 0 };
+let generation = 0;
 
 interface Store {
   byKey: Record<string, TranscriptState>;
@@ -31,10 +32,16 @@ export const useTranscripts = create<Store>()(set => ({
   byKey: {},
   patch: (key, p) =>
     set(s => {
+      if (typeof p === 'function' && !s.byKey[key]) return s;
       const cur = s.byKey[key] ?? empty;
       return { byKey: { ...s.byKey, [key]: { ...cur, ...(typeof p === 'function' ? p(cur) : p) } } };
     }),
-  drop: key => set(s => { const byKey = { ...s.byKey }; delete byKey[key]; return { byKey }; }),
+  drop: key => set(s => {
+    if (!(key in s.byKey)) return s;
+    const byKey = { ...s.byKey };
+    delete byKey[key];
+    return { byKey };
+  }),
 }));
 
 /** Merges new events by seq: later copies replace earlier ones (a truncated event loaded whole). */
@@ -69,7 +76,7 @@ export function acquireTranscript(backend: Backend, key: string, id: string, nat
     entries.set(key, entry);
     const current = entry;
     const { patch } = useTranscripts.getState();
-    patch(key, {});
+    patch(key, { generation: ++generation });
     entry.stop = backend.watchTranscript(id, u => {
       if (entries.get(key) !== current) return;
       if (!native) useRequestDrafts.getState().prune(id, new Set(u.requests.map(r => r.id)));
@@ -80,7 +87,7 @@ export function acquireTranscript(backend: Backend, key: string, id: string, nat
           events: reset ? u.events : mergeEvents(cur.events, u.events),
           requests: u.requests,
           hasMore: reset ? u.hasMore : cur.hasMore,
-          ...(reset ? { generation: cur.generation + 1, loadingOlder: false } : {}),
+          ...(reset ? { generation: ++generation, loadingOlder: false } : {}),
           loaded: true,
         };
       });
@@ -156,8 +163,13 @@ export async function loadOlder(backend: ReturnType<typeof useBackend>, key: str
  * cache"; also after the session disappears from the host's list).
  */
 export function releaseSession(id: string) {
-  useTranscripts.getState().drop(`session:${id}`);
+  releaseSessionCache(id);
   useDrafts.getState().clear(id);
+}
+
+/** Evicts the transcript and its subscription while retaining unsent drafts. */
+export function releaseSessionCache(id: string) {
+  useTranscripts.getState().drop(`session:${id}`);
 }
 
 /** Releases every cached session that is no longer on the host's list. */

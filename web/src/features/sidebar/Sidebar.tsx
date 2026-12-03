@@ -27,6 +27,7 @@ import { conversationOrder, conversationTime } from '@/domain/conversationTime';
 import { copyText } from '@/domain/clipboard';
 import { hostProviders, providerName } from '@/domain/providers';
 import { folderName, sessionMeta, shortPath, sessionStatusLabel, statusTone, toneDot } from '@/features/session/status';
+import { closeSessionPage } from '@/features/session/closeSessionPage';
 import { HostSwitcher } from './HostSwitcher';
 import { useNativeSessions } from './useNativeSessions';
 import { busy, idleSessions, inProgressSessions, projectGroups, projectSessionPage, type ProjectGroup } from './projectGroups';
@@ -420,20 +421,25 @@ function newSessionIn(open: (s: Surface) => void, g: ProjectGroup) {
 async function archiveSessions(backend: Backend, list: Session[], on: boolean, skipRunningTerminal = false) {
   if (!list.length) return;
   const results = await Promise.allSettled(list.map(s => backend.patchSession(s.id, { archived: on, skipRunningTerminal })));
-  const archived = on ? list.filter((_, index) => results[index].status === 'fulfilled') : [];
+  const archived = on ? list.filter((_, index) => {
+    const result = results[index];
+    return result.status === 'fulfilled' && result.value.archived;
+  }) : [];
+  archived.forEach(s => closeSessionPage(s.id));
   const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
-  const reason = failed && (failed.reason instanceof Error ? failed.reason.message : String(failed.reason));
-  if (failed && !archived.length) {
+  const reason = failed ? (failed.reason instanceof Error ? failed.reason.message : String(failed.reason))
+    : on && archived.length !== list.length ? t('Some sessions are no longer eligible for archiving.', '部分会话已不符合归档条件。') : '';
+  if (reason && !archived.length) {
     toast(t(`Could not ${on ? 'archive' : 'restore'}: ${reason}`, `${on ? '归档' : '取消归档'}失败：${reason}`), { variant: 'warning', position: 'bottom-center' });
     return;
   }
   if (!on) return;
   const count = archived.length;
-  const message = failed
+  const message = reason
     ? t(`Archived ${count} of ${list.length} sessions. ${reason}`, `已归档 ${count} / ${list.length} 个会话。 ${reason}`)
     : count === 1 ? t('Session archived', '会话已归档') : t(`${count} sessions archived`, `已归档 ${count} 个会话`);
   toast(message, {
-    variant: failed ? 'warning' : 'success',
+    variant: reason ? 'warning' : 'success',
     durationMs: 8000,
     position: 'bottom-center',
     actionLabel: t('Undo', '撤销'),
@@ -485,6 +491,15 @@ function SessionRow({ session, active, mobile, showFolder, now }: { session: Ses
   const queued = s.queued?.filter(m => !m.sending).length ?? 0;
   const selection = { kind: 'session', id: s.id } as const;
   const choose = () => select(selection);
+  const exit = async () => {
+    try {
+      await backend.exit(s.id);
+      closeSessionPage(s.id);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      toast(t(`Could not exit session: ${reason}`, `退出会话失败：${reason}`), { variant: 'warning', position: 'bottom-center' });
+    }
+  };
   const togglePin = async () => {
     try {
       await backend.patchSession(s.id, { pinned: !s.pinned });
@@ -510,12 +525,10 @@ function SessionRow({ session, active, mobile, showFolder, now }: { session: Ses
         <Info /> {t('Session details', '会话详情')}
       </Item>
       <Separator />
-      <SessionCopyItems item={Item} selection={selection} title={s.title} />
-      <Separator />
       <Item disabled={!isCached || active} onSelect={() => releaseSession(s.id)}>
         <Eraser /> {t('Release page cache', '释放页面缓存')}
       </Item>
-      {canExit && <Item onSelect={() => void backend.exit(s.id)}>
+      {canExit && <Item onSelect={() => void exit()}>
         <LogOut /> {t('Exit session', '退出会话')}
       </Item>}
       {canArchive && (s.archived ? (

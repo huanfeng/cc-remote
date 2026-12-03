@@ -2,7 +2,7 @@
 // configuration (reported vs configured, with source), per-session overrides,
 // statistics, and deletion.
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { RotateCcw, Trash2 } from 'lucide-react';
+import { ExternalLink, RotateCcw, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/components/lib/utils';
@@ -10,6 +10,8 @@ import { useBackend } from '@/backend/backend';
 import type { Preferences, Session, SessionStats } from '@/backend/types';
 import { useApp } from '@/store/app';
 import { t, lang, locale } from '@/lib/i18n';
+import { browserSessionUrl } from '@/lib/sessionLinks';
+import { DESKTOP } from '@/platform/desktop';
 import { useSupplierUsage } from '@/features/pickers/useSupplierUsage';
 import { changesSupplier, currentSupplierValue, hasLockedCodexAccount, supplierSwitchOptions, switchSupplier } from '@/features/pickers/supplierSwitch';
 import { useSupplierSwitchConfirmation } from '@/features/pickers/useSupplierSwitchConfirmation';
@@ -67,6 +69,7 @@ export function SessionDetails({ open, onOpenChange, mobile, id }: { open: boole
 function Details({ session: s, onDirty, onDeleted }: { session: Session; onDirty: (d: boolean) => void; onDeleted: () => void }) {
   const backend = useBackend();
   const provider = providerOf(s);
+  const sessionUrl = browserSessionUrl({ kind: 'session', id: s.id });
   const [stats, setStats] = useState<SessionStats | null>();
   const [prefs, setPrefs] = useState<Preferences>();
   useEffect(() => {
@@ -105,8 +108,30 @@ function Details({ session: s, onDirty, onDeleted }: { session: Session; onDirty
 
       <Section title={t('Identifiers', '标识')}>
         <GroupCard>
-          <IdRow label={t('Session ID', '会话 ID')} value={s.id} />
+          <InfoRow label={t('Session title', '会话标题')}>
+            <span className="flex items-center gap-1">
+              <span className="min-w-0 flex-1 break-all">{s.title}</span>
+              <CopyButton text={s.title} label={t('Copy session title', '复制会话标题')} className="-my-1" />
+            </span>
+          </InfoRow>
+          <IdRow label={t('Session ID', '会话 ID')} value={s.id} copyLabel={t('Copy session ID', '复制会话 ID')} />
           {s.claudeSessionId && <IdRow label={provider === 'codex' ? t('Codex thread ID', 'Codex 线程 ID') : t('Claude session ID', 'Claude 会话 ID')} value={s.claudeSessionId} />}
+          {sessionUrl && (
+            <InfoRow label={t('Session link', '会话链接')}>
+              <span className="flex items-center gap-1">
+                <span className="min-w-0 flex-1 select-all truncate text-ui-sm" title={sessionUrl}>{sessionUrl}</span>
+                <CopyButton text={sessionUrl} label={t('Copy session link', '复制会话链接')} className="-my-1" />
+                {DESKTOP && (
+                  <Button type="button" variant="ghost" size="icon-sm" className="-my-1 text-foreground-subtle"
+                    title={t('Open session in browser', '在浏览器中打开会话')}
+                    aria-label={t('Open session in browser', '在浏览器中打开会话')}
+                    onClick={() => window.open(sessionUrl, '_blank', 'noopener,noreferrer')}>
+                    <ExternalLink className="size-3.5" />
+                  </Button>
+                )}
+              </span>
+            </InfoRow>
+          )}
         </GroupCard>
       </Section>
 
@@ -139,10 +164,10 @@ function Details({ session: s, onDirty, onDeleted }: { session: Session; onDirty
 
 const Muted = ({ children }: { children: ReactNode }) => <span className="text-foreground-subtlest">{children}</span>;
 
-function IdRow({ label, value }: { label: string; value: string }) {
+function IdRow({ label, value, copyLabel }: { label: string; value: string; copyLabel?: string }) {
   return (
     <InfoRow label={label}>
-      <span className="flex items-center gap-1"><code className="min-w-0 flex-1 truncate font-mono text-ui-sm" title={value}>{value}</code><CopyButton text={value} className="-my-1" /></span>
+      <span className="flex items-center gap-1"><code className="min-w-0 flex-1 truncate font-mono text-ui-sm" title={value}>{value}</code><CopyButton text={value} label={copyLabel} className="-my-1" /></span>
     </InfoRow>
   );
 }

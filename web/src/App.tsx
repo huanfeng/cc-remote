@@ -11,7 +11,7 @@ import { BackendError } from '@/backend/errors';
 import { HttpBackend } from '@/backend/http/httpBackend';
 import { useApp } from '@/store/app';
 import { useCompletionRead } from '@/store/completionRead';
-import { releaseMissing, releaseTranscriptWatches } from '@/store/transcripts';
+import { releaseMissing, releaseSessionCache, releaseTranscriptWatches } from '@/store/transcripts';
 import { STANDALONE, apiBase, connectError, hostKey, relocateHost, useHosts } from '@/lib/hosts';
 import { applyIdentity } from '@/lib/identity';
 import { useApplyTheme } from '@/lib/theme';
@@ -157,6 +157,12 @@ function Connected({ backend }: { backend: Backend }) {
       useConnection.setState({ offline: '' });
       // Sessions gone from the host (deleted here or elsewhere) release their cache and draft.
       releaseMissing(new Set(s.map(x => x.id)));
+      const selection = useApp.getState().selection;
+      for (const session of s) {
+        if (session.archived && (selection?.kind !== 'session' || selection.id !== session.id)) {
+          releaseSessionCache(session.id);
+        }
+      }
     }, e => {
       if (!live) return;
       useConnection.setState({ offline: e.status ? e.message : connectError() });
@@ -164,7 +170,14 @@ function Connected({ backend }: { backend: Backend }) {
       if (!STANDALONE || e.status) return;
       void relocateHost().then(moved => { if (live && typeof moved === 'string') toast(moved); });
     });
-    return () => { live = false; stop(); releaseTranscriptWatches(backend); };
+    const stopSelection = useApp.subscribe(({ selection, sessions }, previous) => {
+      const last = previous.selection;
+      if (last?.kind === 'session' && (selection?.kind !== 'session' || selection.id !== last.id) &&
+          sessions.some(session => session.id === last.id && session.archived)) {
+        releaseSessionCache(last.id);
+      }
+    });
+    return () => { live = false; stop(); stopSelection(); releaseTranscriptWatches(backend); };
   }, [backend]);
 
   // The host's name, colour and icon: tab title, favicon, --host-color.

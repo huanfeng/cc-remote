@@ -33,6 +33,17 @@ export function dirname(path: string): string {
   return index <= 0 ? path.slice(0, index + 1) : path.slice(0, index);
 }
 
+/** Parent of a local host directory, stopping at the POSIX or Windows drive root. */
+export function hostDirectoryParent(path: string): string | undefined {
+  if (/^[a-z]:[\\/]/i.test(path)) {
+    const directory = path.replace(/[\\/]+$/, '');
+    return directory.length > 2 ? dirname(directory) : undefined;
+  }
+  if (!path.startsWith('/') || path.startsWith('//')) return;
+  const directory = path.replace(/\/+$/, '');
+  if (directory) return directory.slice(0, directory.lastIndexOf('/')) || '/';
+}
+
 function lineOf(suffix: string | undefined): number | undefined {
   const match = suffix && /\d+/.exec(suffix);
   return match ? Number(match[0]) : undefined;

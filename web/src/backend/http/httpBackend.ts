@@ -383,7 +383,9 @@ export class HttpBackend implements Backend {
     const load = async (reset = true) => {
       let listAtDetail: Session | undefined;
       const [data, pending] = await Promise.all([
-        this.get<{ session: Session; events: SessionEvent[]; hasMore?: boolean }>(q(`${base}?tail=${PAGE}&compact=1${viewing()}`)).then(data => {
+        this.client.json<{ session: Session; events: SessionEvent[]; hasMore?: boolean }>(
+          q(`${base}?tail=${PAGE}&compact=1${viewing()}`), { revalidate: !!native },
+        ).then(data => {
           listAtDetail = listed();
           return data;
         }),
@@ -484,7 +486,9 @@ export class HttpBackend implements Backend {
   }
 
   fullEvent(id: string, seq: number, opts?: { native?: Provider }) {
-    return this.get<SessionEvent>(providerQuery(`${this.transcriptBase(id, opts?.native)}/events/${seq}`, opts?.native));
+    const native = opts?.native;
+    const path = providerQuery(`${this.transcriptBase(id, native)}/events/${seq}`, native);
+    return this.client.json<SessionEvent>(path, { revalidate: !!native });
   }
 
   // ---------- composer ----------
