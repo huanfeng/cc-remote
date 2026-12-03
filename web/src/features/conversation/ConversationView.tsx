@@ -1,10 +1,9 @@
 // The transcript of a session: a centred column that stays pinned to the
-// bottom while output streams (use-stick-to-bottom), loads older pages when
+// bottom while output streams, loads older pages when
 // scrolled near the top (keeping the scroll position), and shows pending
 // requests, the working indicator and a "jump to latest" button.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDownIcon, LoaderCircleIcon, MessageSquareIcon } from 'lucide-react';
-import { useStickToBottom } from 'use-stick-to-bottom';
 import { useBackend } from '@/backend/backend';
 import type { PendingRequest, Provider, Session, TaskInfo } from '@/backend/types';
 import type { TranscriptItem } from '@/domain/toolGroups';
@@ -21,10 +20,12 @@ import { toast } from '@/components/ui/toast';
 import { locateCall, revealCall } from './locate';
 import { agentStateFrom, buildItems, containsCall, extractTurns, interactionsByCall, placeRequests, turnOpeners } from './fold';
 import { ConversationContext, type ConversationContextValue } from './context';
+import { MessageClockProvider } from './MessageTimestamp';
 import { TranscriptItems } from './TranscriptItems';
 import { TranscriptContextMenu } from './TranscriptContextMenu';
 import { TurnRail } from './TurnRail';
 import { WorkingIndicator } from './WorkingIndicator';
+import { useTranscriptScroll } from './useTranscriptScroll';
 import { CodexUsageFooter } from './CodexCards';
 import { useCompletionViewed } from '@/features/session/useCompletionViewed';
 import type { FileReference } from '@/features/files/fileReference';
@@ -92,7 +93,12 @@ function Empty({ session, native }: { session: Session; native?: Provider }) {
 
 export function ConversationView({ tkey, session, transcript, native, mobile, quote, referenceFile }: ConversationViewProps) {
   const backend = useBackend();
-  const { scrollRef, contentRef, scrollToBottom, stopScroll } = useStickToBottom({ initial: 'instant', resize: 'instant' });
+  // Show the jump button past 240px from the bottom and hide it within 40px.
+  const [away, setAway] = useState(false);
+  const updateAway = useCallback((distance: number) => {
+    setAway(was => distance > (was ? HIDE_JUMP : SHOW_JUMP));
+  }, []);
+  const { scrollRef, contentRef, scrollToBottom, stopScroll } = useTranscriptScroll(updateAway);
   // A message sent with nothing ahead of it is in the conversation at once, before the
   // transcript shows it; the host drops it from `queued` when the real event arrives.
   const sending = session.queued;
@@ -186,8 +192,6 @@ export function ConversationView({ tkey, session, transcript, native, mobile, qu
     el.scrollTop = saved.top + (el.scrollHeight - saved.height);
   }, [firstSeq, transcript.loadingOlder, scrollRef]);
 
-  // ---- "Jump to latest": shown past 240px from the bottom, hidden again within 40px. ----
-  const [away, setAway] = useState(false);
   const latest = useCallback(() => {
     const el = scrollRef.current;
     return {
@@ -197,17 +201,6 @@ export function ConversationView({ tkey, session, transcript, native, mobile, qu
     };
   }, [scrollRef, transcript]);
   useCompletionViewed(native ? { ...session, status: 'idle' } : session, latest);
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const onScroll = () => {
-      const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
-      setAway(was => was ? distance > HIDE_JUMP : distance > SHOW_JUMP);
-    };
-    onScroll();
-    el.addEventListener('scroll', onScroll, { passive: true });
-    return () => el.removeEventListener('scroll', onScroll);
-  }, [scrollRef, transcript.loaded]);
 
   return (
     <ConversationContext.Provider value={ctx}>
@@ -215,8 +208,8 @@ export function ConversationView({ tkey, session, transcript, native, mobile, qu
       <MarkdownImages.Provider value={images}>
         <div className="relative flex min-h-0 flex-1 flex-col">
           <TranscriptContextMenu latest={() => void scrollToBottom()}>
-          <div ref={scrollRef as React.RefCallback<HTMLDivElement>} className="min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]">
-            <div ref={contentRef as React.RefCallback<HTMLDivElement>}
+          <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]">
+            <div ref={contentRef}
               className={cn('@container/conversation mx-auto w-full max-w-3xl', mobile ? 'px-3 pt-4 pb-4' : 'px-4 pt-6 pb-8')}>
               {transcript.hasMore && (
                 <div className="mb-4 flex justify-center">
@@ -236,7 +229,7 @@ export function ConversationView({ tkey, session, transcript, native, mobile, qu
               {transcript.error && <p className="mb-3 text-center text-ui-sm text-destructive">{transcript.error}</p>}
               {!transcript.loaded ? <Skeleton />
                 : items.length === 0 && !placement.loose.length ? <Empty session={session} native={native} />
-                : <TranscriptItems items={items} />}
+                : <MessageClockProvider><TranscriptItems items={items} /></MessageClockProvider>}
               {usage && <CodexUsageFooter usage={usage} />}
               {!native && transcript.loaded && <WorkingIndicator session={session} events={events} />}
               {placement.loose.length > 0 && (

@@ -308,7 +308,9 @@ export class HttpBackend implements Backend {
 
   async patchSession(id: string, patch: SessionPatch): Promise<Session> {
     const { title, permissionMode, model, effort, confirmDangerous, archived, pinned } = patch;
-    const s = await this.call<Session>('PATCH', this.session(id), defined({ title, permissionMode, model, effort, confirmDangerous, archived, pinned }));
+    // Older hosts accept the same PATCH body and ignore the optional query guard.
+    const path = withQuery(this.session(id), patch.skipRunningTerminal ? 'skipRunningTerminal=1' : '');
+    const s = await this.call<Session>('PATCH', path, defined({ title, permissionMode, model, effort, confirmDangerous, archived, pinned }));
     this.refresh(id);
     return s;
   }

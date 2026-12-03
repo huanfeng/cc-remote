@@ -202,7 +202,10 @@ export class MockBackend implements Backend {
   async patchSession(id: string, patch: SessionPatch) {
     await latency();
     const s = this.session(id);
-    const { title, archived, pinned, ...settings } = patch;
+    const { title, archived, pinned, skipRunningTerminal, ...settings } = patch;
+    if (archived && skipRunningTerminal && s.mode === 'terminal' && s.online) {
+      throw new BackendError(t('This session still has an open terminal.', '此会话的终端仍在运行。'), 409);
+    }
     const name = title?.trim();
     if (name !== undefined && (!name || new TextEncoder().encode(name).length > 300)) {
       throw new BackendError(t('Session name must contain between 1 and 300 UTF-8 bytes', '会话名称不能为空，且不能超过 300 个 UTF-8 字节'), 400);
