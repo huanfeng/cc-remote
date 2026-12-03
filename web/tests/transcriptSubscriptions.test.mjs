@@ -11,7 +11,7 @@ const hooks = registerHooks({ resolve(specifier, context, next) {
   if (mocks[specifier]) return { url: 'data:text/javascript,' + encodeURIComponent(mocks[specifier]), shortCircuit: true };
   return next(specifier, context);
 } });
-const { acquireTranscript, useTranscripts, releaseSession, releaseTranscriptWatches } = await import('../src/store/transcripts.ts');
+const { acquireTranscript, loadOlder, useTranscripts, releaseSession, releaseSessionCache, releaseTranscriptWatches } = await import('../src/store/transcripts.ts');
 hooks.deregister();
 
 function fixture() {
@@ -67,6 +67,33 @@ test('sign-out releases background subscriptions; a new backend never inherits t
   releaseTranscriptWatches(first.backend);
   releaseTranscriptWatches(second.backend);
   useTranscripts.setState({ byKey: {} });
+});
+
+test('releasing a page blocks late history replies after eviction or reopening', async () => {
+  const { backend, calls } = fixture();
+  const key = 'session:a';
+  let finish;
+  backend.loadOlder = () => new Promise(resolve => { finish = resolve; });
+  const open = () => {
+    acquireTranscript(backend, key, 'a')();
+    calls.at(-1).update({ ...update('idle', 3), hasMore: true, reset: true });
+  };
+  try {
+    for (const reopen of [false, true]) {
+      open();
+      const history = loadOlder(backend, key, 'a');
+      releaseSessionCache('a');
+      assert.equal(calls.at(-1).stopped, true);
+      assert.equal(useTranscripts.getState().byKey[key], undefined);
+      if (reopen) open();
+      finish({ events: [{ seq: 1, kind: 'user', text: 'stale' }], hasMore: false });
+      await history;
+      assert.deepEqual(useTranscripts.getState().byKey[key]?.events.map(event => event.seq), reopen ? [3] : undefined);
+    }
+  } finally {
+    releaseTranscriptWatches(backend);
+    useTranscripts.setState({ byKey: {} });
+  }
 });
 
 test('native history unsubscribes on leaving the view', () => {
