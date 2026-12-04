@@ -98,6 +98,13 @@ func (s *Server) hostDirectories(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Query().Get("path")
 	if path == "" {
 		path = s.cfg.Cwd
+		// The host's configured working directory can use a Windows short name
+		// or an alias. Resolve it before the browser checks the full path.
+		if root, _, err := hostLocalPath(path); err == nil && localBrowserVolume(root) {
+			if canonical, err := filepath.EvalSymlinks(path); err == nil {
+				path = canonical
+			}
+		}
 	}
 	dir, path, _, ok := s.openHostPath(w, r, path, true)
 	if !ok {
