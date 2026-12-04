@@ -1,7 +1,8 @@
 // Conversation header. Desktop: controls wrap below the title in narrow panes.
 // Phone: back/menu, title + status, and the usage orb; the rest moves into ⋯.
+import { useState } from 'react';
 import {
-  ChevronLeft, FolderOpen, GitBranch, ListTree, Menu, MessageSquare, MoreHorizontal, PanelLeftOpen, PanelRightClose, PanelRightOpen, Search, Square, SquareTerminal,
+  ChevronLeft, FolderOpen, GitBranch, ListTree, LogOut, Menu, MessageSquare, MoreHorizontal, PanelLeftOpen, PanelRightClose, PanelRightOpen, Search, Square, SquareTerminal,
 } from 'lucide-react';
 import { useStore } from 'zustand';
 import { Button } from '@/components/ui/button';
@@ -17,6 +18,7 @@ import { hasFeature, select, useApp } from '@/store/app';
 import { setTerminalView, usePrefs } from '@/lib/prefs';
 import { t } from '@/lib/i18n';
 import { shortPath, sessionStatusLabel, statusTone, tonePill } from '@/features/session/status';
+import { exitSession } from '@/features/session/exitSession';
 import { SessionStatusPopover } from '@/features/header/SessionStatusPopover';
 import { Chip, ModelChips } from '@/features/header/ModelChips';
 import { UsageMeter } from '@/features/header/UsageMeter';
@@ -38,6 +40,8 @@ export function SessionHeader({ session, dockKey, mobile, terminalView, native }
   const filePanelLabel = filesOpen ? t('Close file panel', '关闭文件栏') : t('Open file panel', '打开文件栏');
   const open = useApp(s => s.open);
   const canSearch = useApp(s => hasFeature(s.info, 'message-search'));
+  const canExit = useApp(s => hasFeature(s.info, 'queueControls'));
+  const [exiting, setExiting] = useState(false);
   const setApp = useApp(s => s.set);
   const sidebarCollapsed = usePrefs(s => s.sidebarCollapsed);
   const toolsExpanded = usePrefs(s => s.toolsExpanded);
@@ -59,6 +63,14 @@ export function SessionHeader({ session, dockKey, mobile, terminalView, native }
   const branch = useForkConversation(session, native ? session.provider ?? 'claude' : undefined);
 
   const toggleView = () => setTerminalView(session.id, !terminalView);
+  const exit = async () => {
+    setExiting(true);
+    try {
+      await exitSession(backend, session.id);
+    } finally {
+      setExiting(false);
+    }
+  };
 
   const status = (
     <span className={cn('inline-flex h-5 min-w-0 items-center rounded-full px-2 text-ui-xs font-medium', tonePill[tone])}>
@@ -182,7 +194,7 @@ export function SessionHeader({ session, dockKey, mobile, terminalView, native }
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="ghost" size={mobile ? 'icon-lg' : 'icon-md'} aria-label={t('More', '更多')}>
-                  {branch.busy ? <Spinner className="size-4" /> : <MoreHorizontal className="size-4" />}
+                  {branch.busy || exiting ? <Spinner className="size-4" /> : <MoreHorizontal className="size-4" />}
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-56">
@@ -199,6 +211,9 @@ export function SessionHeader({ session, dockKey, mobile, terminalView, native }
                     {mobile && <DropdownMenuItem onSelect={() => open({ type: 'tasks', id: session.id })}><ListTree /> {t('Tasks', '任务')}</DropdownMenuItem>}
                     <DropdownMenuItem onSelect={() => open({ type: 'session-details', id: session.id })}>{t('Session details', '会话详情')}</DropdownMenuItem>
                     {isTerminal && <DropdownMenuItem onSelect={() => open({ type: 'attach', id: session.id })}>{t('Attach from a local terminal', '从本地终端接入')}</DropdownMenuItem>}
+                    {canExit && <DropdownMenuItem disabled={exiting} onSelect={() => void exit()}>
+                      <LogOut /> {t('Exit session', '退出会话')}
+                    </DropdownMenuItem>}
                     <DropdownMenuSeparator />
                     <DropdownMenuCheckboxItem checked={toolsExpanded} onCheckedChange={v => setPrefs({ toolsExpanded: !!v })}>
                       {t('Expand tool calls', '展开工具调用')}

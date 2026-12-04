@@ -1000,6 +1000,108 @@ func TestTerminalStreamWebOrigin(t *testing.T) {
 	}
 }
 
+func TestArchiveClosesIdleTerminal(t *testing.T) {
+	for _, provider := range []string{"claude", "codex"} {
+		t.Run(provider, func(t *testing.T) {
+			s, base, st, _ := setupTerminal(t)
+			var x store.Session
+			if provider == "claude" {
+				x = createTerminal(t, base)
+				ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+				defer cancel()
+				ws := "ws" + strings.TrimPrefix(base, "http") + "/api/terminals/" + x.ID + "/stream"
+				conn, _, err := websocket.Dial(ctx, ws, &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + testToken}}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer conn.CloseNow()
+			} else {
+				s.cfg.CodexExecutable = s.cfg.ClaudeExecutable
+				s.cfg.CodexConfigDir = t.TempDir()
+				t.Setenv("FAKE_CODEX_TERMINAL", "1")
+				code, body := call(t, base, "POST", "/api/sessions", map[string]any{
+					"cwd": t.TempDir(), "mode": "terminal", "provider": provider,
+				})
+				if code != 201 || json.Unmarshal(body, &x) != nil {
+					t.Fatalf("create terminal: %d %s", code, body)
+				}
+			}
+			s.mu.Lock()
+			ts := s.terminals[x.ID]
+			s.mu.Unlock()
+			if ts == nil {
+				t.Fatal("terminal did not start")
+			}
+
+			path := "/api/sessions/" + x.ID
+			archive := map[string]bool{"archived": true}
+			checkProtected := func(path string) {
+				t.Helper()
+				if code, body := call(t, base, "PATCH", path, archive); code != 409 {
+					t.Fatalf("archive protection: %d %s", code, body)
+				}
+				s.mu.Lock()
+				closing := ts.closing
+				s.mu.Unlock()
+				got, err := st.Get(x.ID)
+				if closing || ts.runner.Exited() || err != nil || got.ArchivedAt != "" {
+					t.Fatalf("blocked archive changed the terminal or session: %+v, %v", got, err)
+				}
+			}
+			checkProtected(path + "?skipRunningTerminal=1")
+			if err := st.SetStatus(x.ID, "running"); err != nil {
+				t.Fatal(err)
+			}
+			checkProtected(path)
+			if err := st.SetStatus(x.ID, "idle"); err != nil {
+				t.Fatal(err)
+			}
+			if provider == "claude" {
+				if _, err := st.Append(x.ID, "status", "task_started", json.RawMessage(`{"task_id":"archive-test"}`)); err != nil {
+					t.Fatal(err)
+				}
+				checkProtected(path)
+				if _, err := st.Append(x.ID, "status", "task_notification", json.RawMessage(`{"task_id":"archive-test","status":"completed"}`)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if code, body := call(t, base, "PATCH", path, map[string]bool{"pinned": true}); code != 200 {
+				t.Fatalf("pin: %d %s", code, body)
+			}
+			checkProtected(path)
+			if code, body := call(t, base, "PATCH", path, map[string]bool{"pinned": false}); code != 200 {
+				t.Fatalf("unpin: %d %s", code, body)
+			}
+
+			code, body := call(t, base, "PATCH", path, archive)
+			var got store.Session
+			if code != 200 || json.Unmarshal(body, &got) != nil || !got.Archived || got.Online {
+				t.Fatalf("archive idle terminal: %d %s", code, body)
+			}
+			select {
+			case <-ts.cleaned:
+			case <-time.After(15 * time.Second):
+				t.Fatal("archived terminal did not exit")
+			}
+			s.mu.Lock()
+			remaining := s.terminals[x.ID]
+			s.mu.Unlock()
+			if remaining != nil || !ts.runner.Exited() {
+				t.Fatal("archived terminal is still running")
+			}
+			if code, body := call(t, base, "GET", "/api/terminals/"+x.ID+"/stream", nil); code != 409 {
+				t.Fatalf("archived terminal reopened: %d %s", code, body)
+			}
+
+			code, body = call(t, base, "PATCH", path, map[string]bool{"archived": false})
+			got = store.Session{}
+			if code != 200 || json.Unmarshal(body, &got) != nil || got.Archived || got.Online {
+				t.Fatalf("restore: %d %s", code, body)
+			}
+		})
+	}
+}
+
 // When Claude Code exits, a web stream closes with statusExited so the web
 // shows it instead of reconnecting (which would start Claude Code again).
 func TestTerminalStreamWebExit(t *testing.T) {

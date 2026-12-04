@@ -9,7 +9,7 @@ import type { SupplierConfigs, SupplierConfigWrite, SupplierProbe, SupplierProbe
 import type {
   Attachment, UploadLimit, CodexAccount, CodexAccountLogin, CodexAccountLoginStatus, CommandReply, FileContent, FileScope, HistoryEditAnchor, HistoryEditPreview, HistoryEditRequest, HostIdentity, HostInfo, HostStatus, ModelContext, ModelList, NativeSession,
   NewSessionRequest, PendingRequest, Preferences, ProfileCatalog, ProfileUsageReply, Provider, RequestAnswer, SendRequest, Session,
-  HostFileListing, ProjectFileListing, ProjectTextFile, ProjectGitChanges, ProjectGitDiff, ProjectGitStage, ProjectShell, ProjectShellHandlers, ProjectShellStart, ProjectShellStream,
+  HostDirectoryListing, HostFileListing, ProjectFileListing, ProjectTextFile, ProjectGitChanges, ProjectGitDiff, ProjectGitStage, ProjectShell, ProjectShellHandlers, ProjectShellStart, ProjectShellStream,
   SessionEvent, SessionForkReply, SessionForkRequest, SessionPatch, SessionStats, SlashCommand, TaskInfo, TerminalHandlers, TerminalStream,
   UsageHistory, UsageReply, UsageMonitor, MonitorHistory,
   MessageSearchQuery, MessageSearchPage, MessageSearchHit, MessageSearchContext,
@@ -134,6 +134,7 @@ export interface Backend {
   stats(id: string): Promise<SessionStats>;
   projectFiles(id: string, path: string, signal?: AbortSignal): Promise<ProjectFileListing>;
   hostFiles(id: string, path: string, signal?: AbortSignal): Promise<HostFileListing>;
+  hostDirectories(path: string, signal?: AbortSignal): Promise<HostDirectoryListing>;
   searchProjectFiles(id: string, query: string, signal?: AbortSignal): Promise<ProjectFileListing>;
   projectGitChanges(id: string, signal?: AbortSignal): Promise<ProjectGitChanges>;
   projectGitDiff(id: string, path: string, stage: ProjectGitStage, signal?: AbortSignal): Promise<ProjectGitDiff>;

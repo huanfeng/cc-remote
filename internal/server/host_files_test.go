@@ -90,3 +90,45 @@ func TestHostFileBrowser(t *testing.T) {
 		}
 	}
 }
+
+func TestHostDirectoriesWithoutSession(t *testing.T) {
+	s, ts, _ := setup(t, nil)
+	root, err := filepath.EvalSymlinks(s.cfg.Cwd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Join(root, "新 项目")
+	writeFile(t, filepath.Join(folder, "README.md"), "project content")
+	file := filepath.Join(root, "skip.txt")
+	writeFile(t, file, "not a folder")
+	_ = os.Symlink(folder, filepath.Join(root, "link"))
+	browse := func(path, token string) (int, []byte) {
+		return request(t, ts, http.MethodGet, "/api/host-directories?"+url.Values{"path": {path}}.Encode(), nil, token)
+	}
+	for _, tc := range []struct {
+		path, token string
+		status      int
+	}{
+		{"", "", http.StatusUnauthorized},
+		{"../elsewhere", testToken, http.StatusBadRequest},
+		{"//server/share", testToken, http.StatusBadRequest},
+		{file, testToken, http.StatusNotFound},
+	} {
+		if code, body := browse(tc.path, tc.token); code != tc.status {
+			t.Errorf("browse %q: %d %s; want %d", tc.path, code, body, tc.status)
+		}
+	}
+	code, body := browse("", testToken)
+	var listing hostFileListing
+	entries := []projectEntry{{"新 项目", filepath.ToSlash(folder), "directory"}}
+	if code != http.StatusOK || json.Unmarshal(body, &listing) != nil || listing.Path != filepath.ToSlash(root) ||
+		listing.Parent != filepath.ToSlash(filepath.Dir(root)) || !reflect.DeepEqual(listing.Entries, entries) {
+		t.Fatalf("default directory listing: %d %s", code, body)
+	}
+	code, body = browse(folder, testToken)
+	listing = hostFileListing{}
+	if code != http.StatusOK || json.Unmarshal(body, &listing) != nil ||
+		listing.Parent != filepath.ToSlash(root) || len(listing.Entries) != 0 {
+		t.Fatalf("child directory listing: %d %s", code, body)
+	}
+}

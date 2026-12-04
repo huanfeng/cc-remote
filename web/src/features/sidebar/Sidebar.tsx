@@ -28,6 +28,7 @@ import { copyText } from '@/domain/clipboard';
 import { hostProviders, providerName } from '@/domain/providers';
 import { folderName, sessionMeta, shortPath, sessionStatusLabel, statusTone, toneDot } from '@/features/session/status';
 import { closeSessionPage } from '@/features/session/closeSessionPage';
+import { exitSession } from '@/features/session/exitSession';
 import { HostSwitcher } from './HostSwitcher';
 import { useNativeSessions } from './useNativeSessions';
 import { busy, idleSessions, inProgressSessions, projectGroups, projectSessionPage, type ProjectGroup } from './projectGroups';
@@ -491,15 +492,6 @@ function SessionRow({ session, active, mobile, showFolder, now }: { session: Ses
   const queued = s.queued?.filter(m => !m.sending).length ?? 0;
   const selection = { kind: 'session', id: s.id } as const;
   const choose = () => select(selection);
-  const exit = async () => {
-    try {
-      await backend.exit(s.id);
-      closeSessionPage(s.id);
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
-      toast(t(`Could not exit session: ${reason}`, `退出会话失败：${reason}`), { variant: 'warning', position: 'bottom-center' });
-    }
-  };
   const togglePin = async () => {
     try {
       await backend.patchSession(s.id, { pinned: !s.pinned });
@@ -528,7 +520,7 @@ function SessionRow({ session, active, mobile, showFolder, now }: { session: Ses
       <Item disabled={!isCached || active} onSelect={() => releaseSession(s.id)}>
         <Eraser /> {t('Release page cache', '释放页面缓存')}
       </Item>
-      {canExit && <Item onSelect={() => void exit()}>
+      {canExit && <Item onSelect={() => void exitSession(backend, s.id)}>
         <LogOut /> {t('Exit session', '退出会话')}
       </Item>}
       {canArchive && (s.archived ? (

@@ -13,7 +13,7 @@ import type { SupplierConfigs, SupplierConfigWrite, SupplierProbe, SupplierProbe
 import type {
   Attachment, UploadLimit, CodexAccount, CodexAccountLoginStatus, CommandReply, FileContent, FileScope, HistoryEditAnchor, HistoryEditPreview, HistoryEditRequest, HostFeature, HostIdentity, HostInfo, HostStatus, ModelContext, ModelList, NativeSession,
   NewSessionRequest, PendingRequest, Preferences, ProfileCatalog, ProfileUsageReply, Provider, RequestAnswer, SendRequest, Session,
-  HostFileListing, ProjectFileListing, ProjectTextFile, ProjectGitChanges, ProjectGitDiff, ProjectGitStage, ProjectShell, ProjectShellHandlers, ProjectShellStart, ProjectShellStream,
+  HostDirectoryListing, HostFileListing, ProjectFileListing, ProjectTextFile, ProjectGitChanges, ProjectGitDiff, ProjectGitStage, ProjectShell, ProjectShellHandlers, ProjectShellStart, ProjectShellStream,
   SessionEvent, SessionForkReply, SessionForkRequest, SessionPatch, SessionStats, SlashCommand, TaskInfo, TerminalHandlers, TerminalStream, UsageHistory,
   UsageReply, UsageMonitor, MonitorHistory,
   MessageSearchQuery, MessageSearchPage, MessageSearchHit, MessageSearchContext,
@@ -626,6 +626,10 @@ export class HttpBackend implements Backend {
 
   hostFiles(id: string, path: string, signal?: AbortSignal) {
     return this.get<HostFileListing>(`${this.session(id)}/host-files?${new URLSearchParams({ path })}`, signal);
+  }
+
+  hostDirectories(path: string, signal?: AbortSignal) {
+    return this.get<HostDirectoryListing>(`/api/host-directories?${new URLSearchParams({ path })}`, signal);
   }
 
   searchProjectFiles(id: string, q: string, signal?: AbortSignal) {

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 
 	"cc-remote/internal/claude"
@@ -131,6 +132,8 @@ func (s *Server) patchSession(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	s.configMu.Lock()
 	defer s.configMu.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	x, err := s.store.Get(id)
 	if err != nil {
 		fail(w, 404, s.lang(r).T("Session not found", "会话不存在"))
@@ -145,21 +148,35 @@ func (s *Server) patchSession(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, i18n.Text(s.lang(r), err))
 		return
 	}
-	// Hold the terminal lock through the archive write in case a terminal
-	// started after the client fetched its list. Explicit archives keep their existing behavior.
-	guardTerminal := req.Archived != nil && *req.Archived && r.URL.Query().Get("skipRunningTerminal") == "1"
-	if guardTerminal {
-		s.mu.Lock()
-		if s.terminals[id] != nil {
-			s.mu.Unlock()
+	// Check the live state and save the archive under the lock used to start terminals.
+	var terminalToClose *terminalSession
+	if req.Archived != nil && *req.Archived {
+		terminalToClose = s.terminals[id]
+		if terminalToClose != nil && r.URL.Query().Get("skipRunningTerminal") == "1" {
 			fail(w, 409, l.T("This session still has an open terminal", "此会话的终端仍在运行"))
+			return
+		}
+		if s.switching[id] {
+			fail(w, 409, l.T("The session is changing configuration; try again shortly", "正在切换配置，请稍后重试"))
+			return
+		}
+		s.decorate(&x)
+		busy := x.Status == "running" || x.Status == "waiting"
+		if !busy && terminalToClose != nil && !terminalToClose.closing {
+			tasks, err := s.sessionTasksForRuntime(id, nil, terminalToClose.started)
+			if err != nil {
+				fail(w, 500, l.T("Could not read tasks", "无法读取任务"))
+				return
+			}
+			busy = slices.ContainsFunc(tasks, func(t taskInfo) bool { return t.Status == "running" }) ||
+				slices.ContainsFunc(terminalToClose.queued, func(m terminalQueued) bool { return !m.held })
+		}
+		if busy {
+			fail(w, 409, l.T("Wait for the session to finish before archiving it", "请等待会话完成后再归档"))
 			return
 		}
 	}
 	err = s.store.UpdateSessionSettings(x, req.Title, req.Archived, req.Pinned)
-	if guardTerminal {
-		s.mu.Unlock()
-	}
 	if err != nil {
 		if errors.Is(err, store.ErrPinnedSessionArchive) {
 			fail(w, 409, l.T("Unpin this session before archiving it", "请先取消置顶，再归档此会话"))
@@ -168,12 +185,14 @@ func (s *Server) patchSession(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, l.T("Could not save session settings", "无法保存会话设置"))
 		return
 	}
+	if terminalToClose != nil {
+		s.closeTerminalAsync(terminalToClose)
+	}
 	x, err = s.store.Get(id)
 	if err != nil {
 		fail(w, 404, l.T("Session not found", "会话不存在"))
 		return
 	}
-	s.mu.Lock()
 	if rt := s.procs[id]; hasOverrides && rt != nil && x.Provider == "codex" {
 		if proc, ok := rt.proc.(interface{ Configure(string, string) }); ok {
 			p := s.effectivePreferences(x)
@@ -184,6 +203,5 @@ func (s *Server) patchSession(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.decorate(&x)
-	s.mu.Unlock()
 	respond(w, 200, x)
 }

@@ -100,6 +100,20 @@ func (s *Server) fillActiveTasks(xs []store.Session) {
 
 // sessionTasks folds a session's task events into its tasks. Takes s.mu.
 func (s *Server) sessionTasks(id string) ([]taskInfo, error) {
+	s.mu.Lock()
+	var proc claudeProcess
+	if rt := s.procs[id]; rt != nil {
+		proc = rt.proc
+	}
+	var terminalStart time.Time
+	if ts := s.terminals[id]; ts != nil {
+		terminalStart = ts.started
+	}
+	s.mu.Unlock()
+	return s.sessionTasksForRuntime(id, proc, terminalStart)
+}
+
+func (s *Server) sessionTasksForRuntime(id string, proc claudeProcess, terminalStart time.Time) ([]taskInfo, error) {
 	events, err := s.store.TaskEvents(id)
 	if err != nil {
 		return nil, err
@@ -171,16 +185,6 @@ func (s *Server) sessionTasks(id string) ([]taskInfo, error) {
 	// not track (the process that started it exited) will never report again.
 	// A terminal session's tasks live as long as the Claude Code that started
 	// them; its idle teammates are done once that is gone.
-	s.mu.Lock()
-	var proc claudeProcess
-	if rt := s.procs[id]; rt != nil {
-		proc = rt.proc
-	}
-	var terminalStart time.Time
-	if ts := s.terminals[id]; ts != nil {
-		terminalStart = ts.started
-	}
-	s.mu.Unlock()
 	out := make([]taskInfo, 0, len(order))
 	for _, t := range order {
 		last, _ := time.Parse(time.RFC3339Nano, t.lastAt)

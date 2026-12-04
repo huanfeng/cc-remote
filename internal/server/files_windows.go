@@ -40,3 +40,20 @@ func localBrowserVolume(root string) bool {
 		return false
 	}
 }
+
+func hostBrowserRoots() []string {
+	drives, err := windows.GetLogicalDrives()
+	if err != nil {
+		return nil
+	}
+	var roots []string
+	for i := range 26 {
+		if drives&(1<<i) != 0 {
+			drive := string(rune('A' + i))
+			if localBrowserVolume(drive + `:\`) {
+				roots = append(roots, drive+":/")
+			}
+		}
+	}
+	return roots
+}
