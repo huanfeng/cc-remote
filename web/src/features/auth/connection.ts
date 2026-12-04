@@ -31,7 +31,7 @@ interface Connection {
 /** Forgets what was shown for the host: its sessions and cached transcripts. */
 function dropHostState() {
   useTranscripts.setState({ byKey: {} });
-  useApp.setState({ sessions: [], sessionsLoaded: false, info: undefined, surface: null, drawerOpen: false });
+  useApp.setState({ sessions: [], sessionsLoaded: false, recentSessionIds: [], info: undefined, surface: null, drawerOpen: false });
 }
 
 const initial = loadToken();
