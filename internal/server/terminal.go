@@ -120,6 +120,9 @@ func (s *Server) terminalLocked(x store.Session) (*terminalSession, error) {
 		return nil, i18n.Errorf("Start or resume this session through the Codex terminal", "请通过 Codex 终端启动或恢复会话")
 	}
 	if ts := s.terminals[x.ID]; ts != nil {
+		if ts.closing {
+			return nil, i18n.Errorf("The terminal is closing; try again shortly", "终端正在关闭，请稍后重试")
+		}
 		select {
 		case <-ts.runner.Done(): // exited; terminalExited cleans up shortly
 			return nil, i18n.Errorf("Claude Code just exited; try again shortly", "Claude Code 刚刚退出，请稍后重试")
@@ -1181,13 +1184,19 @@ func (s *Server) terminalStream(w http.ResponseWriter, r *http.Request) {
 		}
 		web = true
 	}
+	s.mu.Lock()
 	x, err := s.store.Get(r.PathValue("id"))
 	if err != nil || x.Mode != "terminal" {
+		s.mu.Unlock()
 		fail(w, 404, s.lang(r).T("Terminal session not found", "终端会话不存在"))
 		return
 	}
-	s.mu.Lock()
 	ts := s.terminals[x.ID]
+	if x.Archived && (ts == nil || ts.closing) {
+		s.mu.Unlock()
+		fail(w, 409, s.lang(r).T("Restore this session before opening its terminal", "请先取消归档，再打开终端"))
+		return
+	}
 	if x.Provider == "codex" || r.URL.Query().Get("attach") == "1" {
 		if ts == nil || ts.closing || isDone(ts.runner.Done()) {
 			s.mu.Unlock()
@@ -1340,8 +1349,8 @@ func (s *Server) decorateTerminalLocked(x *store.Session) {
 		}
 		return
 	}
-	x.Online = ts != nil
-	if ts == nil {
+	x.Online = ts != nil && !ts.closing
+	if !x.Online {
 		return
 	}
 	x.Attached = ts.runner.Attached()

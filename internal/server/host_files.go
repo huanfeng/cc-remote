@@ -51,16 +51,20 @@ func hostLocalPath(path string) (root, local string, err error) {
 }
 
 func (s *Server) openHostBrowserPath(w http.ResponseWriter, r *http.Request, directory bool) (*os.File, string, fs.FileInfo, bool) {
-	l := s.lang(r)
 	session, err := s.store.Get(r.PathValue("id"))
 	if err != nil {
-		fail(w, http.StatusNotFound, l.T("Session not found", "会话不存在"))
+		fail(w, http.StatusNotFound, s.lang(r).T("Session not found", "会话不存在"))
 		return nil, "", nil, false
 	}
 	path := r.URL.Query().Get("path")
 	if path == "" && directory {
 		path = session.Cwd
 	}
+	return s.openHostPath(w, r, path, directory)
+}
+
+func (s *Server) openHostPath(w http.ResponseWriter, r *http.Request, path string, directory bool) (*os.File, string, fs.FileInfo, bool) {
+	l := s.lang(r)
 	root, local, err := hostLocalPath(path)
 	if err != nil || !localBrowserVolume(root) {
 		fail(w, http.StatusBadRequest, l.T("Enter an absolute path on a local drive", "请输入宿主本地磁盘上的绝对路径"))
@@ -84,20 +88,49 @@ func (s *Server) hostFiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer dir.Close()
-	list, err := readBrowserEntries(dir, func(name string, _ bool) (string, bool) {
+	listing, ok := s.listHostFolder(w, r, dir, path, false)
+	if ok {
+		respond(w, http.StatusOK, listing)
+	}
+}
+
+func (s *Server) hostDirectories(w http.ResponseWriter, r *http.Request) {
+	path := r.URL.Query().Get("path")
+	if path == "" {
+		path = s.cfg.Cwd
+	}
+	dir, path, _, ok := s.openHostPath(w, r, path, true)
+	if !ok {
+		return
+	}
+	defer dir.Close()
+	listing, ok := s.listHostFolder(w, r, dir, path, true)
+	if ok {
+		respond(w, http.StatusOK, struct {
+			hostFileListing
+			Roots []string `json:"roots,omitempty"`
+		}{listing, hostBrowserRoots()})
+	}
+}
+
+func (s *Server) listHostFolder(w http.ResponseWriter, r *http.Request, dir *os.File, path string, directoriesOnly bool) (hostFileListing, bool) {
+	list, err := readBrowserEntries(dir, func(name string, directory bool) (string, bool) {
+		if directoriesOnly && !directory {
+			return "", false
+		}
 		child := filepath.Join(path, name)
 		_, _, err := hostLocalPath(child)
 		return filepath.ToSlash(child), err == nil
 	})
 	if err != nil {
 		fail(w, http.StatusInternalServerError, s.lang(r).T("Could not list the host folder", "无法读取宿主目录"))
-		return
+		return hostFileListing{}, false
 	}
 	listing := hostFileListing{projectListing: list, Path: filepath.ToSlash(path)}
 	if parent := filepath.Dir(path); parent != path {
 		listing.Parent = filepath.ToSlash(parent)
 	}
-	respond(w, http.StatusOK, listing)
+	return listing, true
 }
 
 // External files use an authenticated preview endpoint, without download tickets.

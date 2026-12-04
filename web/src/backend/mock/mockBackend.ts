@@ -6,14 +6,14 @@ import { nanoid } from 'nanoid';
 import { BackendError, type Backend, type ClaudeSettings, type StatuslineOptions, type StatuslineSettings, type StatuslineStyle, type TranscriptUpdate, type Unsubscribe, type UploadOptions } from '../backend';
 import type {
   Attachment, FileContent, ModelContext, NewSessionRequest, PendingRequest, Preferences, Provider, RequestAnswer, SendRequest,
-  HostFileListing, ProjectFileListing, ProjectTextFile, ProjectGitChanges, ProjectGitDiff, ProjectGitStage, ProjectShell, ProjectShellStream,
+  HostDirectoryListing, HostFileListing, ProjectFileListing, ProjectTextFile, ProjectGitChanges, ProjectGitDiff, ProjectGitStage, ProjectShell, ProjectShellStream,
   Session, SessionEvent, SessionForkReply, SessionForkRequest, SessionPatch, TerminalHandlers, TerminalStream, UsageReply, ProfileUsageReply,
   MessageSearchQuery, MessageSearchHit,
 } from '../types';
 import * as fx from './fixtures';
 import { dangerousPermission } from '@/domain/providers';
 import { t } from '@/lib/i18n';
-import { basename, dirname, projectRelativeFile } from '@/domain/filePaths';
+import { basename, dirname, hostDirectoryParent, projectRelativeFile } from '@/domain/filePaths';
 import type { SupplierConfigs, SupplierConfigWrite } from '../supplierConfig';
 
 const clone = <T,>(v: T): T => structuredClone(v);
@@ -213,6 +213,10 @@ export class MockBackend implements Backend {
     if (archived && (pinned ?? s.pinned)) {
       throw new BackendError(t('Unpin this session before archiving it.', '请先取消置顶，再归档此会话。'), 409);
     }
+    if (archived && (s.status === 'running' || s.status === 'waiting' || (s.activeTasks ?? 0) > 0)) {
+      throw new BackendError(t('Wait for the session to finish before archiving it', '请等待会话完成后再归档'), 409);
+    }
+    if (archived && s.mode === 'terminal') s.online = false;
     Object.assign(s, { ...settings, ...(name !== undefined ? { title: name } : {}), confirmDangerous: undefined });
     if (pinned !== undefined) s.pinned = pinned;
     if (pinned) s.archived = false;
@@ -500,6 +504,19 @@ export class MockBackend implements Backend {
       ...(child ? [{ name: basename(child), path: prefix + child, kind: 'directory' as const }] : []),
       { name, path: prefix + name, kind: 'file' },
     ] };
+  }
+
+  async hostDirectories(path: string, signal?: AbortSignal): Promise<HostDirectoryListing> {
+    await latency();
+    signal?.throwIfAborted();
+    const normalized = (path || fx.hostInfo.cwd).replace(/\\/g, '/');
+    const directory = /^(?:[A-Za-z]:)?\/$/.test(normalized) ? normalized : normalized.replace(/\/+$/, '');
+    const prefix = directory.endsWith('/') ? directory : directory + '/';
+    const names = fx.hostInfo.cwd.startsWith(prefix) ? [fx.hostInfo.cwd.slice(prefix.length).split('/')[0]] : ['docs', 'src'];
+    return {
+      path: directory, parent: hostDirectoryParent(directory), roots: ['C:/', 'D:/'],
+      entries: names.map(name => ({ name, path: prefix + name, kind: 'directory' })),
+    };
   }
 
   async searchProjectFiles(id: string, query: string, signal?: AbortSignal): Promise<ProjectFileListing> {

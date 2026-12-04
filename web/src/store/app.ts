@@ -36,6 +36,7 @@ interface AppState {
   sessions: Session[];
   sessionsLoaded: boolean;
   selection: Selection;
+  recentSessionIds: string[];
   surface: Surface;
   sidebarTab: SidebarTab;
   historyProvider: Provider;
@@ -48,10 +49,13 @@ interface AppState {
   set(patch: Partial<Pick<AppState, 'sidebarTab' | 'historyProvider' | 'drawerOpen'>>): void;
 }
 
+const initialSelection = parseHash(location.hash);
+
 export const useApp = create<AppState>()(set => ({
   sessions: [],
   sessionsLoaded: false,
-  selection: parseHash(location.hash),
+  selection: initialSelection,
+  recentSessionIds: initialSelection?.kind === 'session' ? [initialSelection.id] : [],
   surface: null,
   sidebarTab: 'sessions',
   historyProvider: 'claude',
@@ -80,17 +84,27 @@ export function selectionHash(s: Selection): string {
 export const selectionKey = (s: Selection) =>
   !s ? '' : s.kind === 'session' ? `session:${s.id}` : `${s.provider === 'codex' ? 'native-codex' : 'native'}:${s.id}`;
 
-/** Navigates by changing the hash; the hashchange listener updates the store. */
+function selectionUpdate(selection: Selection, current: AppState) {
+  const ids = current.recentSessionIds;
+  return {
+    selection,
+    recentSessionIds: selection?.kind === 'session' && ids[0] !== selection.id
+      ? [selection.id, ...ids.filter(id => id !== selection.id)]
+      : ids,
+  };
+}
+
+/** Navigates by changing the hash and updating the store. */
 export function select(s: Selection) {
   overlayHistory().afterClose(() => {
     const hash = selectionHash(s);
     if (location.hash !== hash) location.hash = hash;
-    useApp.setState({ selection: s, drawerOpen: false });
+    useApp.setState(current => ({ ...selectionUpdate(s, current), drawerOpen: false }));
   });
 }
 
 if (typeof window !== 'undefined') {
-  window.addEventListener('hashchange', () => useApp.setState({ selection: parseHash(location.hash) }));
+  window.addEventListener('hashchange', () => useApp.setState(current => selectionUpdate(parseHash(location.hash), current)));
 }
 
 export const useSelectedSession = () =>

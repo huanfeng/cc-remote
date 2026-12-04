@@ -12,13 +12,14 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { cn } from '@/components/lib/utils';
 import { BackendError, useBackend } from '@/backend/backend';
 import type { NativeSession, Provider, SessionMode } from '@/backend/types';
-import { select, useApp } from '@/store/app';
+import { hasFeature, select, useApp } from '@/store/app';
 import { usePrefs } from '@/lib/prefs';
 import { t } from '@/lib/i18n';
 import { codexTerminalSupport, hostProviders, newSessionBody, providerName } from '@/domain/providers';
 import { matchProjects, projectKey, projectName, recentProjects } from '@/domain/recentProjects';
 import { shortPath } from '@/features/session/status';
 import { SurfaceShell } from './SurfaceShell';
+import { HostDirectoryPicker } from './HostDirectoryPicker';
 import { ErrorText, SimpleSelect, errorMessage, supplierOptions, useProfileCatalog } from './common';
 import { useSupplierUsage } from '@/features/pickers/useSupplierUsage';
 import { changesSupplier, isCodexAccount } from '@/features/pickers/supplierSwitch';
@@ -85,6 +86,8 @@ function CreateDialog({ open, onOpenChange, mobile, initialCwd, initialProvider 
   const showSupplier = showAdvanced || codexTerminal === 'suppliers';
   const [profileId, setProfileId] = useState('');
   const [cwd, setCwd] = useState(initialCwd ?? '');
+  const [browseFrom, setBrowseFrom] = useState<string>();
+  const browseButton = useRef<HTMLButtonElement>(null);
   // A directory handed in by the caller is a choice: never overwritten by the latest-project default.
   const [cwdTouched, setCwdTouched] = useState(!!initialCwd);
   const [title, setTitle] = useState('');
@@ -113,6 +116,14 @@ function CreateDialog({ open, onOpenChange, mobile, initialCwd, initialProvider 
   const valid = absolute(cwd) && available;
   const chips = matchProjects(recent, cwd);
   const overridden = !!(overrides.permissionMode || overrides.model || overrides.effort);
+  const updateCwd = (path: string) => {
+    setCwd(path); setCwdTouched(true);
+    if (path !== cwd) { setTrust(false); setTrustNeeded(false); setError(''); }
+  };
+  const closeBrowser = () => {
+    setBrowseFrom(undefined);
+    requestAnimationFrame(() => browseButton.current?.focus());
+  };
 
   const chooseProvider = (p: Provider) => {
     if (p === provider) return;
@@ -190,20 +201,28 @@ function CreateDialog({ open, onOpenChange, mobile, initialCwd, initialProvider 
         )}
 
         <Field label={t('Project directory', '项目目录')} hint={t('An absolute path that already exists on the host.', '宿主上已存在的绝对路径。')}>
-          <div className="relative">
-            <FolderOpen className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-foreground-subtlest" />
-            <Input
-              size="lg"
-              value={cwd}
-              autoFocus={!mobile}
-              spellCheck={false}
-              autoCapitalize="off"
-              autoCorrect="off"
-              onChange={e => { setCwd(e.target.value); setCwdTouched(true); }}
-              placeholder={t('D:\\Projects\\app or /home/me/app', 'D:\\Projects\\app 或 /home/me/app')}
-              aria-invalid={cwd.trim() !== '' && !absolute(cwd) ? true : undefined}
-              className={cn('pl-8 font-mono text-ui-sm', mobile && 'h-10 text-mobile-input-safe')}
-            />
+          <div className="flex gap-2">
+            <div className="relative min-w-0 flex-1">
+              <FolderOpen className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-foreground-subtlest" />
+              <Input
+                size="lg"
+                value={cwd}
+                aria-label={t('Project directory', '项目目录')}
+                autoFocus={!mobile}
+                spellCheck={false}
+                autoCapitalize="off"
+                autoCorrect="off"
+                onChange={e => updateCwd(e.target.value)}
+                placeholder={t('D:\\Projects\\app or /home/me/app', 'D:\\Projects\\app 或 /home/me/app')}
+                aria-invalid={cwd.trim() !== '' && !absolute(cwd) ? true : undefined}
+                className={cn('pl-8 font-mono text-ui-sm', mobile && 'h-10 text-mobile-input-safe')}
+              />
+            </div>
+            {hasFeature(info, 'host-directories') && (
+              <Button ref={browseButton} type="button" variant="outline" size="lg" disabled={busy}
+                aria-label={t('Browse project folders', '浏览项目目录')}
+                onClick={() => setBrowseFrom(absolute(cwd) ? cwd.trim() : '')}>{t('Browse…', '浏览…')}</Button>
+            )}
           </div>
           {chips.length > 0 && (
             <div className="flex flex-wrap gap-1.5" role="group" aria-label={t('Recent projects', '最近项目')}>
@@ -214,7 +233,7 @@ function CreateDialog({ open, onOpenChange, mobile, initialCwd, initialProvider 
                     key={p.path}
                     type="button"
                     title={p.path}
-                    onClick={() => { setCwd(p.path); setCwdTouched(true); }}
+                    onClick={() => updateCwd(p.path)}
                     className={cn(
                       'inline-flex h-7 max-w-[14rem] items-center gap-1.5 rounded-lg border px-2.5 text-ui-sm transition-colors max-md:h-9',
                       active ? 'border-transparent bg-selected text-foreground' : 'border-border/70 text-foreground-subtle hover:bg-surface-hover hover:text-foreground',
@@ -287,6 +306,8 @@ function CreateDialog({ open, onOpenChange, mobile, initialCwd, initialProvider 
         {!available && <ErrorText>{t(`${providerName(provider)} is not available on this host.`, `此宿主上 ${providerName(provider)} 不可用。`)}</ErrorText>}
         <ErrorText>{error}</ErrorText>
       </form>
+      {open && browseFrom !== undefined && <HostDirectoryPicker initialPath={browseFrom} mobile={mobile}
+        onClose={closeBrowser} onPick={path => { updateCwd(path); closeBrowser(); }} />}
     </SurfaceShell>
   );
 }

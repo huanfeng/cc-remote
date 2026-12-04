@@ -40,7 +40,15 @@ fn bounds(window: &Window) -> Result<LogicalSize<f64>, String> {
 }
 
 fn layout(window: &Window) -> Result<(), String> {
+    // Keep the WebViews at their last usable size while minimized. A collapsed
+    // viewport can remount the responsive app and lose its reading position.
+    if window.is_minimized().map_err(|e| e.to_string())? {
+        return Ok(());
+    }
     let size = bounds(window)?;
+    if size.width <= 0. || size.height <= 0. {
+        return Ok(());
+    }
     for view in window.webviews() {
         let is_tab = owns(window.label(), view.label());
         view.set_bounds(Rect {
