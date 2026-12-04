@@ -91,6 +91,29 @@ func TestHostFileBrowser(t *testing.T) {
 	}
 }
 
+func TestHostDirectoriesResolvesConfiguredAlias(t *testing.T) {
+	s, ts, _ := setup(t, nil)
+	root, err := filepath.EvalSymlinks(s.cfg.Cwd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(t.TempDir(), "configured-folder")
+	if err := os.Symlink(root, alias); err != nil {
+		t.Skipf("directory symlinks are unavailable: %v", err)
+	}
+	s.cfg.Cwd = alias
+	const endpoint = "/api/host-directories"
+	code, body := request(t, ts, http.MethodGet, endpoint, nil, testToken)
+	var got hostFileListing
+	if code != http.StatusOK || json.Unmarshal(body, &got) != nil || got.Path != filepath.ToSlash(root) {
+		t.Fatalf("browse configured alias: %d %s", code, body)
+	}
+	code, body = request(t, ts, http.MethodGet, endpoint+"?"+url.Values{"path": {alias}}.Encode(), nil, testToken)
+	if code != http.StatusNotFound {
+		t.Fatalf("browse explicit symlink: %d %s", code, body)
+	}
+}
+
 func TestHostDirectoriesWithoutSession(t *testing.T) {
 	s, ts, _ := setup(t, nil)
 	root, err := filepath.EvalSymlinks(s.cfg.Cwd)
