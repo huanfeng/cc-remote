@@ -6,10 +6,52 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"cc-remote/internal/store"
 )
+
+func TestTerminalIncrementalSyncAcknowledgesExpandedTabs(t *testing.T) {
+	s, base, st, _ := setupTerminal(t)
+	session := createTerminal(t, base)
+	url := "/api/sessions/" + session.ID
+	call(t, base, "POST", url+"/messages", map[string]string{"text": "start terminal"})
+	awaitLong(t, func() string { return fmt.Sprint(eventTexts(st, session.ID)) }, func() bool {
+		current, _ := st.Get(session.ID)
+		return current.Status == "completed" && len(eventTexts(st, session.ID)) == 2
+	})
+
+	prompt := strings.Repeat("first\tsecond\n", 450) + "end"
+	echo := strings.ReplaceAll(prompt, "\t", "    ")
+	s.mu.Lock()
+	runtime := s.terminals[session.ID]
+	path := filepath.Join(s.cfg.ClaudeConfigDir, "projects", "fake", runtime.claudeID+".jsonl")
+	runtime.queued = append(runtime.queued, terminalQueued{
+		text: prompt, message: store.QueuedMessage{ID: "tabbed-paste", Text: prompt, Sending: true},
+	})
+	s.mu.Unlock()
+
+	appendTranscript(t, path, map[string]any{
+		"type": "user", "message": map[string]string{"content": strings.ReplaceAll(prompt, "\t", "  ")},
+	})
+	s.syncTerminal(runtime)
+	if got := terminalErrorSession(t, base, session.ID).Queued; len(got) != 1 || got[0].ID != "tabbed-paste" {
+		t.Fatal("a different prompt incorrectly cleared the queue")
+	}
+
+	appendTranscript(t, path, map[string]any{
+		"type": "user", "message": map[string]string{"content": "<pasted_content id=\"3dad\">\n" + echo + "\n</pasted_content id=\"3dad\">"},
+	})
+	s.syncTerminal(runtime)
+	current := terminalErrorSession(t, base, session.ID)
+	if len(current.Queued) != 0 {
+		t.Fatalf("Claude recorded the paste, but %d message(s) remain in the queue", len(current.Queued))
+	}
+	if got := eventTexts(st, session.ID); len(got) != 4 || got[3] != "user:"+echo {
+		t.Fatalf("expected one transcript event for the expanded paste, got %d events", len(got))
+	}
+}
 
 // Exercise the real terminal writer and /resume hook, while controlling when
 // the JSONL record acknowledges a paste that Claude already accepted.

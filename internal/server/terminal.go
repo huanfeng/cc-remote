@@ -693,7 +693,12 @@ func (ts *terminalSession) matchTerminalTranscriptLocked(events []claude.Event, 
 		}
 		want := normalizePrompt(event.Text)
 		for j, q := range ts.queued {
-			if !q.held && want == normalizePrompt(q.text) {
+			if q.held {
+				continue
+			}
+			prompt := normalizePrompt(q.text)
+			// Claude can expand tabs to four spaces when recording a pasted prompt.
+			if want == prompt || want == strings.ReplaceAll(prompt, "\t", "    ") {
 				remaining := make([]terminalQueued, 0, len(ts.queued))
 				for _, before := range ts.queued[:j] {
 					if before.held {
