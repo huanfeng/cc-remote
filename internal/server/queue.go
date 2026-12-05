@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 
+	"cc-remote/internal/claude"
 	"cc-remote/internal/codex"
 	"cc-remote/internal/store"
 	"cc-remote/internal/terminal"
@@ -175,7 +176,7 @@ func (s *Server) drainTerminalQueueLocked(ts *terminalSession) {
 			return
 		} // a preceding paste is still awaiting consumption
 		select {
-		case ts.send <- q.text:
+		case ts.send <- terminalSubmission{text: q.text}:
 			q.held = false
 			q.message.Editable, q.message.CanSendNow = false, false
 		default:
@@ -186,6 +187,20 @@ func (s *Server) drainTerminalQueueLocked(ts *terminalSession) {
 
 func (s *Server) sendQueueMessage(w http.ResponseWriter, r *http.Request) {
 	id, mid := r.PathValue("id"), r.PathValue("messageId")
+	// A cold version query can spawn the CLI. Keep it outside the session lock.
+	var checkedTerminal *terminalSession
+	var terminalSendNow, bindingSafe bool
+	if x, err := s.store.Get(id); err == nil && x.Mode == "terminal" && x.Provider == "claude" {
+		terminalSendNow = claude.SupportsSendNowVersion(s.claudeVersion().Version)
+		if terminalSendNow {
+			s.mu.Lock()
+			checkedTerminal = s.terminals[id]
+			s.mu.Unlock()
+			if checkedTerminal != nil {
+				bindingSafe = claude.AllowsDefaultSendNow(checkedTerminal.claudeConfigDir)
+			}
+		}
+	}
 	s.mu.Lock()
 	// Queue ID is the operation ID: a lost reply may be queried by repeating
 	// this endpoint, without sending into a new turn.
@@ -206,7 +221,22 @@ func (s *Server) sendQueueMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if q != nil {
+		if !terminalSendNow {
+			s.mu.Unlock()
+			fail(w, 409, s.lang(r).T("Send now requires Claude Code 2.1.275 or later", "立即发送需要 Claude Code 2.1.275 或更高版本"))
+			return
+		}
 		ts := s.terminals[id]
+		if ts != checkedTerminal {
+			s.mu.Unlock()
+			queueConflict(w, r, s)
+			return
+		}
+		if !bindingSafe {
+			s.mu.Unlock()
+			fail(w, 409, s.lang(r).T("Cannot safely use Ctrl+X Ctrl+S with the current Claude Code keybindings.json. The message remains queued.", "当前 Claude Code 的 keybindings.json 无法确认 Ctrl+X Ctrl+S 可用于立即发送，消息仍在队列中"))
+			return
+		}
 		if x, err := s.store.Get(id); err != nil || x.Status == "waiting" {
 			s.mu.Unlock()
 			fail(w, 409, "Answer the open dialog first")
@@ -220,7 +250,7 @@ func (s *Server) sendQueueMessage(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		select {
-		case ts.send <- q.text:
+		case ts.send <- terminalSubmission{text: q.text, now: true}:
 			q.held = false
 			q.message.Editable, q.message.CanSendNow = false, false
 			s.sent.remember(id, operation, "queue-delivered")
