@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -45,9 +46,10 @@ var firstPromptWait = 12 * time.Second
 const firstPromptTries = 3
 
 type terminalSession struct {
-	id, claudeID   string
-	codex          bool
-	codexAccountID string
+	id, claudeID    string
+	claudeConfigDir string // effective user config directory of this child
+	codex           bool
+	codexAccountID  string
 	// hookToken is what its hooks authenticate with, for their own endpoints
 	// only: Claude Code and every command it runs can read the hook files.
 	hookToken string
@@ -55,7 +57,7 @@ type terminalSession struct {
 	conn      *channelConnection
 	cleaned   chan struct{}
 	dir       string // per-session config (hook settings, ask.json)
-	send      chan string
+	send      chan terminalSubmission
 	withdraw  chan chan []string // the writer takes the queued messages back (see withdrawQueued)
 	queued    []terminalQueued   // web messages not yet in the transcript
 	// The private reader and its epoch are serialized across the ticker and Stop
@@ -92,6 +94,11 @@ type terminalSession struct {
 	ignoredModelError   string
 	ignoredModelVersion uint64
 	pendingError        string
+}
+
+type terminalSubmission struct {
+	text string
+	now  bool
 }
 
 type terminalQueued struct {
@@ -149,7 +156,7 @@ func (s *Server) terminalLocked(x store.Session) (*terminalSession, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	ts := &terminalSession{cleaned: make(chan struct{}), id: x.ID, claudeID: strings.ToLower(x.ClaudeSessionID), hookToken: newHookToken(), dir: dir, cwd: x.Cwd, started: time.Now(), send: make(chan string, maxQueuedMessages+1), withdraw: make(chan chan []string), wake: make(chan struct{}, 1)}
+	ts := &terminalSession{cleaned: make(chan struct{}), id: x.ID, claudeID: strings.ToLower(x.ClaudeSessionID), hookToken: newHookToken(), dir: dir, cwd: x.Cwd, started: time.Now(), send: make(chan terminalSubmission, maxQueuedMessages+1), withdraw: make(chan chan []string), wake: make(chan struct{}, 1)}
 	ts.turnStarted = ts.started
 	if err := s.writeTerminalConfig(ts); err != nil {
 		return nil, err
@@ -177,6 +184,7 @@ func (s *Server) terminalLocked(x store.Session) (*terminalSession, error) {
 	if s.cfg.ClaudeConfigEnv != "" {
 		env = append(env, "CLAUDE_CONFIG_DIR="+s.cfg.ClaudeConfigEnv)
 	}
+	ts.claudeConfigDir = terminalClaudeConfigDir(env, x.Cwd, s.cfg.ClaudeConfigDir)
 	exe := s.cfg.ClaudeExecutable
 	if exe == "" {
 		exe = "claude"
@@ -201,6 +209,30 @@ func (s *Server) terminalLocked(x store.Session) (*terminalSession, error) {
 	go s.terminalWriter(ts)
 	go s.terminalLoop(ts)
 	return ts, nil
+}
+
+func terminalClaudeConfigDir(env []string, cwd, dir string) string {
+	// exec.Cmd gives the last value precedence, ignoring key case on Windows.
+	for i := len(env) - 1; i >= 0; i-- {
+		key, value, _ := strings.Cut(env[i], "=")
+		if key == "CLAUDE_CONFIG_DIR" || (runtime.GOOS == "windows" && strings.EqualFold(key, "CLAUDE_CONFIG_DIR")) {
+			if value != "" {
+				dir = value
+			}
+			break
+		}
+	}
+	if dir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return ""
+		}
+		return filepath.Join(home, ".claude")
+	}
+	if !filepath.IsAbs(dir) {
+		return filepath.Join(cwd, dir)
+	}
+	return dir
 }
 
 func newHookToken() string {
@@ -317,14 +349,19 @@ func (s *Server) terminalWriter(ts *terminalSession) {
 	defer s.closers.Done()
 	for {
 		select {
-		case text := <-ts.send:
+		case submission := <-ts.send:
 			if !s.awaitNoDialog(ts) {
 				return
 			}
 			s.mu.Lock()
 			before, first := ts.prompts, !ts.confirmed
 			s.mu.Unlock()
-			if err := ts.runner.Paste(text); err != nil {
+			text := submission.text
+			paste, submit := ts.runner.Paste, ts.runner.Submit
+			if submission.now {
+				paste, submit = ts.runner.PasteNow, ts.runner.SubmitNow
+			}
+			if err := paste(text); err != nil {
 				log.Printf("terminal %s: %v", ts.id, err)
 				continue
 			}
@@ -334,7 +371,7 @@ func (s *Server) terminalWriter(ts *terminalSession) {
 				ts.runner.ConfirmDialog("Switch model?", 3*time.Second)
 			}
 			if first && !strings.HasPrefix(text, "/") { // local commands run no UserPromptSubmit
-				s.confirmFirstPrompt(ts, text, before)
+				s.confirmFirstPrompt(ts, text, before, paste, submit)
 			}
 		case reply := <-ts.withdraw:
 			reply <- s.withdrawQueued(ts)
@@ -353,9 +390,9 @@ func (s *Server) withdrawQueued(ts *terminalSession) []string {
 	var commands []string
 	for drained := false; !drained; {
 		select {
-		case text := <-ts.send:
-			if strings.HasPrefix(text, "/") {
-				commands = append(commands, text)
+		case submission := <-ts.send:
+			if strings.HasPrefix(submission.text, "/") {
+				commands = append(commands, submission.text)
 			}
 		default:
 			drained = true
@@ -450,7 +487,7 @@ func (s *Server) awaitNoDialog(ts *terminalSession) bool {
 // Enter if the text sits in the input box, or pastes it again when the box is
 // empty or holds part of it. After firstPromptTries the message leaves the
 // queue and the web is told, rather than showing it queued forever.
-func (s *Server) confirmFirstPrompt(ts *terminalSession, text string, before int) {
+func (s *Server) confirmFirstPrompt(ts *terminalSession, text string, before int, paste func(string) error, submit func() error) {
 	submitted := func(wait time.Duration) bool {
 		for end := time.Now().Add(wait); time.Now().Before(end); time.Sleep(200 * time.Millisecond) {
 			if isDone(ts.runner.Done()) {
@@ -474,15 +511,15 @@ func (s *Server) confirmFirstPrompt(ts *terminalSession, text string, before int
 		}
 		switch {
 		case ts.runner.Shows(text):
-			log.Printf("terminal %s: first message not submitted (try %d); pressing Enter", ts.id, try)
-			_ = ts.runner.Submit()
+			log.Printf("terminal %s: first message not submitted (try %d); retrying submission", ts.id, try)
+			_ = submit()
 		case shown && (box == "" || strings.Contains(flatText(text), flatText(box))):
 			log.Printf("terminal %s: first message lost while Claude Code started (try %d); sending again", ts.id, try)
 			if box != "" {
 				_ = ts.runner.ClearInput(strings.Count(box, "\n") + 1)
 				time.Sleep(200 * time.Millisecond)
 			}
-			_ = ts.runner.Paste(text)
+			_ = paste(text)
 		default: // a dialog, or someone typing in a terminal: leave it alone
 			log.Printf("terminal %s: first message not submitted (try %d); the input box is not free", ts.id, try)
 		}
@@ -848,7 +885,7 @@ func (s *Server) terminalMessageLocked(w http.ResponseWriter, r *http.Request, x
 		return status, true
 	}
 	select {
-	case ts.send <- prompt:
+	case ts.send <- terminalSubmission{text: prompt}:
 	default:
 		fail(w, 429, s.lang(r).T("Too many queued messages; wait for Claude to process them", "排队的消息过多，请等待 Claude 处理"))
 		return "", false

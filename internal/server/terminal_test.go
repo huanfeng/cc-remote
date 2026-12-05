@@ -28,6 +28,10 @@ func TestMain(m *testing.M) {
 		return
 	}
 	if os.Getenv("CC_REMOTE_FAKE_TERMINAL") == "1" {
+		if len(os.Args) == 2 && os.Args[1] == "--version" {
+			fmt.Println("2.1.336 (Claude Code)")
+			return
+		}
 		fakeTerminal()
 		return
 	}
@@ -214,6 +218,11 @@ func fakeTerminal() {
 				usageShown = false
 				os.Stdout.WriteString("\x1b[H\x1b[2J" + rule + "\r\n❯ \r\n" + rule + "\r\n")
 				hook("Stop", nil)
+			case len(pending) == 1 && pending[0] == 0x18:
+				goto more
+			case bytes.HasPrefix(pending, []byte("\x18\x13")):
+				logKey("SEND-NOW:" + pasted)
+				pending = append([]byte{'\r'}, pending[2:]...)
 			case bytes.HasPrefix(pending, []byte("\x1b[200~")):
 				end := bytes.Index(pending, []byte("\x1b[201~"))
 				if end < 0 {
