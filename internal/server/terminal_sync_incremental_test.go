@@ -12,7 +12,7 @@ import (
 	"cc-remote/internal/store"
 )
 
-func TestTerminalIncrementalSyncAcknowledgesExpandedTabs(t *testing.T) {
+func TestTerminalIncrementalSyncAcknowledgesNormalizedPastes(t *testing.T) {
 	s, base, st, _ := setupTerminal(t)
 	session := createTerminal(t, base)
 	url := "/api/sessions/" + session.ID
@@ -27,29 +27,42 @@ func TestTerminalIncrementalSyncAcknowledgesExpandedTabs(t *testing.T) {
 	s.mu.Lock()
 	runtime := s.terminals[session.ID]
 	path := filepath.Join(s.cfg.ClaudeConfigDir, "projects", "fake", runtime.claudeID+".jsonl")
-	runtime.queued = append(runtime.queued, terminalQueued{
-		text: prompt, message: store.QueuedMessage{ID: "tabbed-paste", Text: prompt, Sending: true},
-	})
 	s.mu.Unlock()
 
-	appendTranscript(t, path, map[string]any{
-		"type": "user", "message": map[string]string{"content": strings.ReplaceAll(prompt, "\t", "  ")},
-	})
-	s.syncTerminal(runtime)
-	if got := terminalErrorSession(t, base, session.ID).Queued; len(got) != 1 || got[0].ID != "tabbed-paste" {
-		t.Fatal("a different prompt incorrectly cleared the queue")
-	}
+	for _, tc := range []struct {
+		name, original, transcript string
+	}{
+		{"expanded-tabs", prompt, echo},
+		{"filtered-backspace", prompt + " before\bafter", echo + " beforeafter"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s.mu.Lock()
+			runtime.queued = append(runtime.queued, terminalQueued{
+				text: tc.original, message: store.QueuedMessage{ID: tc.name, Text: tc.original, Sending: true},
+			})
+			s.mu.Unlock()
 
-	appendTranscript(t, path, map[string]any{
-		"type": "user", "message": map[string]string{"content": "<pasted_content id=\"3dad\">\n" + echo + "\n</pasted_content id=\"3dad\">"},
-	})
-	s.syncTerminal(runtime)
-	current := terminalErrorSession(t, base, session.ID)
-	if len(current.Queued) != 0 {
-		t.Fatalf("Claude recorded the paste, but %d message(s) remain in the queue", len(current.Queued))
-	}
-	if got := eventTexts(st, session.ID); len(got) != 4 || got[3] != "user:"+echo {
-		t.Fatalf("expected one transcript event for the expanded paste, got %d events", len(got))
+			appendTranscript(t, path, map[string]any{
+				"type": "user", "message": map[string]string{"content": strings.ReplaceAll(tc.transcript, "    ", "  ")},
+			})
+			s.syncTerminal(runtime)
+			if got := terminalErrorSession(t, base, session.ID).Queued; len(got) != 1 || got[0].ID != tc.name {
+				t.Fatal("a different prompt incorrectly cleared the queue")
+			}
+
+			eventsBefore := len(eventTexts(st, session.ID))
+			appendTranscript(t, path, map[string]any{
+				"type": "user", "message": map[string]string{"content": "<pasted_content id=\"3dad\">\n" + tc.transcript + "\n</pasted_content id=\"3dad\">"},
+			})
+			s.syncTerminal(runtime)
+			current := terminalErrorSession(t, base, session.ID)
+			if len(current.Queued) != 0 {
+				t.Fatalf("Claude recorded the paste, but %d message(s) remain in the queue", len(current.Queued))
+			}
+			if got := eventTexts(st, session.ID); len(got) != eventsBefore+1 || got[eventsBefore] != "user:"+tc.transcript {
+				t.Fatalf("expected one new transcript event for the paste, got %d", len(got)-eventsBefore)
+			}
+		})
 	}
 }
 
