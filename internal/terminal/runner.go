@@ -306,6 +306,10 @@ func (r *Runner) ClearInput(lines int) error {
 // Submit presses Enter.
 func (r *Runner) Submit() error { return r.write([]byte("\r")) }
 
+// SubmitNow invokes Claude Code's chat:sendNow binding using the chord that
+// works even when the PTY cannot distinguish Ctrl+Enter from Enter.
+func (r *Runner) SubmitNow() error { return r.write([]byte("\x18\x13")) }
+
 // ConfirmDialog waits up to wait for a dialog whose text contains title and
 // confirms it when its selected option starts with "Yes" (the user already
 // confirmed on the web), e.g. Claude Code's "Switch model?" after /model.
@@ -635,7 +639,12 @@ func (r *Runner) Redraw() {
 // Paste sends a web message: bracketed paste keeps newlines inside one
 // message, then Enter submits it. It waits for a pause in a front end's
 // typing (up to 10 s) so the two do not interleave.
-func (r *Runner) Paste(text string) error {
+func (r *Runner) Paste(text string) error { return r.paste(text, r.Submit) }
+
+// PasteNow sends a draft with Claude Code's native send-now action.
+func (r *Runner) PasteNow(text string) error { return r.paste(text, r.SubmitNow) }
+
+func (r *Runner) paste(text string, submit func() error) error {
 	r.pasteMu.Lock()
 	defer r.pasteMu.Unlock()
 	select {
@@ -661,7 +670,7 @@ func (r *Runner) Paste(text string) error {
 		return err
 	}
 	time.Sleep(300 * time.Millisecond)
-	return r.write([]byte("\r"))
+	return submit()
 }
 
 // CleanText is a web message as it can be pasted: control characters other

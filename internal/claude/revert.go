@@ -23,12 +23,21 @@ var (
 	ErrNativeRevertUncertain   = errors.New("could not confirm Claude conversation revert")
 )
 
-var revertVersionPattern = regexp.MustCompile(`^(\d+)\.(\d+)\.(\d+)(?:\s+\(Claude Code\))?$`)
+var cliVersionPattern = regexp.MustCompile(`^(\d+)\.(\d+)\.(\d+)(?:\s+\(Claude Code\))?$`)
 
 // SupportsNativeRevertVersion reports whether Claude includes the durable
 // rewind control and the fix for rewind racing a queued command.
 func SupportsNativeRevertVersion(version string) bool {
-	parts := revertVersionPattern.FindStringSubmatch(strings.TrimSpace(version))
+	return supportsCLIVersion(version, 329)
+}
+
+// SupportsSendNowVersion reports whether the interactive CLI has chat:sendNow.
+func SupportsSendNowVersion(version string) bool {
+	return supportsCLIVersion(version, 275)
+}
+
+func supportsCLIVersion(version string, minPatch int) bool {
+	parts := cliVersionPattern.FindStringSubmatch(strings.TrimSpace(version))
 	if parts == nil {
 		return false
 	}
@@ -36,7 +45,7 @@ func SupportsNativeRevertVersion(version string) bool {
 	minor, minorErr := strconv.Atoi(parts[2])
 	patch, patchErr := strconv.Atoi(parts[3])
 	return majorErr == nil && minorErr == nil && patchErr == nil &&
-		(major > 2 || major == 2 && (minor > 1 || minor == 1 && patch >= 329))
+		(major > 2 || major == 2 && (minor > 1 || minor == 1 && patch >= minPatch))
 }
 
 // RevertNativeSession rewinds the conversation before the selected user

@@ -3,8 +3,11 @@ package server
 import (
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"cc-remote/internal/claude"
 	"cc-remote/internal/codex"
@@ -259,6 +262,58 @@ func TestDeferredTerminalQueueEditsAndDrainsAfterTask(t *testing.T) {
 	})
 	if strings.Contains(strings.Join(eventTexts(st, x.ID), "|"), "user:terminal-0002") {
 		t.Fatal("deleted message ran")
+	}
+}
+
+func TestTerminalSendQueuedNowUsesNativeShortcut(t *testing.T) {
+	s, base, st, keys := setupTerminal(t)
+	x := createTerminal(t, base)
+	path := "/api/sessions/" + x.ID
+	call(t, base, "POST", path+"/messages", map[string]string{"text": "initial"})
+	awaitLong(t, func() string { return keys(x.ID) }, func() bool {
+		y, _ := st.Get(x.ID)
+		return y.Status == "completed" && len(eventTexts(st, x.ID)) == 2
+	})
+	s.mu.Lock()
+	_ = st.SetStatus(x.ID, "running")
+	s.mu.Unlock()
+	for _, id := range []string{"terminal-other", "terminal-steer"} {
+		if c, b := call(t, base, "POST", path+"/messages", map[string]any{"text": id, "sendId": id, "defer": true}); c != 202 {
+			t.Fatalf("queue: %d %s", c, b)
+		}
+	}
+	bindings := filepath.Join(s.cfg.ClaudeConfigEnv, "keybindings.json")
+	for _, config := range []string{
+		`{"bindings":[{"context":"Chat","bindings":{"control+x ctrl+s":null}}]}`,
+		`{"bindings":[{"context":"Chat","bindings":{"ctrl+x ctrl+s":"chat:externalEditor"}}]}`,
+		`{"bindings":[{"context":"Global","bindings":{"ctrl+x":"app:toggleTerminal"}}]}`,
+		`{"bindings":[{"context":"Chat","bindings":{"ctrl+x ctrl+s a":"chat:cancel"}}]}`,
+		`{"bindings":`,
+	} {
+		if err := os.WriteFile(bindings, []byte(config), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if c, b := call(t, base, "POST", path+"/queue/terminal-steer/send", nil); c != 409 || !strings.Contains(string(b), "keybindings.json") {
+			t.Fatalf("conflicting binding %s: %d %s", config, c, b)
+		}
+	}
+	if log := keys(x.ID); strings.Contains(log, "terminal-steer") {
+		t.Fatalf("blocked item reached the terminal: %q", log)
+	}
+	if err := os.WriteFile(bindings, []byte("\uFEFF"+`{"bindings":[{"context":"Chat","bindings":{"CTRL+X Control+S":"chat:sendNow","ctrl+enter":null,"ctrl+x ctrl+a":null}}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if c, b := call(t, base, "POST", path+"/queue/terminal-steer/send", nil); c != 202 {
+			t.Fatalf("send now: %d %s", c, b)
+		}
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for !strings.Contains(keys(x.ID), "SEND-NOW:terminal-steer") && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if log := keys(x.ID); strings.Count(log, "SEND-NOW:terminal-steer") != 1 || strings.Contains(log, "SEND-NOW:terminal-other") {
+		t.Fatalf("selected message must use the native shortcut once, observed keys: %q", log)
 	}
 }
 
