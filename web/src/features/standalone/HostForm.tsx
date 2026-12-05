@@ -3,11 +3,13 @@
 // saved without reaching the host. Besides its address, a host can be given as
 // an entry URL that answers with the address as plain text (a tunnel whose
 // port changes). A new address or token is checked against /api/info first.
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/components/lib/utils';
+import type { HostConnectionConfig } from '@/domain/hostConnectionConfig';
 import {
   PALETTE, blockedHttp, checkHost, connectError, findHost, loadHosts, normalizeHostUrl, randomColor, rememberHost, reopen,
   resolveEntry, shownColor, shownName, updateHost, type HostEntry, type HostVia,
@@ -17,11 +19,19 @@ import { SurfaceShell, TOUCH } from '@/features/dialogs/SurfaceShell';
 import { ErrorText } from '@/features/dialogs/common';
 import { SafetyNotice, useSafetyAck } from '@/features/auth/SafetyNotice';
 import { AllowHint, ColorChoices, IconChoices } from './parts';
+import { HostConfigExport, HostConfigImport } from './HostFormTransfer';
 import { DESKTOP } from '@/platform/desktop';
 
 const VIA_LABEL: Record<HostVia, () => string> = { direct: () => t('Direct', '直连'), text: () => t('Address URL', '文本地址') };
 
-export function HostFormDialog({ open, onOpenChange, editing, mobile }: { open: boolean; onOpenChange: (open: boolean) => void; editing?: HostEntry; mobile: boolean }) {
+interface HostFormDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  editing?: HostEntry;
+  mobile: boolean;
+}
+
+export function HostFormDialog({ open, onOpenChange, editing, mobile }: HostFormDialogProps) {
   return (
     <SurfaceShell
       open={open}
@@ -47,18 +57,35 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
   );
 }
 
-function HostForm({ editing, mobile, onDone }: { editing?: HostEntry; mobile: boolean; onDone: () => void }) {
-  const [url, setUrl] = useState(editing ? editing.entry || editing.url : '');
-  const [via, setVia] = useState<HostVia>(editing?.via || 'direct');
+function HostForm({ editing, mobile, onDone }: Pick<HostFormDialogProps, 'editing' | 'mobile'> & { onDone: () => void }) {
+  const [url, setUrl] = useState(editing?.entry ?? editing?.url ?? '');
+  const [via, setVia] = useState<HostVia>(editing?.via ?? 'direct');
   const [token, setToken] = useState('');
-  const [lan, setLan] = useState(editing?.lan || '');
-  const [alias, setAlias] = useState(editing?.alias || '');
-  const [tint, setTint] = useState(editing?.tint || '');
-  const [emblem, setEmblem] = useState(editing?.emblem || '');
+  const [lan, setLan] = useState(editing?.lan ?? '');
+  const [alias, setAlias] = useState(editing?.alias ?? '');
+  const [tint, setTint] = useState(editing?.tint ?? '');
+  const [emblem, setEmblem] = useState(editing?.emblem ?? '');
+  const [imported, setImported] = useState(false);
+  const [tab, setTab] = useState('edit');
+  const editTab = useRef<HTMLButtonElement>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const safety = useSafetyAck();
   const input = cn(mobile && 'h-10 text-mobile-input-safe');
+
+  function importConfig(config: HostConnectionConfig) {
+    setVia(config.via);
+    setUrl(config.url);
+    setLan(config.lan ?? '');
+    setAlias(config.alias ?? '');
+    setTint(config.tint ?? '');
+    setEmblem(config.emblem ?? '');
+    setToken(config.token ?? '');
+    setImported(true);
+    setTab('edit');
+    editTab.current?.focus();
+    setError('');
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -73,10 +100,19 @@ function HostForm({ editing, mobile, onDone }: { editing?: HostEntry; mobile: bo
     const lanUrl = lan.trim() ? normalizeHostUrl(lan) : '';
     if (lan.trim() && !lanUrl) { setError(t('Enter the home-network address, such as https://lan.example.com', '请输入内网地址，例如 https://lan.example.com')); return; }
     if (lanUrl && blockedHttp(lanUrl)) { setError(t('The home-network address must be https://: this page is served over HTTPS and cannot reach a plain http:// address. Point a domain name at the private address and get it a certificate.', '内网地址必须是 https://：本页面通过 HTTPS 提供，无法访问 http:// 的地址。可以让一个域名指向内网 IP，并为它申请证书。')); return; }
+    const sameAddress = editing && (via === 'direct' ? !editing.via && entered === editing.url : via === editing.via && entry === editing.entry);
+    if (imported && editing && !token.trim() && (!sameAddress || (lanUrl && lanUrl !== editing.lan))) {
+      setError(t('Enter an access token before saving imported changes to the addresses.', '导入的连接地址有变化，请填写访问令牌后再保存。'));
+      return;
+    }
+    if (!editing && !token.trim()) {
+      setError(t('Enter the access token for this host.', '请填写此宿主的访问令牌。'));
+      return;
+    }
     // Checked when it is used: away from home it cannot answer now.
     const look = { alias: alias.trim() || undefined, tint: tint || undefined, emblem: emblem || undefined, lan: lanUrl || undefined };
     // Only the name, colour, icon or home-network address changed: nothing to check on the host, which may be offline.
-    if (editing && !token.trim() && (via === 'direct' ? !editing.via && entered === editing.url : via === editing.via && entry === editing.entry)) {
+    if (editing && !token.trim() && sameAddress) {
       updateHost(editing.id, look); // reopens the page when it is the current host
       onDone();
       return;
@@ -101,15 +137,18 @@ function HostForm({ editing, mobile, onDone }: { editing?: HostEntry; mobile: bo
         onDone();
         return;
       }
-      reopen(rememberHost({ ...record, lan: look.lan }).id);
+      reopen(rememberHost({ ...record, ...(imported ? look : { lan: look.lan }) }).id);
     } finally {
       setBusy(false);
     }
   }
 
   const ownColor = editing?.color || PALETTE[0];
-  return (
+  const editor = (
     <form onSubmit={e => void submit(e)} className="flex flex-col gap-4">
+      {imported && <p role="status" className="text-ui-sm text-foreground-subtle">
+        {t('Configuration filled in. Review it before connecting or saving.', '配置已填入。请核对后再连接或保存。')}
+      </p>}
       <div role="radiogroup" aria-label={t('How to reach the host', '连接方式')} className="flex w-fit items-center rounded-lg bg-surface p-0.5">
         {(['direct', 'text'] as const).map(v => (
           <button key={v} type="button" role="radio" aria-checked={via === v} onClick={() => setVia(v)}
@@ -138,19 +177,19 @@ function HostForm({ editing, mobile, onDone }: { editing?: HostEntry; mobile: bo
         <Input size="lg" value={lan} onChange={e => setLan(e.target.value)} placeholder="https://lan.example.com" autoComplete="off" inputMode="url" className={input} />
       </Field>
 
-      {editing && (
+      {(editing || imported) && (
         <div className="flex flex-col gap-4 rounded-xl border border-border/70 p-4">
           <Field label={t('Name on this page', '在此页面显示的名称')}>
-            <Input size="lg" value={alias} maxLength={40} onChange={e => setAlias(e.target.value)} placeholder={editing.name || t("The host's own name", '宿主自己的名称')} className={input} />
+            <Input size="lg" value={alias} maxLength={40} onChange={e => setAlias(e.target.value)} placeholder={editing?.name || t("The host's own name", '宿主自己的名称')} className={input} />
           </Field>
           <div className="flex flex-col gap-1.5">
             <span className="text-ui-sm font-medium text-foreground-subtle">{t('Colour', '颜色')}</span>
             <ColorChoices value={tint} onChange={setTint} auto={ownColor}
-              random={() => randomColor(loadHosts().hosts.filter(x => x.id !== editing.id).map(shownColor), tint || editing.color)} />
+              random={() => randomColor(loadHosts().hosts.filter(x => x.id !== editing?.id).map(shownColor), tint || editing?.color)} />
           </div>
           <div className="flex flex-col gap-1.5">
             <span className="text-ui-sm font-medium text-foreground-subtle">{t('Icon', '图标')}</span>
-            <IconChoices value={emblem} onChange={setEmblem} color={tint || ownColor} auto={editing.icon || ''} mobile={mobile} />
+            <IconChoices value={emblem} onChange={setEmblem} color={tint || ownColor} auto={editing?.icon || ''} mobile={mobile} />
           </div>
           <p className="text-ui-xs leading-5 text-foreground-subtlest">
             {t("Saved on this device only, over the name, colour and icon set on the host; leave them empty or at Host for the host's own.", '只保存在此设备，覆盖宿主上设置的名称、颜色和图标；名称留空、颜色和图标选「宿主」则使用宿主自己的设置。')}
@@ -170,5 +209,28 @@ function HostForm({ editing, mobile, onDone }: { editing?: HostEntry; mobile: bo
       </div>
       {!editing && !DESKTOP && <AllowHint />}
     </form>
+  );
+  return (
+    <Tabs value={tab} onValueChange={setTab} activationMode="manual" className="gap-4">
+      <TabsList aria-label={t('Host settings', '宿主设置')} className={cn('self-start', mobile && 'group-data-horizontal/tabs:h-10')}>
+        <TabsTrigger ref={editTab} value="edit" className="px-3">
+          {editing ? t('Edit connection', '编辑连接') : t('Manual setup', '手动填写')}
+        </TabsTrigger>
+        <TabsTrigger value="transfer" disabled={busy} className="px-3">
+          {editing ? t('Import / Export', '导入 / 导出') : t('Import configuration', '导入配置')}
+        </TabsTrigger>
+      </TabsList>
+      <TabsContent value="edit" forceMount className="data-[state=inactive]:hidden">{editor}</TabsContent>
+      <TabsContent value="transfer" className="space-y-5">
+        <section className="space-y-3">
+          {editing && <h3 className="text-ui-sm font-medium">{t('Import configuration', '导入配置')}</h3>}
+          <HostConfigImport onImport={importConfig} />
+        </section>
+        {editing && <section className="space-y-3 border-t border-border/60 pt-4">
+          <h3 className="text-ui-sm font-medium">{t('Export saved configuration', '导出已保存的配置')}</h3>
+          <HostConfigExport host={editing} />
+        </section>}
+      </TabsContent>
+    </Tabs>
   );
 }
