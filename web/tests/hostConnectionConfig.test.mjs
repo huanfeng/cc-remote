@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  HOST_CONNECTION_CONFIG_LIMIT, parseHostConnectionConfig, serializeHostConnectionConfig,
+} from '../src/domain/hostConnectionConfig.ts';
+
+const connection = {
+  via: 'text',
+  url: 'https://example.com/resolve?site=office%20one&port=auto',
+  lan: 'https://lan.example.com/cc-remote',
+  alias: '办公室服务器',
+  tint: '#293c2e',
+  emblem: '🖥️',
+};
+
+for (const format of ['json', 'text']) {
+  test(`${format} round-trips one host without exporting the token by default`, () => {
+    const host = { ...connection, token: 'private-access-token', id: 'local-id', name: 'live identity', cachedAddress: 'https://old.example.com' };
+    const exported = serializeHostConnectionConfig(host, format);
+    if (format === 'text') assert.match(exported, /^cc-remote#[A-Za-z0-9_-]+$/);
+    assert.deepEqual(parseHostConnectionConfig(' \n' + exported + '\n'), connection);
+    const json = format === 'json' ? exported : Buffer.from(exported.slice('cc-remote#'.length), 'base64url').toString();
+    assert.equal(Object.hasOwn(JSON.parse(json), 'token'), false);
+    assert.doesNotMatch(json, /private-access-token|local-id|live identity|old\.example/);
+    assert.deepEqual(parseHostConnectionConfig(serializeHostConnectionConfig(host, format, true)), { ...connection, token: host.token });
+  });
+}
+
+test('accepts a JSON file with a UTF-8 BOM and a direct HTTP host', () => {
+  const direct = { via: 'direct', url: 'http://[::1]:8080/a' };
+  assert.deepEqual(parseHostConnectionConfig('\uFEFF' + serializeHostConnectionConfig(direct, 'json')), direct);
+});
+
+test('rejects unknown formats, unsafe addresses and oversized import data', () => {
+  const valid = { type: 'cc-remote-host', version: 1, ...connection };
+  for (const patch of [
+    { type: 'other' }, { version: 2 }, { via: 'redirect' }, { url: '/local' },
+    { url: 'file:///tmp/host' }, { url: 'https://user:secret@example.com' },
+    { lan: 'data:text/plain,example' }, { token: {} }, { token: 'a\nb' }, { tint: 'invalid' },
+  ]) {
+    assert.throws(() => parseHostConnectionConfig(JSON.stringify({ ...valid, ...patch })));
+  }
+  for (const invalid of ['', '[]', 'cc-remote#%', 'cc-remote#_w', 'x'.repeat(HOST_CONNECTION_CONFIG_LIMIT + 1)]) {
+    assert.throws(() => parseHostConnectionConfig(invalid));
+  }
+});

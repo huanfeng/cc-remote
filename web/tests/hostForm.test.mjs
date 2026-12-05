@@ -15,7 +15,7 @@ function formHarness({ editing = existing, ack = false, reachable = true } = {})
   const states = [], calls = [];
   let cursor = 0;
   const modules = {
-    react: { useState(initial) {
+    react: { useRef: current => ({ current }), useState(initial) {
       const index = cursor++;
       if (!(index in states)) states[index] = typeof initial === 'function' ? initial() : initial;
       return [states[index], value => { states[index] = value; }];
@@ -24,6 +24,7 @@ function formHarness({ editing = existing, ack = false, reachable = true } = {})
     '@/components/ui/button': { Button: 'button' },
     '@/components/ui/input': { Input: 'input' },
     '@/components/ui/spinner': { Spinner: 'spinner' },
+    '@/components/ui/tabs': { Tabs: 'tabs', TabsContent: 'tab-panel', TabsList: 'tab-list', TabsTrigger: 'tab' },
     '@/components/lib/utils': { cn: () => '' },
     '@/lib/hosts': {
       PALETTE: ['#123456'], blockedHttp: () => false,
@@ -41,6 +42,7 @@ function formHarness({ editing = existing, ack = false, reachable = true } = {})
     '@/features/dialogs/common': { ErrorText: 'error-text' },
     '@/features/auth/SafetyNotice': { SafetyNotice: 'safety-notice', useSafetyAck: () => ({ ack, show: !ack, setAck() {} }) },
     './parts': { AllowHint: 'allow-hint', ColorChoices: 'colors', IconChoices: 'icons' },
+    './HostFormTransfer': { HostConfigImport: 'host-config-import', HostConfigExport: 'host-config-export' },
     '@/platform/desktop': { DESKTOP: false },
   };
   const exports = {};
@@ -48,9 +50,13 @@ function formHarness({ editing = existing, ack = false, reachable = true } = {})
     assert.ok(name in modules, `Unexpected form dependency: ${name}`);
     return modules[name];
   }, location: new URL('https://frontend.example.com/') });
-  const dialog = exports.HostFormDialog({ open: true, editing, mobile: false, onOpenChange: () => calls.push(['done']) });
-  const component = dialog.props.children;
-  const render = () => { cursor = 0; return component.type(component.props); };
+  const entry = exports.HostFormDialog({ open: true, editing, mobile: false, onOpenChange: () => calls.push(['done']) });
+  function render() {
+    const component = entry.props.children;
+    assert.ok(component, 'Connection form is not open');
+    cursor = 0;
+    return component.type(component.props);
+  }
   function find(node, predicate) {
     if (!node || typeof node !== 'object') return undefined;
     if (predicate(node)) return node;
@@ -61,16 +67,23 @@ function formHarness({ editing = existing, ack = false, reachable = true } = {})
   }
   return {
     calls, render,
+    tab: () => render().props.value,
+    selectTab: value => render().props.onValueChange(value),
+    exportHost: () => find(render(), node => node.type === 'host-config-export')?.props.host,
     save: () => find(render(), node => node.type === 'button' && node.props.type === 'submit'),
     notice: () => find(render(), node => node.type === 'safety-notice'),
     error: () => find(render(), node => node.type === 'error-text')?.props.children,
+    import(config) {
+      render().props.onValueChange('transfer');
+      find(render(), node => node.type === 'host-config-import').props.onImport(config);
+    },
     input(placeholder, value) {
       const input = find(render(), node => node.type === 'input' && node.props.placeholder === placeholder);
       assert.ok(input, `Missing input: ${placeholder}`);
       input.props.onChange({ target: { value } });
     },
     async submit() {
-      render().props.onSubmit({ preventDefault() {} });
+      find(render(), node => node.type === 'form').props.onSubmit({ preventDefault() {} });
       await setImmediate();
     },
   };
@@ -112,6 +125,17 @@ test('editing a local display name still saves while the host is offline', async
   assert.ok(!form.calls.some(call => call[0] === 'check'));
 });
 
+test('existing host tabs preserve pending edits and export the saved connection', async () => {
+  const form = formHarness();
+  assert.equal(form.tab(), 'edit');
+  form.input(existing.name, 'Unsaved name');
+  form.selectTab('transfer');
+  assert.equal(form.exportHost(), existing);
+  form.selectTab('edit');
+  await form.submit();
+  assert.equal(form.calls[0]?.[2].alias, 'Unsaved name');
+});
+
 test('adding a host still requires the visible first-use acknowledgment', async () => {
   const form = formHarness({ editing: null });
   form.input('https://ccr.example.com', 'https://new.example.com');
@@ -131,4 +155,45 @@ test('adding a host after acknowledging still checks and opens it', async () => 
   assert.deepEqual(form.calls[0], ['check', 'https://new.example.com', 'new-test-token']);
   assert.ok(form.calls.some(call => call[0] === 'remember'));
   assert.ok(form.calls.some(call => call[0] === 'reopen'));
+});
+
+test('import fills the form without connecting and saves only after a token is entered', async () => {
+  const form = formHarness({ editing: null, ack: true });
+  assert.equal(form.tab(), 'edit');
+  assert.equal(form.exportHost(), undefined);
+  form.import({ via: 'direct', url: 'https://new.example.com', alias: '办公室', tint: '#293c2e' });
+  assert.equal(form.tab(), 'edit');
+  assert.deepEqual(form.calls, []);
+  await form.submit();
+  assert.deepEqual(form.calls, []);
+  assert.match(form.error(), /Enter the access token/);
+  form.input('The access token of that host', 'new-test-token');
+  await form.submit();
+  assert.deepEqual(form.calls[0], ['check', 'https://new.example.com', 'new-test-token']);
+  assert.equal(form.calls.find(call => call[0] === 'remember')?.[1].alias, '办公室');
+});
+
+test('tokenless imports cannot forward a saved token to a changed host or LAN address', async () => {
+  for (const change of [
+    { url: 'https://new.example.com' },
+    { via: 'text', url: 'https://new.example.com/resolve' },
+    { lan: 'https://new.example.com' },
+  ]) {
+    const form = formHarness();
+    form.import({ via: 'direct', url: existing.url, ...change });
+    assert.deepEqual(form.calls, []);
+    await form.submit();
+    assert.deepEqual(form.calls, []);
+    assert.match(form.error(), /Enter an access token/);
+  }
+});
+
+test('editing with a tokenless import can update a name on the same host', async () => {
+  const form = formHarness();
+  form.import({ via: 'direct', url: existing.url, alias: 'Office' });
+  assert.equal(form.tab(), 'edit');
+  await form.submit();
+  assert.equal(form.calls[0]?.[0], 'update');
+  assert.equal(form.calls[0]?.[2].alias, 'Office');
+  assert.equal(Object.hasOwn(form.calls[0]?.[2], 'token'), false);
 });
