@@ -46,13 +46,14 @@ jobs:
           "$sdkmanager" 'platforms;android-36' 'platforms;android-37.0' 'build-tools;36.0.0' 'ndk;28.2.13676358'
           echo "NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
           corepack enable
-          pnpm --dir web install --frozen-lockfile
-          pnpm --dir mobile install --frozen-lockfile
+          (cd web && pnpm install --frozen-lockfile)
+          (cd mobile && pnpm install --frozen-lockfile)
       - name: Build universal APK
         run: |
           chmod +x mobile/src-tauri/gen/android/gradlew
           export TAURI_ANDROID_CONFIG="$(node -p 'JSON.stringify({version: process.env.VERSION})')"
-          pnpm --dir mobile android:build --target aarch64 x86_64 --config "$TAURI_ANDROID_CONFIG"
+          cd mobile
+          pnpm android:build --target aarch64 x86_64 --config "$TAURI_ANDROID_CONFIG"
       - name: Verify CI APK
         if: "!inputs.publish"
         run: |
