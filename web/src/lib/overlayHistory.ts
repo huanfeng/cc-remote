@@ -1,4 +1,5 @@
 /** One temporary history entry protects the route under the open dialog stack. */
+type OverlayBrowser = { history: Pick<History, 'state' | 'pushState' | 'back'>; addEventListener(type: string, listener: () => void): void };
 export class OverlayHistory {
   private entries: { id: object; depth: number; close(): void }[] = [];
   private pending = false;
@@ -10,8 +11,8 @@ export class OverlayHistory {
   get hasOpen() { return this.entries.length > 0; }
   subscribe(listener: () => void) { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
   private readonly marker = `overlay:${Math.random()}`;
-  private browser: Pick<Window, 'history' | 'addEventListener'>;
-  constructor(browser: Pick<Window, 'history' | 'addEventListener'>) {
+  private browser: OverlayBrowser;
+  constructor(browser: OverlayBrowser) {
     this.browser = browser;
     browser.addEventListener('popstate', () => this.popped());
     // A reload/host switch does not restore dialogs from history state.
@@ -96,6 +97,21 @@ export class OverlayHistory {
 
 let overlays: OverlayHistory | undefined;
 export const overlayHistory = () => overlays ??= new OverlayHistory(window);
+
+/** Iframe browser history is shared with siblings. Mobile overlays must stay local. */
+export function installLocalOverlayHistory() {
+  const stack: unknown[] = [null];
+  const listeners = new Set<() => void>();
+  overlays = new OverlayHistory({
+    history: {
+      get state() { return stack.at(-1); },
+      pushState(state: unknown) { stack.push(state); },
+      back() { queueMicrotask(() => { if (stack.length > 1) stack.pop(); listeners.forEach(listener => listener()); }); },
+    },
+    addEventListener(_type, listener) { listeners.add(listener); },
+  });
+  return overlays;
+}
 
 export function dismissOverlayShortcut(event: KeyboardEvent) {
   if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.isComposing || event.key.toLowerCase() !== 'w') return false;

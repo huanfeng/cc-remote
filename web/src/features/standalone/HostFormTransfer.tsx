@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
 import { Copy, Download, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -7,6 +8,7 @@ import { HOST_CONNECTION_CONFIG_LIMIT, parseHostConnectionConfig, serializeHostC
 import { ErrorText } from '@/features/dialogs/common';
 import type { HostEntry } from '@/lib/hosts';
 import { t } from '@/lib/i18n';
+import { MOBILE } from '@/platform/runtime';
 
 export function HostConfigImport({ onImport }: { onImport: (config: HostConnectionConfig) => void }) {
   const [input, setInput] = useState('');
@@ -62,15 +64,30 @@ export function HostConfigImport({ onImport }: { onImport: (config: HostConnecti
 export function HostConfigExport({ host }: { host: HostEntry }) {
   const [includeToken, setIncludeToken] = useState(false);
   const [copying, setCopying] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [manualCopy, setManualCopy] = useState('');
   const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
   const config: HostConnectionConfig = {
     via: host.via || 'direct', url: host.via === 'text' ? host.entry || host.url : host.url,
     lan: host.lan, alias: host.alias, tint: host.tint, emblem: host.emblem, token: host.token,
   };
 
-  function download() {
-    const url = URL.createObjectURL(new Blob([serializeHostConnectionConfig(config, 'json', includeToken)], { type: 'application/json' }));
+  async function download() {
+    const value = serializeHostConnectionConfig(config, 'json', includeToken);
+    if (MOBILE) {
+      setSaving(true); setNotice(''); setError('');
+      try {
+        await invoke('plugin:mobile|export_host_config', { value });
+        setNotice(t('JSON saved to Download/CC-Remote.', 'JSON 已保存到 Download/CC-Remote。'));
+      } catch {
+        setError(t('Could not save the configuration file.', '无法保存配置文件。'));
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
+    const url = URL.createObjectURL(new Blob([value], { type: 'application/json' }));
     const link = document.createElement('a');
     link.href = url;
     link.download = 'cc-remote-host.json';
@@ -83,7 +100,7 @@ export function HostConfigExport({ host }: { host: HostEntry }) {
 
   async function copy() {
     const text = serializeHostConnectionConfig(config, 'text', includeToken);
-    setCopying(true); setNotice(''); setManualCopy('');
+    setCopying(true); setNotice(''); setManualCopy(''); setError('');
     try {
       await copyText(text);
       setNotice(t('Configuration copied.', '已复制连接配置。'));
@@ -98,17 +115,18 @@ export function HostConfigExport({ host }: { host: HostEntry }) {
   return (
       <div className="flex flex-col gap-3">
         {host.token && <label className="flex w-fit items-center gap-2 text-ui-sm text-foreground-subtle">
-          <input type="checkbox" className="accent-primary" checked={includeToken} disabled={copying} onChange={e => {
-            setIncludeToken(e.target.checked); setManualCopy(''); setNotice('');
+          <input type="checkbox" className="accent-primary" checked={includeToken} disabled={copying || saving} onChange={e => {
+            setIncludeToken(e.target.checked); setManualCopy(''); setNotice(''); setError('');
           }} />
           {t('Include access token', '包含访问令牌')}
         </label>}
         {includeToken && <p className="text-ui-xs text-foreground-subtle">{t('Anyone with this token can access the host.', '拿到此令牌的人可以访问宿主。')}</p>}
         <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="outline" onClick={download}><Download />{t('Download JSON', '下载 JSON')}</Button>
-          <Button type="button" variant="outline" disabled={copying} onClick={() => void copy()}><Copy />{t('Copy configuration text', '复制配置文本')}</Button>
+          <Button type="button" variant="outline" disabled={copying || saving} onClick={() => void download()}><Download />{t('Download JSON', '下载 JSON')}</Button>
+          <Button type="button" variant="outline" disabled={copying || saving} onClick={() => void copy()}><Copy />{t('Copy configuration text', '复制配置文本')}</Button>
         </div>
         {notice && <p role="status" className="text-ui-xs text-foreground-subtle">{notice}</p>}
+        <ErrorText>{error}</ErrorText>
         {manualCopy && <Textarea readOnly value={manualCopy} onFocus={e => e.currentTarget.select()} aria-label={t('Configuration text to copy', '可手动复制的配置文本')}
           className="max-h-40 font-mono" />}
       </div>

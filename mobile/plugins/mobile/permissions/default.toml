@@ -1,0 +1,3 @@
+[default]
+description = "Android updates, encrypted connection storage and configuration export for the bundled app"
+permissions = ["allow-status", "allow-check", "allow-download", "allow-install", "allow-authorize", "allow-downloads", "allow-vault-read", "allow-vault-write", "allow-export-host-config"]

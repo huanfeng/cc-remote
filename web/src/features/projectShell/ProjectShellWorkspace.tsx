@@ -6,7 +6,7 @@ import { hostKey } from '@/lib/hosts';
 import { overlayHistory } from '@/lib/overlayHistory';
 import { usePrefs } from '@/lib/prefs';
 import { DESKTOP } from '@/platform/desktop';
-import { hasFeature, selectionKey, useApp, useSelectedSession } from '@/store/app';
+import { hasFeature, selectionKey, useApp } from '@/store/app';
 import { matchesProjectShellShortcut, projectShellActionForKey, projectShellBindings } from './projectShellKeys';
 import { isOpenProjectShell, matchesShellPath, shellPathKey } from './projectShellStatus';
 
@@ -67,7 +67,7 @@ export const useProjectShellWorkspace = () => useContext(ProjectShellWorkspaceCo
 export function ProjectShellWorkspace({ mobile = false, children }: { mobile?: boolean; children: ReactNode }) {
   const enabled = useApp(s => hasFeature(s.info, 'project-shell'));
   const key = useApp(s => selectionKey(s.selection));
-  const cwd = useSelectedSession()?.cwd;
+  const cwd = useApp(s => s.selection?.kind === 'session' ? s.sessions.find(session => session.id === s.selection?.id)?.cwd : undefined);
   const backend = useBackend();
   // Backend changes remount this boundary; callbacks below never share state between hosts.
   return <ProjectShellWorkspaceStateProvider key={hostKey(backend.kind)} {...{ enabled, selectionId: key, cwd, mobile, children }} />;

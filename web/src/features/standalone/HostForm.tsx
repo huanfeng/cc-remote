@@ -20,7 +20,7 @@ import { ErrorText } from '@/features/dialogs/common';
 import { SafetyNotice, useSafetyAck } from '@/features/auth/SafetyNotice';
 import { AllowHint, ColorChoices, IconChoices } from './parts';
 import { HostConfigExport, HostConfigImport } from './HostFormTransfer';
-import { DESKTOP } from '@/platform/desktop';
+import { NATIVE } from '@/platform/runtime';
 
 const VIA_LABEL: Record<HostVia, () => string> = { direct: () => t('Direct', '直连'), text: () => t('Address URL', '文本地址') };
 
@@ -130,7 +130,7 @@ function HostForm({ editing, mobile, onDone }: Pick<HostFormDialogProps, 'editin
       if (taken && editing) { setError(t(`${shownName(taken)} is already on this page with that address`, `${shownName(taken)} 已经使用这个地址`)); return; }
       const key = token.trim() || editing?.token || '';
       const reply = await checkHost(base, key);
-      if (!reply.ok) { setError((via !== 'direct' ? t(`Found ${base}. `, `解析到 ${base}。`) : '') + connectError(reply.status)); return; }
+      if (!reply.ok) { setError((via !== 'direct' ? t(`Found ${base}. `, `解析到 ${base}。`) : '') + connectError(reply.status, reply.cause)); return; }
       const record = { url: base, token: key, name: reply.name, color: reply.color, icon: reply.icon, entry: via === 'direct' ? undefined : entry, via: via === 'direct' ? undefined : via };
       if (editing) {
         updateHost(editing.id, { ...record, ...look }); // reopens the page when it is the current host
@@ -207,7 +207,7 @@ function HostForm({ editing, mobile, onDone }: Pick<HostFormDialogProps, 'editin
           {busy ? t('Connecting…', '连接中…') : editing ? t('Save', '保存') : t('Connect to host', '连接宿主')}
         </Button>
       </div>
-      {!editing && !DESKTOP && <AllowHint />}
+      {!editing && !NATIVE && <AllowHint />}
     </form>
   );
   return (

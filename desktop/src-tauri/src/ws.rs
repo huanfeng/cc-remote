@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use serde::Serialize;
-use tauri::ipc::{Channel, InvokeBody, InvokeResponseBody, Request};
+use tauri::ipc::{Channel, InvokeResponseBody, Request};
 use tauri::State;
 use tokio::sync::{mpsc, oneshot};
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
@@ -36,6 +36,7 @@ pub struct Sockets {
 }
 
 impl Sockets {
+    #[cfg(desktop)]
     pub fn close_window(&self, label: &str) {
         self.open
             .lock()
@@ -43,6 +44,7 @@ impl Sockets {
             .retain(|(owner, _), _| owner != label && !crate::tabs::owns(label, owner));
     }
 
+    #[cfg(desktop)]
     pub fn close_view(&self, label: &str) {
         self.open
             .lock()
@@ -192,10 +194,7 @@ pub fn ws_send<R: tauri::Runtime>(
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.parse().ok())
         .ok_or("missing socket id")?;
-    let bytes = match request.body() {
-        InvokeBody::Raw(bytes) => bytes.clone(),
-        InvokeBody::Json(_) => return Err("expected a binary frame".into()),
-    };
+    let bytes = crate::net::invoke_bytes(request.body())?;
     sender(
         &sockets,
         webview.label(),

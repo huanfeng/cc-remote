@@ -1,0 +1,165 @@
+import { useEffect, useRef, useState } from 'react';
+import { Check, LogOut, Pencil, Plus, Settings, X } from 'lucide-react';
+import { forgetAllHosts, loadHosts, removeHost, shownAddress, shownColor, shownIcon, shownName, switchHost, type HostEntry } from '@/lib/hosts';
+import { residentHosts } from '@/domain/mobileWorkspace';
+import { HostFormDialog } from '@/features/standalone/HostForm';
+import { HideAddressesButton, useHiddenAddresses } from '@/features/standalone/parts';
+import { ConfirmDialog } from '@/features/dialogs/common';
+import { SurfaceShell } from '@/features/dialogs/SurfaceShell';
+import { MobileAppSettings } from '@/features/settings/MobileAppSettings';
+import { HostGlyph } from '@/features/settings/parts';
+import { Button } from '@/components/ui/button';
+import { subscribeMobileUpdates, useMobileUpdate } from '@/platform/mobileUpdate';
+import { t } from '@/lib/i18n';
+
+export function MobileWorkspace() {
+  const [list, setList] = useState(loadHosts);
+  const [active, setActive] = useState(() => list.hosts.find(h => h.id === list.current)?.id || list.hosts[0]?.id || '');
+  const [resident, setResident] = useState(() => active ? [active] : []);
+  const [revisions, setRevisions] = useState<Record<string, number>>({});
+  const [form, setForm] = useState<{ editing?: HostEntry }>();
+  const [panel, setPanel] = useState<'servers' | 'settings'>();
+  const [removing, setRemoving] = useState<HostEntry | 'all'>();
+  const [error, setError] = useState('');
+  const frames = useRef(new Map<string, HTMLIFrameElement>());
+  const signatures = useRef(new Map(list.hosts.map(h => [h.id, JSON.stringify([h.url, h.token, h.lan])])));
+  const updateAvailable = useMobileUpdate(state => state.status?.phase === 'available' || state.status?.phase === 'ready');
+  const [hidden, setHidden] = useHiddenAddresses();
+  useEffect(() => subscribeMobileUpdates(), []);
+  useEffect(() => {
+    const sync = () => {
+      const next = loadHosts();
+      for (const host of next.hosts) {
+        const signature = JSON.stringify([host.url, host.token, host.lan]);
+        if (signatures.current.has(host.id) && signatures.current.get(host.id) !== signature) {
+          frames.current.get(host.id)?.contentWindow?.__CC_MOBILE_FLUSH__?.();
+          setRevisions(r => ({ ...r, [host.id]: (r[host.id] || 0) + 1 }));
+        }
+        signatures.current.set(host.id, signature);
+      }
+      setList(next);
+      setResident(r => r.filter(id => next.hosts.some(h => h.id === id)));
+      setActive(id => next.hosts.some(h => h.id === id) ? id : next.current || next.hosts[0]?.id || '');
+    };
+    const select = (event: Event) => {
+      const { id, reload, hash } = (event as CustomEvent<{ id: string; reload: boolean; hash: string }>).detail;
+      if (id && !loadHosts().hosts.some(h => h.id === id)) return;
+      for (const frame of frames.current.values()) frame.contentWindow?.__CC_MOBILE_FLUSH__?.();
+      if (reload) setRevisions(r => ({ ...r, [id]: (r[id] || 0) + 1 }));
+      if (hash && frames.current.get(id)?.contentWindow) frames.current.get(id)!.contentWindow!.location.hash = hash;
+      setActive(id); setForm(undefined); setPanel(undefined); sync();
+    };
+    const failure = (event: Event) => setError(String((event as CustomEvent).detail));
+    const openServers = () => setPanel('servers');
+    const openAppSettings = () => setPanel('settings');
+    window.addEventListener('mobile-hosts', sync);
+    window.addEventListener('mobile-select', select);
+    window.addEventListener('mobile-error', failure);
+    window.addEventListener('mobile-open-servers', openServers);
+    window.addEventListener('mobile-open-app-settings', openAppSettings);
+    return () => {
+      window.removeEventListener('mobile-hosts', sync);
+      window.removeEventListener('mobile-select', select);
+      window.removeEventListener('mobile-error', failure);
+      window.removeEventListener('mobile-open-servers', openServers);
+      window.removeEventListener('mobile-open-app-settings', openAppSettings);
+    };
+  }, []);
+  useEffect(() => {
+    setResident(previous => {
+      const next = residentHosts(previous, active, new Set(list.hosts.map(h => h.id)));
+      for (const id of previous) if (!next.includes(id)) frames.current.get(id)?.contentWindow?.__CC_MOBILE_FLUSH__?.();
+      return next;
+    });
+    for (const [id, frame] of frames.current) if (frame.contentWindow) {
+      frame.contentWindow.__CC_MOBILE_ACTIVE__ = id === active && !document.hidden;
+      frame.contentDocument?.dispatchEvent(new Event('visibilitychange'));
+    }
+  }, [active, list]);
+  useEffect(() => {
+    const visibility = () => {
+      for (const [id, frame] of frames.current) if (frame.contentWindow) {
+        frame.contentWindow.__CC_MOBILE_FLUSH__?.();
+        frame.contentWindow.__CC_MOBILE_ACTIVE__ = id === active && !document.hidden;
+        frame.contentDocument?.dispatchEvent(new Event('visibilitychange'));
+      }
+    };
+    document.addEventListener('visibilitychange', visibility);
+    return () => document.removeEventListener('visibilitychange', visibility);
+  }, [active]);
+  useEffect(() => {
+    window.__CC_MOBILE_BACK__ = () => {
+      if (removing) { setRemoving(undefined); return true; }
+      if (form) { setForm(undefined); return true; }
+      if (panel) { setPanel(undefined); return true; }
+      return frames.current.get(active)?.contentWindow?.__CC_MOBILE_BACK__?.() || false;
+    };
+    return () => { delete window.__CC_MOBILE_BACK__; };
+  }, [active, removing, form, panel]);
+
+  const openForm = (editing?: HostEntry) => { setPanel(undefined); setForm({ editing }); };
+  const confirmRemoval = (host: HostEntry | 'all') => { setPanel(undefined); setRemoving(host); };
+  const closePanel = (open: boolean) => { if (!open) setPanel(undefined); };
+  const settingsButton = (
+    <Button variant="ghost" size="lg" onClick={() => setPanel('settings')}>
+      <Settings className="size-4" />{t('App settings', '应用设置')}
+      {updateAvailable && <span aria-label={t('Update available', '有更新')} className="size-2 rounded-full bg-primary" />}
+    </Button>
+  );
+  return <div className="flex h-full min-h-0 flex-col bg-background text-foreground pt-safe pb-safe">
+    {error && <p role="alert" className="p-2 text-destructive" onClick={() => setError('')}>{error}</p>}
+    <SurfaceShell open={panel === 'servers'} onOpenChange={closePanel} mobile mobileVariant="sheet"
+      title={t('Manage servers', '服务器管理')} bodyClassName="space-y-3"
+      actions={<HideAddressesButton hidden={hidden} set={setHidden} />}
+      footer={<>{settingsButton}<Button onClick={() => openForm()}><Plus className="size-4" />{t('Add server', '添加服务器')}</Button></>}>
+      <ul className="space-y-1">
+        {list.hosts.map(host => {
+          const name = shownName(host);
+          const selected = host.id === active;
+          return (
+            <li key={host.id} className="flex items-center rounded-lg bg-surface px-1">
+              <Button variant="ghost" size="lg" aria-current={selected || undefined} className="h-auto min-w-0 flex-1 justify-start gap-2 py-2 text-left"
+                onClick={() => { if (selected) setPanel(undefined); else switchHost(host.id); }}>
+                <HostGlyph icon={shownIcon(host) || 'logo'} color={shownColor(host)} className="size-8 rounded-md [&_svg]:size-4" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">{name}</span>
+                  <span className="block truncate text-ui-xs text-foreground-subtle">{shownAddress(host.url, hidden)}</span>
+                </span>
+                {selected && <Check className="size-4" aria-label={t('Current', '当前')} />}
+              </Button>
+              <Button variant="ghost" size="icon-lg" aria-label={t(`Edit ${name}`, `编辑 ${name}`)} onClick={() => openForm(host)}><Pencil className="size-4" /></Button>
+              <Button variant="ghost" size="icon-lg" aria-label={t(`Remove ${name}`, `移除 ${name}`)} onClick={() => confirmRemoval(host)}><X className="size-4" /></Button>
+            </li>
+          );
+        })}
+      </ul>
+      <Button variant="ghost" size="lg" className="text-destructive" onClick={() => confirmRemoval('all')}>
+        <LogOut className="size-4" />{t('Sign out of all servers…', '退出并清除所有服务器…')}
+      </Button>
+    </SurfaceShell>
+    {panel === 'settings' && <MobileAppSettings open onOpenChange={closePanel} />}
+    <main className="relative min-h-0 flex-1">
+      {!active && <div className="space-y-4 p-8 text-center">
+        <p>{t('Connect your first server to start.', '添加服务器后即可开始。')}</p>
+        <div className="flex flex-wrap justify-center gap-2">
+          <Button size="lg" onClick={() => openForm()}>{t('Add server', '添加服务器')}</Button>{settingsButton}
+        </div>
+      </div>}
+      {list.hosts.filter(host => resident.includes(host.id)).map(({ id }) => <iframe key={`${id}:${revisions[id] || 0}`} ref={element => { if (element) frames.current.set(id, element); else frames.current.delete(id); }}
+        title={shownName(list.hosts.find(h => h.id === id) || { id, url: id, token: '' })}
+        sandbox="allow-scripts allow-same-origin allow-forms allow-downloads"
+        src={`./index.html?mobile-host=1&host=${encodeURIComponent(id)}${import.meta.env.DEV && new URLSearchParams(location.search).has('mock') ? '&mock=1' : ''}`} className="absolute inset-0 h-full w-full border-0" style={{ display: id === active ? 'block' : 'none' }}
+        onLoad={event => { const frame = event.currentTarget; if (frame.contentWindow) frame.contentWindow.__CC_MOBILE_ACTIVE__ = id === active; }} />)}
+    </main>
+    <HostFormDialog open={!!form} onOpenChange={open => { if (!open) setForm(undefined); }} editing={form?.editing} mobile />
+    <ConfirmDialog open={!!removing} onOpenChange={open => { if (!open) setRemoving(undefined); }}
+      title={removing === 'all' ? t('Sign out of all servers?', '退出全部服务器？') : t('Remove this server?', '移除此服务器？')}
+      description={t('Saved tokens and drafts will be deleted from this device.', '此设备上保存的令牌和草稿将被删除。')}
+      confirmLabel={t('Remove', '移除')} destructive
+      onConfirm={() => {
+        if (removing === 'all') forgetAllHosts();
+        else if (removing) removeHost(removing.id);
+        setRemoving(undefined);
+      }} />
+  </div>;
+}

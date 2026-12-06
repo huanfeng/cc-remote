@@ -9,7 +9,8 @@
 // - the terminal's WebSocket is DesktopSocket, also through Rust (ws.rs).
 // - window controls, links opening in the browser, Ctrl+click on a host opening
 //   a second window.
-import { Channel, invoke, isTauri } from '@tauri-apps/api/core';
+import { Channel, invoke } from '@tauri-apps/api/core';
+import { MOBILE, NATIVE } from './runtime.ts';
 import { getVersion } from '@tauri-apps/api/app';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { desktopWindowTitle } from '../domain/desktopTitle.ts';
@@ -27,7 +28,7 @@ declare global {
   interface Window { __CC_DESKTOP__?: DesktopBridge }
 }
 
-export const DESKTOP = typeof window !== 'undefined' && isTauri();
+export const DESKTOP = NATIVE && !MOBILE;
 /** Each server runs in its own native Webview; only the containing page owns chrome. */
 export const DESKTOP_TAB = DESKTOP ? new URLSearchParams(location.search).get('desktop-tab') : null;
 
@@ -48,7 +49,7 @@ let nextRequest = Math.floor(Math.random() * 2 ** 40);
 type ReplyMeta = { status: number; statusText: string; url: string; headers: [string, string][] };
 const NULL_BODY = new Set([101, 103, 204, 205, 304]);
 
-async function desktopFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+export async function desktopFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const request = new Request(input, init);
   const signal = request.signal;
   if (signal.aborted) throw abortError();

@@ -208,7 +208,7 @@ export function ConversationView({ tkey, session, transcript, native, mobile, qu
       <MarkdownImages.Provider value={images}>
         <div className="relative flex min-h-0 flex-1 flex-col">
           <TranscriptContextMenu latest={() => void scrollToBottom()}>
-          <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]">
+          <div data-mobile-scroll="conversation" ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]">
             <div ref={contentRef}
               className={cn('@container/conversation mx-auto w-full max-w-3xl', mobile ? 'px-3 pt-4 pb-4' : 'px-4 pt-6 pb-8')}>
               {transcript.hasMore && (

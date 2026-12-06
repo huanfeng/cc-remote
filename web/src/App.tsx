@@ -4,6 +4,9 @@
 // host of the standalone page / desktop app. The token comes from storage;
 // a 401 at any time signs the page out (connection.ts).
 import { useEffect, useState } from 'react';
+import { MOBILE, MOBILE_HOST, NATIVE } from '@/platform/runtime';
+import { MobileSocket } from '@/platform/mobileBridge';
+import { MobileWorkspace } from '@/app/MobileWorkspace';
 import { Tooltip as TooltipPrimitive } from 'radix-ui';
 import { WifiOff } from 'lucide-react';
 import { BackendContext, type Backend } from '@/backend/backend';
@@ -46,9 +49,10 @@ const RETRY_MS = 10_000;
 export function App() {
   useApplyTheme();
   useEffect(() => trackVisualViewport(), []);
-  useEffect(() => DESKTOP && !DESKTOP_TAB ? undefined : scopeDraftsToHost(), []);
+  useEffect(() => (DESKTOP && !DESKTOP_TAB) || (MOBILE && !MOBILE_HOST) ? undefined : scopeDraftsToHost(), []);
   useEffect(() => { installUsageHistoryNavigation(); }, []);
   useEffect(() => installDesktopTabNavigation(), []);
+  if (MOBILE && !MOBILE_HOST) return <MobileWorkspace />;
   if (DESKTOP && !DESKTOP_TAB) return <DesktopWorkspace />;
   return <><DesktopUpdateNotice /><DesktopAboutDialog />{mockMode ? <MockApp /> : <HostApp />}</>;
 }
@@ -80,8 +84,8 @@ function HostApp() {
     if (!token) { setBackend(undefined); return; }
     const b = new HttpBackend({
       baseUrl: apiBase, token, lang, onUnauthorized: () => useConnection.getState().unauthorized(),
-      // The desktop app reaches hosts through Rust: its fetch already does, the terminal socket and uploads follow.
-      ...(DESKTOP ? { WebSocket: DesktopSocket, XMLHttpRequest: null } : {}),
+      // Native clients reach hosts through Rust for HTTP, terminal sockets and uploads.
+      ...(NATIVE ? { WebSocket: MOBILE ? MobileSocket : DesktopSocket, XMLHttpRequest: null } : {}),
     });
     setBackend(b);
     return () => b.dispose();
@@ -104,7 +108,7 @@ function HostApp() {
       // No answer, or a proxy in front of the host saying it is down: both pass, so try again.
       const unreachable = !status || status === 502 || status === 503 || status === 504;
       const show = (message: string) => useConnection.getState().failed(message, unreachable);
-      show(unreachable ? connectError() : e instanceof Error ? e.message : String(e));
+      show(unreachable && !NATIVE ? connectError() : e instanceof Error ? e.message : connectError(status || undefined, e));
       if (!unreachable) return;
       // A host found through an entry may have moved (a tunnel's port changed), or the LAN address
       // may have stopped answering: ask again; the page reopens there when it moved.
@@ -165,7 +169,7 @@ function Connected({ backend }: { backend: Backend }) {
       }
     }, e => {
       if (!live) return;
-      useConnection.setState({ offline: e.status ? e.message : connectError() });
+      useConnection.setState({ offline: e.status || NATIVE ? e.message : connectError() });
       // The list stopped answering: on the standalone page the host may have moved (LAN, tunnel port).
       if (!STANDALONE || e.status) return;
       void relocateHost().then(moved => { if (live && typeof moved === 'string') toast(moved); });

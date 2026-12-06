@@ -17,7 +17,9 @@
 pnpm --dir desktop tauri icon ../web/public/icon.svg --output ../.test-data/generated-icons
 ```
 
-将生成目录中的 `32x32.png`、`64x64.png`、`128x128.png`、`128x128@2x.png`、`icon.png`、`icon.ico` 和 `icon.icns` 回填到 `desktop/src-tauri/icons/`。其他移动平台资源无需加入当前仓库。
+将生成目录中的 `32x32.png`、`64x64.png`、`128x128.png`、`128x128@2x.png`、`icon.png`、`icon.ico` 和 `icon.icns` 回填到 `desktop/src-tauri/icons/`。
+
+Android 启动图标位于 `mobile/src-tauri/gen/android/app/src/main/res/`。从生成目录的 `android/mipmap-*/` 复制 `ic_launcher.png` 和 `ic_launcher_round.png` 到对应密度目录。自适应图标和系统主题图标共用 `drawable/cc_remote_launcher_mark.xml` 的双 C 轮廓，更新主图时同步轮廓、描边与 `values/colors.xml` 中的 `ic_launcher_background`。
 
 图标变化时递增 `web/public/sw.js` 中的资源缓存版本，避免已安装的网页继续读取旧图。系统或已安装的 PWA 也可能缓存应用图标；资源更新不代表已安装程序立刻替换系统快捷方式图标。
 

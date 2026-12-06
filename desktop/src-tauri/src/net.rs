@@ -4,8 +4,7 @@
 // the page's fetch comes here (web/src/platform/desktop.ts) and goes out from
 // Rust: no Origin header, no CORS, any http(s) address.
 //
-// Wire format, raw both ways so a file or attachment is not turned into JSON:
-// the request's body is the invoke body and its method, URL and headers ride in
+// The request's body is the invoke body and its method, URL and headers ride in
 // the `x-cc-meta` header (percent-encoded JSON). The reply is
 // [meta length: u32 big-endian][meta JSON][body bytes].
 use std::collections::HashMap;
@@ -24,6 +23,7 @@ pub struct Net {
 }
 
 impl Net {
+    #[cfg(desktop)]
     pub fn close_window(&self, label: &str) {
         self.inflight
             .lock()
@@ -31,6 +31,7 @@ impl Net {
             .retain(|(owner, _), _| owner != label && !crate::tabs::owns(label, owner));
     }
 
+    #[cfg(desktop)]
     pub fn close_view(&self, label: &str) {
         self.inflight
             .lock()
@@ -41,7 +42,7 @@ impl Net {
     pub fn new() -> Self {
         let client = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(15))
-            .user_agent(concat!("cc-remote-desktop/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("cc-remote/", env!("CARGO_PKG_VERSION")))
             .build()
             .expect("HTTP client");
         Net {
@@ -85,6 +86,23 @@ fn forbidden(name: &str) -> bool {
     )
 }
 
+/// Tauri's Android postMessage transport serializes byte buffers as JSON arrays.
+/// The desktop custom protocol sends the same buffers as raw bytes.
+pub(crate) fn invoke_bytes(body: &InvokeBody) -> Result<Vec<u8>, String> {
+    match body {
+        InvokeBody::Raw(bytes) => Ok(bytes.clone()),
+        InvokeBody::Json(serde_json::Value::Array(items)) => items
+            .iter()
+            .map(|byte| {
+                byte.as_u64()
+                    .and_then(|value| u8::try_from(value).ok())
+                    .ok_or_else(|| "invalid byte in invoke body".to_string())
+            })
+            .collect(),
+        InvokeBody::Json(_) => Err("expected a byte buffer in invoke body".into()),
+    }
+}
+
 #[tauri::command]
 pub async fn http_request<R: tauri::Runtime>(
     webview: tauri::Webview<R>,
@@ -109,12 +127,9 @@ pub async fn http_request<R: tauri::Runtime>(
             builder = builder.header(k, v);
         }
     }
-    let body = match request.body() {
-        InvokeBody::Raw(bytes) if !bytes.is_empty() => Some(bytes.clone()),
-        _ => None,
-    };
-    if let Some(bytes) = body {
-        builder = builder.body(bytes);
+    let body = invoke_bytes(request.body())?;
+    if !body.is_empty() {
+        builder = builder.body(body);
     }
 
     let (abort, aborted) = oneshot::channel();
@@ -167,6 +182,8 @@ pub fn http_abort<R: tauri::Runtime>(webview: tauri::Webview<R>, id: u64, net: S
 /// The error with its causes: reqwest's own message alone ("error sending
 /// request") does not say whether the name, the connection or TLS failed.
 fn describe(err: reqwest::Error) -> String {
+    // URLs may contain credentials or a private query string.
+    let err = err.without_url();
     let mut text = err.to_string();
     let mut source = std::error::Error::source(&err);
     while let Some(cause) = source {
@@ -183,6 +200,17 @@ fn describe(err: reqwest::Error) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn post_message_and_raw_invokes_preserve_the_same_bytes() {
+        let bytes = vec![0, 128, 255];
+        assert_eq!(invoke_bytes(&InvokeBody::Raw(bytes.clone())).unwrap(), bytes);
+        assert_eq!(
+            invoke_bytes(&InvokeBody::Json(serde_json::json!([0, 128, 255]))).unwrap(),
+            bytes
+        );
+        assert!(invoke_bytes(&InvokeBody::Json(serde_json::json!([256]))).is_err());
+    }
 
     #[test]
     fn destroyed_window_releases_shell_and_tabs_without_a_webview_registry() {

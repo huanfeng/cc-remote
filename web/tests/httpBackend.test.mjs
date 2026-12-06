@@ -256,13 +256,13 @@ test('unsupported completion receipts fall back without interrupting session pol
   const at = '2026-11-26T00:00:00Z';
   const host = fakeHost(method => method === 'PUT' ? { status: 405 } : [session('s1', { completedAt: at, completionReadAt: '' })]);
   const b = make(host);
-  let lists = 0;
-  const stop = b.watchSessions(() => { lists++; });
+  const polls = () => host.log.filter(entry => entry.path === '/api/sessions').length;
+  const stop = b.watchSessions(() => {});
   try {
     b.markCompletionRead('s1', at);
-    await until(() => lists > 1);
+    await until(() => polls() > 1);
     b.markCompletionRead('s1', at);
-    await until(() => lists > 2);
+    await until(() => polls() > 2);
     assert.equal(host.log.filter(entry => entry.method === 'PUT').length, 1);
   } finally {
     stop();
@@ -566,6 +566,61 @@ test('watchSessions: delivers changes only; one shared poll; stops with the last
   const count = host.log.length;
   await wait(60);
   assert.ok(host.log.length <= count + 1);
+});
+
+test('an unrelated session update keeps the open transcript and its fresher detail intact', async () => {
+  let otherStatus = 'running';
+  let selectedTitle = 'a';
+  const host = fakeHost((_method, path) => {
+    if (path === '/api/sessions') return [session('a', { status: 'running', title: selectedTitle }), session('b', { status: otherStatus })];
+    if (path.startsWith('/api/sessions/a?')) return { session: session('a', { status: 'completed' }), events: [ev(1)] };
+    if (path.startsWith('/api/sessions/a/events?') || path.startsWith('/api/requests?')) return [];
+  });
+  const backend = make(host);
+  const lists = [], updates = [];
+  const stopList = backend.watchSessions(list => lists.push(list));
+  const stopTranscript = backend.watchTranscript('a', update => updates.push(update));
+  try {
+    await until(() => lists.length && updates.length);
+    assert.equal(updates.at(-1).session.status, 'completed');
+    const firstSelected = lists[0][0];
+    otherStatus = 'completed';
+    await until(() => lists.at(-1)[1].status === 'completed');
+    await until(() => host.log.filter(entry => entry.path.startsWith('/api/sessions/a/events?')).length >= 3);
+    assert.equal(lists.length, 2, 'equivalent list polls without an ETag add no changes');
+    assert.equal(lists.at(-1)[0], firstSelected);
+    assert.equal(updates.length, 1, 'session B does not publish a transcript update for A');
+    selectedTitle = 'Renamed';
+    await until(() => updates.at(-1).session.title === 'Renamed');
+  } finally {
+    stopTranscript();
+    stopList();
+    backend.dispose();
+  }
+});
+
+test('session polling reports recovery even when the next ETag is unchanged', async () => {
+  let offline = false;
+  const host = fakeHost((_method, path, _body, headers) => {
+    if (path !== '/api/sessions') return;
+    if (offline) return { status: 503, body: { error: 'offline' } };
+    if (headers['If-None-Match'] === '"list"') return { status: 304 };
+    return { status: 200, etag: '"list"', body: [session('a')] };
+  });
+  const backend = make(host);
+  const lists = [], errors = [];
+  const stop = backend.watchSessions(list => lists.push(list), error => errors.push(error));
+  try {
+    await until(() => lists.length);
+    offline = true;
+    await until(() => errors.length);
+    offline = false;
+    await until(() => lists.length === 2);
+    assert.equal(lists[1], lists[0], 'recovery keeps the same session data');
+  } finally {
+    stop();
+    backend.dispose();
+  }
 });
 
 test('send gates sendId and defer on host features; steerStatus turns 409 into a delivery', async () => {
