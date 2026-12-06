@@ -6,15 +6,18 @@ on:
       version:
         type: string
         required: true
+      publish:
+        type: boolean
+        default: false
     secrets:
       ANDROID_KEYSTORE_BASE64:
-        required: true
+        required: false
       ANDROID_KEYSTORE_PASSWORD:
-        required: true
+        required: false
       ANDROID_KEY_ALIAS:
-        required: true
+        required: false
       ANDROID_KEY_PASSWORD:
-        required: true
+        required: false
 
 permissions:
   contents: read
@@ -49,7 +52,14 @@ jobs:
           chmod +x mobile/src-tauri/gen/android/gradlew
           export TAURI_ANDROID_CONFIG="$(node -p 'JSON.stringify({version: process.env.VERSION})')"
           pnpm --dir mobile android:build --target aarch64 x86_64 --config "$TAURI_ANDROID_CONFIG"
+      - name: Verify CI APK
+        if: "!inputs.publish"
+        run: |
+          apk="$(find mobile/src-tauri/gen/android/app/build/outputs/apk -name '*universal*release*.apk' -print -quit)"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" > "$RUNNER_TEMP/android-apk.txt"
+          node scripts/android-updater.mjs "$apk" "$RUNNER_TEMP/android-apk.txt" "$RUNNER_TEMP/android-latest.json"
       - name: Sign APK and generate update metadata
+        if: inputs.publish
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -74,6 +84,7 @@ jobs:
           node scripts/android-updater.mjs "$apk" "$RUNNER_TEMP/android-apk.txt" "$RUNNER_TEMP/android-latest.json"
           java scripts/SignAndroidManifest.java "$keyfile" "$RUNNER_TEMP/android-latest.json" out/android-latest.json
       - uses: actions/upload-artifact@v7
+        if: inputs.publish
         with:
           name: pkg-native-android
           path: out/*

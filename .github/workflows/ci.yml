@@ -23,6 +23,11 @@ jobs:
     with:
       version: 0.0.0-ci
 
+  native-android:
+    uses: ./.github/workflows/native-android.yml
+    with:
+      version: 0.0.1
+
   test:
     name: test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

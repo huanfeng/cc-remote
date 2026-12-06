@@ -178,6 +178,7 @@ jobs:
     if: vars.ANDROID_RELEASE_ENABLED == 'true' && needs.meta.outputs.prerelease == 'false'
     uses: ./.github/workflows/native-android.yml
     with:
+      publish: true
       version: ${{ needs.meta.outputs.version }}
     secrets:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
