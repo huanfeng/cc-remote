@@ -88,7 +88,8 @@ export class HttpTerminalStream implements TerminalStream {
       if (this.closed) return;
       const data: unknown = ev.data;
       if (typeof data !== 'string') {
-        if (data instanceof ArrayBuffer) this.h.onData(new Uint8Array(data));
+        // The Android native socket lives in the workspace window, outside the host frame.
+        if (Object.prototype.toString.call(data) === '[object ArrayBuffer]') this.h.onData(new Uint8Array(data as ArrayBuffer));
         else if (ArrayBuffer.isView(data)) this.h.onData(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
         return;
       }

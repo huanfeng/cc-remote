@@ -1,0 +1,79 @@
+import { invoke } from '@tauri-apps/api/core';
+import { DesktopSocket, desktopFetch } from './desktop';
+import { MOBILE, MOBILE_HOST } from './runtime';
+
+export interface MobileBridge {
+  hosts: string;
+  saveHosts(value: string): void;
+  select(id: string, reload?: boolean, hash?: string): void;
+  openServerManager(): void;
+  openAppSettings(): void;
+  fetch(input: string, init?: RequestInit, owner?: string): Promise<Response>;
+  socket(url: string, owner?: string): DesktopSocket;
+  release(owner: string): void;
+  external(url: string): void;
+}
+declare global { interface Window { __CC_MOBILE__?: MobileBridge; __CC_MOBILE_ACTIVE__?: boolean; __CC_MOBILE_FLUSH__?: () => void; __CC_MOBILE_BACK__?: () => boolean } }
+
+export const mobileBridge = () => {
+  if (!MOBILE) return undefined;
+  try { return (MOBILE_HOST ? window.parent : window).__CC_MOBILE__; } catch { return undefined; }
+};
+
+export async function installMobileBridge() {
+  if (!MOBILE) return;
+  if (!MOBILE_HOST) {
+    const result = await invoke<{ value: string }>('plugin:mobile|vault_read');
+    let queue = Promise.resolve();
+    const resources = new Map<string, Set<() => void>>();
+    const track = (owner: string, dispose: () => void) => { const entries = resources.get(owner) || new Set(); entries.add(dispose); resources.set(owner, entries); return () => entries.delete(dispose); };
+    window.__CC_MOBILE__ = {
+      hosts: result.value || '{"current":"","hosts":[]}',
+      saveHosts(value) {
+        this.hosts = value;
+        queue = queue.catch(() => {}).then(() => invoke('plugin:mobile|vault_write', { value }));
+        void queue.catch(error => window.dispatchEvent(new CustomEvent('mobile-error', { detail: String(error) })));
+        window.dispatchEvent(new Event('mobile-hosts'));
+        for (const frame of document.querySelectorAll('iframe')) frame.contentWindow?.dispatchEvent(new Event('mobile-hosts'));
+      },
+      select(id, reload = false, hash = '') { window.dispatchEvent(new CustomEvent('mobile-select', { detail: { id, reload, hash } })); },
+      openServerManager() { window.dispatchEvent(new Event('mobile-open-servers')); },
+      openAppSettings() { window.dispatchEvent(new Event('mobile-open-app-settings')); },
+      async fetch(input, init, owner = 'shell') {
+        const controller = new AbortController();
+        const abort = () => controller.abort();
+        if (init?.signal?.aborted) abort();
+        init?.signal?.addEventListener('abort', abort, { once: true });
+        const untrack = track(owner, abort);
+        try { return await desktopFetch(input, { ...init, signal: controller.signal }); }
+        finally { untrack(); init?.signal?.removeEventListener('abort', abort); }
+      },
+      socket(url, owner = 'shell') { const socket = new DesktopSocket(url); track(owner, () => socket.close()); return socket; },
+      release(owner) { resources.get(owner)?.forEach(dispose => dispose()); resources.delete(owner); },
+      external(url) { void invoke('plugin:opener|open_url', { url }).catch(error => window.dispatchEvent(new CustomEvent('mobile-error', { detail: String(error) }))); },
+    };
+  }
+  const bridge = mobileBridge();
+  if (!bridge) throw new Error('Mobile workspace bridge unavailable');
+  const owner = MOBILE_HOST ? crypto.randomUUID() : 'shell';
+  socketOwner = owner;
+  window.addEventListener('pagehide', () => bridge.release(owner));
+  const originalFetch = window.fetch.bind(window);
+  window.fetch = (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+    if (!/^https?:$/.test(url.protocol) || url.origin === location.origin || url.hostname === 'ipc.localhost') return originalFetch(input, init);
+    if (input instanceof Request) return input.arrayBuffer().then(body => bridge.fetch(url.href, { method: input.method, headers: [...input.headers], body: ['GET', 'HEAD'].includes(input.method) ? undefined : body, signal: input.signal, ...init }, owner));
+    return bridge.fetch(url.href, init, owner);
+  };
+  document.addEventListener('click', event => {
+    const anchor = (event.target as Element)?.closest?.('a[href]') as HTMLAnchorElement | null;
+    if (!anchor || anchor.download) return;
+    const url = new URL(anchor.href);
+    if (url.origin !== location.origin && /^(https?|mailto):$/.test(url.protocol)) { event.preventDefault(); bridge.external(url.href); }
+  }, true);
+  window.open = ((value?: string | URL) => { if (value) { const url = new URL(String(value), location.href); if (/^(https?|mailto):$/.test(url.protocol) && url.origin !== location.origin) bridge.external(url.href); } return null; }) as typeof window.open;
+}
+
+/** Channels remain in the owning native document; host documents only receive socket events. */
+let socketOwner = 'shell';
+export const MobileSocket = class { constructor(url: string) { return mobileBridge()!.socket(url, socketOwner); } } as unknown as typeof DesktopSocket;

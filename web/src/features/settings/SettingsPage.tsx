@@ -6,7 +6,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { Dialog as DialogPrimitive } from 'radix-ui';
 import { Dialog } from '@/components/ui/dialog';
-import { ChevronRight, Globe2, HardDrive, Info, KeyRound, Monitor, SlidersHorizontal, X, type LucideIcon } from 'lucide-react';
+import { ChevronRight, Globe2, HardDrive, Info, KeyRound, Monitor, SlidersHorizontal, Smartphone, X, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/components/lib/utils';
 import type { SettingsSection } from '@/store/app';
@@ -21,6 +21,8 @@ import { HostSection } from './HostSection';
 import { BrowserSection } from './BrowserSection';
 import { ComputerSection } from './ComputerSection';
 import { DESKTOP } from '@/platform/desktop';
+import { mobileBridge } from '@/platform/mobileBridge';
+import { MOBILE_HOST } from '@/platform/runtime';
 import { DesktopAboutContent } from './DesktopUpdate';
 
 const SECTIONS: { key: SettingsSection; icon: LucideIcon; title: () => string; hint: () => string }[] = [
@@ -105,6 +107,13 @@ export function SettingsPage({ open, onOpenChange, mobile, section: initial }: {
                   <ChevronRight className="size-4 text-foreground-subtlest" />
                 </button>
               ))}
+              {MOBILE_HOST && (
+                <button type="button" onClick={() => mobileBridge()?.openAppSettings()} className="flex min-h-14 w-full items-center gap-3 border-t border-border/60 px-4 py-3 text-left active:bg-surface-hover">
+                  <span className="flex size-8 items-center justify-center rounded-lg bg-surface text-foreground-subtle"><Smartphone className="size-4" /></span>
+                  <span className="min-w-0 flex-1 text-ui-base font-medium">{t('Android app settings', 'Android 应用设置')}</span>
+                  <ChevronRight className="size-4 text-foreground-subtlest" />
+                </button>
+              )}
             </nav>
           )}
         </SurfaceShell>

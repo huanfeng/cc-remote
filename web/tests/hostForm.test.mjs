@@ -43,7 +43,7 @@ function formHarness({ editing = existing, ack = false, reachable = true } = {})
     '@/features/auth/SafetyNotice': { SafetyNotice: 'safety-notice', useSafetyAck: () => ({ ack, show: !ack, setAck() {} }) },
     './parts': { AllowHint: 'allow-hint', ColorChoices: 'colors', IconChoices: 'icons' },
     './HostFormTransfer': { HostConfigImport: 'host-config-import', HostConfigExport: 'host-config-export' },
-    '@/platform/desktop': { DESKTOP: false },
+    '@/platform/runtime': { NATIVE: false },
   };
   const exports = {};
   runInNewContext(outputText, { exports, require: name => {

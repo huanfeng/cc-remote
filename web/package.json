@@ -8,6 +8,8 @@
     "build": "tsc -b && vite build",
     "build:standalone": "tsc -b && vite build --mode standalone",
     "dev:desktop": "vite --mode desktop",
+    "dev:mobile": "vite --mode mobile",
+    "build:mobile": "tsc -b && vite build --mode mobile",
     "build:desktop": "tsc -b && vite build --mode desktop",
     "typecheck": "tsc -b",
     "test": "node --test tests/*.test.mjs"

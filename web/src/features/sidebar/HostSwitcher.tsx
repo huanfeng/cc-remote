@@ -20,7 +20,9 @@ import { hostProviders, providerName } from '@/domain/providers';
 import { HostGlyph } from '@/features/settings/parts';
 import { ConfirmDialog } from '@/features/dialogs/common';
 import { HostFormDialog } from '@/features/standalone/HostForm';
+import { MobileServerManagerButton } from '@/features/standalone/MobileServerManagerButton';
 import { useHiddenAddresses } from '@/features/standalone/parts';
+import { MOBILE_HOST } from '@/platform/runtime';
 
 function PingState({ p }: { p: HostSummary['ping'] }) {
   if (!p) return <span className="text-ui-xs text-foreground-subtlest">…</span>;
@@ -47,6 +49,11 @@ export function HostSwitcher() {
     </>
   );
 
+  if (MOBILE_HOST) return (
+    <MobileServerManagerButton className="h-10 min-w-0 shrink justify-start gap-2 px-1.5 text-left">
+      {identity}<ChevronsUpDown className="size-3.5 shrink-0 text-foreground-subtlest" />
+    </MobileServerManagerButton>
+  );
   if (!STANDALONE && hosts.length < 2) return <div className="flex h-8 min-w-0 items-center gap-2 px-1.5">{identity}</div>;
   return <HostMenu identity={identity} />;
 }

@@ -173,8 +173,21 @@ jobs:
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
 
+  native-android:
+    needs: meta
+    if: vars.ANDROID_RELEASE_ENABLED == 'true' && needs.meta.outputs.prerelease == 'false'
+    uses: ./.github/workflows/native-android.yml
+    with:
+      version: ${{ needs.meta.outputs.version }}
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+
   release:
-    needs: [meta, web, build, native-windows]
+    needs: [meta, web, build, native-windows, native-android]
+    if: ${{ !cancelled() && needs.meta.result == 'success' && needs.web.result == 'success' && needs.build.result == 'success' && needs.native-windows.result == 'success' && (needs.native-android.result == 'success' || needs.native-android.result == 'skipped') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -225,7 +238,12 @@ jobs:
               exit 1
             fi
             echo "Release $TAG exists; replacing assets (replace=true)"
-            gh release upload "$TAG" out/* --clobber
+            assets=()
+            for asset in out/*; do
+              if [ "$asset" != out/android-latest.json ]; then assets+=("$asset"); fi
+            done
+            gh release upload "$TAG" "${assets[@]}" --clobber
+            if [ -f out/android-latest.json ]; then gh release upload "$TAG" out/android-latest.json --clobber; fi
           else
             notes="$RUNNER_TEMP/release-notes.md"
             node scripts/desktop-updater.mjs notes "$notes" "$VERSION"

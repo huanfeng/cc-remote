@@ -50,6 +50,10 @@ const COMPONENT_UPDATES = '/api/component-updates';
 const UPLOAD_LIMIT = '/api/settings/upload-limit';
 const SUPPLIER_SWITCH_WARNING = '/api/profiles/switch-warning';
 
+// These records are decoded JSON. Compare all fields, including nested queue,
+// task and approval data that can change without a timestamp change.
+const sameWireData = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
+
 type Native = Provider | undefined;
 type CompletionReceipt = { completedAt: string; state: 'queued' | 'sending' | 'sent' };
 
@@ -68,6 +72,7 @@ export class HttpBackend implements Backend {
   private listPoller?: Poller;
   private listWatchers = new Set<{ onChange: (s: Session[]) => void; onError?: (e: BackendError) => void }>();
   private list?: Session[];
+  private listReply?: Session[];
   private completionReads = new Map<string, CompletionReceipt>();
   private completionReadsUnsupported = false;
   /** Watched transcripts, told when a new list arrives so their session record follows at once. */
@@ -237,17 +242,30 @@ export class HttpBackend implements Backend {
   private ensureList() {
     this.listUsers++;
     if (this.listPoller || this.disposed) return;
+    let recovering = false;
     this.listPoller = poll(async () => {
-      const next = await this.get<Session[]>('/api/sessions');
-      if (this.disposed || !Array.isArray(next)) return;
-      if (next !== this.list) {
-        this.list = next;
-        for (const w of [...this.listWatchers]) w.onChange(next);
-        for (const f of [...this.listFollowers]) f();
+      const reply = await this.get<Session[]>('/api/sessions');
+      if (this.disposed || !Array.isArray(reply)) return;
+      const previous = this.list;
+      if (reply !== this.listReply) {
+        this.listReply = reply;
+        const byID = new Map(previous?.map(record => [record.id, record]));
+        const next = reply.map(record => {
+          const cached = byID.get(record.id);
+          return cached && sameWireData(cached, record) ? cached : record;
+        });
+        if (!previous || previous.length !== next.length || next.some((record, i) => record !== previous[i])) this.list = next;
       }
-      this.syncCompletionReads(next);
+      const current = this.list ?? reply;
+      if (current !== previous || recovering) for (const w of [...this.listWatchers]) w.onChange(current);
+      if (current !== previous) for (const follow of [...this.listFollowers]) follow();
+      recovering = false;
+      this.syncCompletionReads(current);
     }, this.intervals.sessions, {
-      onError: e => { for (const w of [...this.listWatchers]) w.onError?.(asBackendError(e)); },
+      onError: e => {
+        recovering = true;
+        for (const w of [...this.listWatchers]) w.onError?.(asBackendError(e));
+      },
     });
   }
   private releaseList() {
@@ -435,13 +453,14 @@ export class HttpBackend implements Backend {
       if (fresh.length) lastSeq = fresh[fresh.length - 1].seq;
       rememberPrompt(fresh);
       const nextSession = (listed() !== supersededList ? listed() : undefined) ?? session!;
-      // Unchanged replies keep their identity (ETag), so a quiet tick delivers nothing.
+      const requestsChanged = !sameWireData(pending, requests);
+      // A quiet tick delivers nothing, including when the host omits ETags.
       // The session record (status, queue, live) comes with the list: when the
       // transcript moves, poll the list now instead of up to 3 s later.
-      if (!native && (fresh.length || pending !== requests)) this.listPoller?.now();
-      if (fresh.length || pending !== requests || nextSession !== session) {
+      if (!native && (fresh.length || requestsChanged)) this.listPoller?.now();
+      if (fresh.length || requestsChanged || nextSession !== session) {
         setSession(nextSession);
-        requests = pending;
+        if (requestsChanged) requests = pending;
         onUpdate({ session: nextSession, events: fresh, hasMore, requests });
       }
       if (refreshAnchors) {

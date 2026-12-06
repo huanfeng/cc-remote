@@ -1,0 +1,81 @@
+name: Build Android APK
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+    secrets:
+      ANDROID_KEYSTORE_BASE64:
+        required: true
+      ANDROID_KEYSTORE_PASSWORD:
+        required: true
+      ANDROID_KEY_ALIAS:
+        required: true
+      ANDROID_KEY_PASSWORD:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ inputs.version }}
+      CC_REMOTE_VERSION: v${{ inputs.version }}
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Prepare Android tools
+        run: |
+          rustup target add aarch64-linux-android x86_64-linux-android
+          sdkmanager 'platforms;android-36' 'platforms;android-37.0' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+          echo "NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          corepack enable
+          pnpm --dir web install --frozen-lockfile
+          pnpm --dir mobile install --frozen-lockfile
+      - name: Build universal APK
+        run: |
+          chmod +x mobile/src-tauri/gen/android/gradlew
+          export TAURI_ANDROID_CONFIG="$(node -p 'JSON.stringify({version: process.env.VERSION})')"
+          pnpm --dir mobile android:build --target aarch64 x86_64 --config "$TAURI_ANDROID_CONFIG"
+      - name: Sign APK and generate update metadata
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -eu
+          keyfile="$RUNNER_TEMP/cc-remote-release.jks"
+          trap 'rm -f "$keyfile"' EXIT
+          umask 077
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$keyfile"
+          umask 022
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          input="$(find mobile/src-tauri/gen/android/app/build/outputs/apk -name '*universal*release*.apk' -print -quit)"
+          test -n "$input"
+          mkdir -p out
+          apk="out/cc-remote_${VERSION}_android.apk"
+          "$tools/zipalign" -P 16 -f 4 "$input" "$RUNNER_TEMP/aligned.apk"
+          "$tools/apksigner" sign --ks "$keyfile" --ks-key-alias "$ANDROID_KEY_ALIAS" --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD --out "$apk" "$RUNNER_TEMP/aligned.apk"
+          "$tools/apksigner" verify "$apk"
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/android-apk.txt"
+          node scripts/android-updater.mjs "$apk" "$RUNNER_TEMP/android-apk.txt" "$RUNNER_TEMP/android-latest.json"
+          java scripts/SignAndroidManifest.java "$keyfile" "$RUNNER_TEMP/android-latest.json" out/android-latest.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pkg-native-android
+          path: out/*
+          if-no-files-found: error
+

@@ -16,8 +16,10 @@ import { AuthFrame } from '@/features/auth/AuthFrame';
 import { SafetyNotice, useSafetyAck } from '@/features/auth/SafetyNotice';
 import { useConnection } from '@/features/auth/connection';
 import { HostFormDialog } from './HostForm';
+import { MobileServerManagerButton } from './MobileServerManagerButton';
 import { AllowHint, HideAddressesButton, useHiddenAddresses } from './parts';
 import { DESKTOP } from '@/platform/desktop';
+import { NATIVE } from '@/platform/runtime';
 import { LocalServicePanel } from '@/features/desktop/LocalService';
 import { openDesktopAbout } from '@/platform/desktopUpdate';
 
@@ -74,7 +76,7 @@ export function StandaloneHome({ choose = false }: { choose?: boolean }) {
           {!DESKTOP && <ol className="flex flex-col gap-2 text-ui-sm">
             {[
               t('Run a cc-remote host on the computer with Claude Code.', '在装有 Claude Code 的电脑上运行 cc-remote 宿主。'),
-              t('Let this page in on the host (below).', '在宿主上允许本页面访问（见下方）。'),
+              ...(!NATIVE ? [t('Let this page in on the host (below).', '在宿主上允许本页面访问（见下方）。')] : []),
               t('Add the host here with its address and access token.', '在这里添加宿主，填写地址和访问令牌。'),
             ].map((step, i) => (
               <li key={step} className="flex items-start gap-2.5">
@@ -87,7 +89,7 @@ export function StandaloneHome({ choose = false }: { choose?: boolean }) {
           <Button size="lg" variant={DESKTOP ? 'outline' : 'default'} className={cn('w-full', big)} disabled={!safety.ack} onClick={() => setForm('add')}>
             {DESKTOP ? t('Add a host by address', '按地址添加宿主') : t('Add a host', '添加宿主')}<ArrowRight className="size-4" />
           </Button>
-          {!DESKTOP && <AllowHint />}
+          {!NATIVE && <AllowHint />}
         </div>
         {dialog}
       </AuthFrame>
@@ -100,7 +102,10 @@ export function StandaloneHome({ choose = false }: { choose?: boolean }) {
   return (
     <AuthFrame wide>
       <div className="flex flex-col gap-5">
-        <span className="text-ui-xs font-medium text-foreground-subtlest">CC Remote</span>
+        <div className="flex items-center justify-between">
+          <span className="text-ui-xs font-medium text-foreground-subtlest">CC Remote</span>
+          <MobileServerManagerButton />
+        </div>
         <div className="flex items-center gap-3">
           <HostGlyph icon={shownIcon(host) || 'logo'} color={shownColor(host)} className="size-10 rounded-xl" />
           <div className="min-w-0 flex-1">

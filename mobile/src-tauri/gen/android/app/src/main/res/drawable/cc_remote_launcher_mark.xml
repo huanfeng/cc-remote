@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Keep the path and stroke in sync with web/public/icon.svg. -->
+    <group android:scaleX="0.4" android:scaleY="0.4"
+        android:translateX="15.6" android:translateY="15.6">
+        <path
+            android:pathData="M80 66C70 56 52 56 42 68C30 82 30 110 42 124C52 136 70 136 80 126M160 66C150 56 132 56 122 68C110 82 110 110 122 124C132 136 150 136 160 126"
+            android:fillColor="@android:color/transparent"
+            android:strokeColor="#D6EBBC"
+            android:strokeWidth="12"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
+</vector>

@@ -3,7 +3,7 @@
 import { useCallback, useRef } from 'react';
 import { useBackend } from '@/backend/backend';
 import type { Provider, Session } from '@/backend/types';
-import { selectionKey, useApp } from '@/store/app';
+import { selectionKey, useApp, useSelectedSession } from '@/store/app';
 import { useTranscript } from '@/store/transcripts';
 import { usePrefs } from '@/lib/prefs';
 import { useUnclaimedEscape } from '@/lib/hooks';
@@ -19,11 +19,10 @@ import { TerminalView } from '@/features/terminal/TerminalView';
 
 export function SessionWorkspace({ mobile }: { mobile: boolean }) {
   const selection = useApp(s => s.selection);
-  const sessions = useApp(s => s.sessions);
+  const session = useSelectedSession();
   const loaded = useApp(s => s.sessionsLoaded);
   if (!selection) return null;
   if (selection.kind === 'native') return <NativeWorkspace key={selectionKey(selection)} id={selection.id} provider={selection.provider} mobile={mobile} />;
-  const session = sessions.find(s => s.id === selection.id);
   if (!session) {
     return (
       <div className="flex h-full items-center justify-center p-6 text-center text-ui-base text-foreground-subtle">

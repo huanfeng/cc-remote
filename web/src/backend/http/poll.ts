@@ -16,7 +16,7 @@ export interface PollOptions {
   onError?: (e: unknown) => void;
 }
 
-const pageHidden = () => typeof document !== 'undefined' && document.hidden;
+const pageHidden = () => typeof document !== 'undefined' && (document.hidden || (typeof window !== 'undefined' && window.__CC_MOBILE_ACTIVE__ === false));
 
 export function poll(run: () => Promise<void>, intervalMs: number, o: PollOptions = {}): Poller {
   let stopped = false;

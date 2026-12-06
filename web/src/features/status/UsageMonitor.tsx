@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useMobilePreference } from '@/platform/mobilePreference';
 import { RefreshCw } from 'lucide-react';
 import { useBackend } from '@/backend/backend';
 import { BackendError } from '@/backend/errors';
@@ -22,8 +23,8 @@ export function UsageMonitor({ fallback }: { fallback: ReactNode }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [legacy, setLegacy] = useState(false);
-  const [selected, setSelected] = useState(() => new URLSearchParams(location.hash.split('?')[1]).get('account') || '');
-  const [hours, setHours] = useState(24);
+  const [selected, setSelected] = useMobilePreference('account', new URLSearchParams(location.hash.split('?')[1]).get('account') || '', (v): v is string => typeof v === 'string');
+  const [hours, setHours] = useMobilePreference<number>('hours', 24, (v): v is number => v === 24 || v === 168 || v === 720);
   const [history, setHistory] = useState<MonitorHistory>();
   const [historyError, setHistoryError] = useState('');
   const [historyTick, setHistoryTick] = useState(0);

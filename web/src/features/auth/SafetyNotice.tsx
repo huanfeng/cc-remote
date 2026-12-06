@@ -6,7 +6,7 @@ import { ShieldAlert } from 'lucide-react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { cn } from '@/components/lib/utils';
 import { STANDALONE } from '@/lib/hosts';
-import { DESKTOP } from '@/platform/desktop';
+import { NATIVE } from '@/platform/runtime';
 import { t } from '@/lib/i18n';
 
 const KEY = 'cc-safety-ack:v1';
@@ -35,8 +35,8 @@ export const plainHttpPage = () => location.protocol === 'http:' && !/^(localhos
 export function SafetyNotice({ checked, onChange }: { checked: boolean; onChange: (value: boolean) => void }) {
   const items: { text: string; tone?: 'ok' | 'warn'; link?: boolean }[] = [
     { text: t('An access token gives full control of the host: through it, Claude Code can read files and run any command on that computer.', '访问令牌等同于宿主电脑的控制权：凭它可以让 Claude Code 读取文件、执行任意命令。') },
-    ...(DESKTOP ? [
-      { text: t('CC Remote is open source. The desktop app talks only to the hosts you add; tokens are kept in the app data on this computer.', 'CC Remote 完全开源。桌面应用只和你添加的宿主直接通信，令牌保存在本机的应用数据里。'), link: true },
+    ...(NATIVE ? [
+      { text: t('CC Remote is open source. The app connects directly to the hosts you add and stores access tokens in its data on this device.', 'CC Remote 完全开源。应用直接连接你添加的宿主，令牌保存在本设备的应用数据里。'), link: true },
       { text: t('A host reached over plain http from another computer sends the token across the network unencrypted. Use such a host only on a network you trust, or over HTTPS or a VPN.', '通过明文 http 连接其它电脑上的宿主时，令牌会在网络中明文传输。请只在可信网络中这样使用，或改用 HTTPS / VPN。'), tone: 'warn' as const },
     ] : STANDALONE ? [
       { text: t('CC Remote is open source. This page is static: it talks only to the hosts you add and sends nothing anywhere else.', 'CC Remote 完全开源。本页面是纯静态前端，只和你添加的宿主直接通信，不会把数据发送到其它地方。'), link: true },
@@ -65,7 +65,7 @@ export function SafetyNotice({ checked, onChange }: { checked: boolean; onChange
       </ul>
       <label className="mt-3 flex cursor-pointer items-center gap-2 text-ui-sm font-medium">
         <Checkbox checked={checked} onCheckedChange={v => onChange(v === true)} className="max-md:size-5" />
-        {t('I understand, and I trust this page', '我已了解以上风险，并确认此页面可信')}
+        {NATIVE ? t('I understand the risks', '我已了解以上风险') : t('I understand, and I trust this page', '我已了解以上风险，并确认此页面可信')}
       </label>
     </div>
   );

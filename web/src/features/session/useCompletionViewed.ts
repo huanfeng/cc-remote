@@ -9,10 +9,10 @@ import { hostKey } from '@/lib/hosts';
 /** Wait for the loaded latest output, an unobscured foreground view, and a paint. */
 export function useCompletionViewed(session: Session, latest: () => { loaded: boolean; lastSeq: number; atBottom: boolean }) {
   const backend = useBackend();
-  const records = useCompletionRead(s => s.records);
+  const record = useCompletionRead(s => s.records[hostKey(session.id)]);
   const obscured = useApp(s => !!s.surface || s.drawerOpen);
   useEffect(() => {
-    if (!isCompletionPending(session, records[hostKey(session.id)])) return;
+    if (!isCompletionPending(session, record)) return;
     let frame = 0;
     const check = () => {
       if (!canViewCompletion(session, { ...latest(), visible: !document.hidden, focused: document.hasFocus(), obscured })) return;
@@ -28,5 +28,5 @@ export function useCompletionViewed(session: Session, latest: () => { loaded: bo
     const timer = window.setInterval(check, 500);
     check();
     return () => { clearInterval(timer); cancelAnimationFrame(frame); };
-  }, [backend, session, records, obscured, latest]);
+  }, [backend, session, record, obscured, latest]);
 }

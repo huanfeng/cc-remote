@@ -2,7 +2,7 @@
 // Phone: back/menu, title + status, and the usage orb; the rest moves into ⋯.
 import { useState } from 'react';
 import {
-  ChevronLeft, FolderOpen, GitBranch, ListTree, LogOut, Menu, MessageSquare, MoreHorizontal, PanelLeftOpen, PanelRightClose, PanelRightOpen, Search, Square, SquareTerminal,
+  ChevronLeft, FolderOpen, GitBranch, ListTree, LogOut, Menu, MessageSquare, MoreHorizontal, PanelLeftOpen, PanelRightClose, PanelRightOpen, Search, Server, Square, SquareTerminal,
 } from 'lucide-react';
 import { useStore } from 'zustand';
 import { Button } from '@/components/ui/button';
@@ -32,6 +32,8 @@ import { useProjectShellWorkspace } from '@/features/projectShell/ProjectShellWo
 import { projectShellShortcutLabel } from '@/features/projectShell/projectShellKeys';
 import { projectShellCounts } from '@/features/projectShell/projectShellStatus';
 import { useForkConversation } from '@/features/conversation/useForkConversation';
+import { openMobileServerManager } from '@/features/standalone/MobileServerManagerButton';
+import { MOBILE_HOST } from '@/platform/runtime';
 
 export function SessionHeader({ session, dockKey, mobile, terminalView, native }: { session: Session; dockKey: string; mobile: boolean; terminalView?: boolean; native?: boolean }) {
   const backend = useBackend();
@@ -53,8 +55,8 @@ export function SessionHeader({ session, dockKey, mobile, terminalView, native }
     ? t(`Project terminals (${shellCounts.total}, ${shellCounts.running} running)`, `项目终端（${shellCounts.total} 个，${shellCounts.running} 个运行中）`)
     : t('Project terminal', '项目终端');
   const setPrefs = usePrefs(s => s.set);
-  const records = useCompletionRead(s => s.records);
-  const display = native ? session : displaySession(session, records[hostKey(session.id)]);
+  const record = useCompletionRead(s => s.records[hostKey(session.id)]);
+  const display = native ? session : displaySession(session, record);
   const tone = statusTone(display);
   const running = session.status === 'running';
   const tasks = session.activeTasks ?? 0;
@@ -190,7 +192,7 @@ export function SessionHeader({ session, dockKey, mobile, terminalView, native }
             <TooltipContent>{filePanelLabel}</TooltipContent>
           </Tooltip>
 
-          {(!native || branch.enabled) && (
+          {(!native || branch.enabled || MOBILE_HOST) && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="ghost" size={mobile ? 'icon-lg' : 'icon-md'} aria-label={t('More', '更多')}>
@@ -198,6 +200,7 @@ export function SessionHeader({ session, dockKey, mobile, terminalView, native }
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-56">
+                {MOBILE_HOST && <DropdownMenuItem onSelect={openMobileServerManager}><Server />{t('Manage servers', '服务器管理')}</DropdownMenuItem>}
                 {branch.enabled && <DropdownMenuItem disabled={branch.busy || branch.unavailable} onSelect={() => void branch.fork()}>
                   <GitBranch /> {t('Branch conversation', '分支会话')}
                 </DropdownMenuItem>}

@@ -44,19 +44,20 @@ export default defineConfig(({ mode }) => {
   const standalone = mode === 'standalone';
   // `--mode desktop`: the desktop app's frontend (desktop/, Tauri). Tauri sends the CSP
   // (desktop/src-tauri/tauri.conf.json) and serves the files from the root.
+  const mobile = mode === 'mobile';
   const desktop = mode === 'desktop';
   const devHost = process.env.CC_DEV_HOST || 'http://127.0.0.1:8790';
   return {
     plugins: [react(), tailwindcss(), ...(standalone ? [standaloneCsp(), relativePublic()] : [])],
     resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
     define: { __APP_VERSION__: JSON.stringify(appVersion()) },
-    server: desktop
+    server: mobile ? { port: 5176, strictPort: true, host: '0.0.0.0' } : desktop
       ? { port: 5175, strictPort: true, host: 'localhost' }
       : { port: 5174, proxy: { '/api': { target: devHost, ws: true } } },
     clearScreen: !desktop,
     ...(standalone ? { base: './' } : {}),
     build: {
-      outDir: standalone ? 'dist-standalone' : desktop ? 'dist-desktop' : 'dist',
+      outDir: mobile ? 'dist-mobile' : standalone ? 'dist-standalone' : desktop ? 'dist-desktop' : 'dist',
       chunkSizeWarningLimit: 1500,
       // Fonts stay files: the host CSP (default-src 'self', no font-src) blocks
       // data: fonts, and Vite would otherwise inline the small woff2 slices.

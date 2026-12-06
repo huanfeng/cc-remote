@@ -6,13 +6,15 @@
 // switching, relocation that only follows a port change, per-host storage keys,
 // `?host=` per tab, tokens.
 import { create } from 'zustand';
+import { MOBILE, NATIVE } from '@/platform/runtime';
+import { mobileBridge } from '@/platform/mobileBridge';
 import { lang, t } from './i18n';
 import { DESKTOP, DESKTOP_TAB } from '@/platform/desktop';
 
 declare const __APP_VERSION__: string | undefined;
 
 /** True when this page can hold several hosts (standalone build or desktop app). */
-export const multiHost = () => import.meta.env?.MODE === 'standalone' || DESKTOP;
+export const multiHost = () => import.meta.env?.MODE === 'standalone' || NATIVE;
 
 export const STANDALONE = multiHost();
 
@@ -66,9 +68,9 @@ const ownKey = (key: string) => key.startsWith('cc-') || key.startsWith('ccn-');
  * name on this machine or the home network (an IP address, localhost, a single label,
  * .local, .lan) is taken as http, anything else as https. */
 function bareScheme(value: string): 'http' | 'https' {
-  if (!DESKTOP) return location.protocol === 'http:' ? 'http' : 'https';
-  const host = value.replace(/[/?#].*$/, '').replace(/:d+$/, '').replace(/^[|]$/g, '').toLowerCase();
-  return /^[d.]+$/.test(host) || host.includes(':') || !host.includes('.') || /.(local|lan|home|internal)$/.test(host) ? 'http' : 'https';
+  if (!NATIVE) return location.protocol === 'http:' ? 'http' : 'https';
+  const host = value.replace(/[/?#].*$/, '').replace(/:\d+$/, '').replace(/^\[|\]$/g, '').toLowerCase();
+  return /^[\d.]+$/.test(host) || host.includes(':') || !host.includes('.') || /\.(local|lan|home|internal)$/.test(host) ? 'http' : 'https';
 }
 
 /** Parses the address the user typed: scheme://host[:port][/path]; a bare host gets this
@@ -88,7 +90,7 @@ const isLocalName = (hostname: string) => { const host = hostname.replace(/^\[|\
 
 /** Whether this page may not call address url: an https page cannot reach a plain
  * http host, except on this machine. */
-export const blockedHttp = (url: string) => !DESKTOP && location.protocol === 'https:' && url.startsWith('http:') && !isLocalName(new URL(url).hostname);
+export const blockedHttp = (url: string) => !NATIVE && location.protocol === 'https:' && url.startsWith('http:') && !isLocalName(new URL(url).hostname);
 
 /** Finds the host address behind an entry URL: the first word of its plain-text answer.
  * The entry must answer this page with CORS (Access-Control-Allow-Origin), or the
@@ -106,7 +108,7 @@ export async function resolveEntry(entry: string, fetcher: typeof fetch = fetch)
 
 export function loadHosts(): HostList {
   try {
-    const data = JSON.parse(localStorage.getItem(KEY) || 'null');
+    const data = JSON.parse((MOBILE ? mobileBridge()?.hosts : localStorage.getItem(KEY)) || 'null');
     // A host added through a 302 entry (no longer offered) stays at the address it was found at.
     if (data && Array.isArray(data.hosts)) {
       return {
@@ -121,7 +123,7 @@ export function loadHosts(): HostList {
 }
 
 function saveHosts(list: HostList) {
-  try { localStorage.setItem(KEY, JSON.stringify(list)); } catch { /* storage unavailable */ }
+  try { if (MOBILE) mobileBridge()?.saveHosts(JSON.stringify(list)); else localStorage.setItem(KEY, JSON.stringify(list)); } catch { /* storage unavailable */ }
   syncStore();
 }
 
@@ -173,7 +175,15 @@ const HIDE_KEY = 'cc-hide-addresses';
 const hideListeners = new Set<() => void>();
 export const addressesHidden = () => stored(HIDE_KEY) === '1';
 export function hideAddresses(on: boolean) { store(HIDE_KEY, on ? '1' : undefined); hideListeners.forEach(f => f()); }
-export function onHiddenAddresses(listener: () => void) { hideListeners.add(listener); return () => { hideListeners.delete(listener); }; }
+export function onHiddenAddresses(listener: () => void) {
+  hideListeners.add(listener);
+  const onStorage = (event: StorageEvent) => { if (event.key === HIDE_KEY || event.key === null) listener(); };
+  if (MOBILE) window.addEventListener('storage', onStorage);
+  return () => {
+    hideListeners.delete(listener);
+    if (MOBILE) window.removeEventListener('storage', onStorage);
+  };
+}
 /** A host's address as this page shows it: hidden, or as is. */
 export const shownAddress = (address: string, hidden: boolean) => (hidden ? t('Address hidden', '地址已隐藏') : address);
 
@@ -310,6 +320,7 @@ export function relocateHost(): Promise<boolean | string> {
  * the old host. replaceState fires no hashchange, so the old host's page does not record
  * an empty selection on its way out. */
 export function reopen(id = currentHost?.id, hash = '') {
+  if (MOBILE) { mobileBridge()?.select(id || '', true, hash); return; }
   if (DESKTOP && id && (!DESKTOP_TAB || id !== currentHost?.id)) {
     void import('@/platform/desktopTabs').then(({ requestDesktopHost }) => requestDesktopHost(id, hash));
     return;
@@ -325,6 +336,7 @@ export function switchHost(id: string) {
   const list = loadHosts();
   if (!list.hosts.some(x => x.id === id)) return;
   saveHosts({ ...list, current: id });
+  if (MOBILE) { mobileBridge()?.select(id); return; }
   if (DESKTOP) {
     void import('@/platform/desktopTabs').then(({ requestDesktopHost }) => requestDesktopHost(id));
     return;
@@ -346,6 +358,7 @@ export function removeHost(id: string) {
  * settings), and opens the page empty: leaving no trace on a shared device. */
 export function forgetAllHosts() {
   dropKeys(ownKey);
+  if (MOBILE) { saveHosts({ hosts: [], current: '' }); mobileBridge()?.select(''); return; }
   leaving = true;
   history.replaceState(null, '', location.pathname);
   location.reload();
@@ -386,18 +399,25 @@ export const allowCommand = () => `cc-remote service config --allow-origin ${loc
 
 /** Why a host could not be reached from this page, in words the user can act on. A host
  * that does not allow this page fails the preflight: that looks like no answer at all. */
-export function connectError(status?: number): string {
+export function connectError(status?: number, cause?: unknown): string {
   if (status === 401) return t('The access token is not valid for this host', '访问令牌与这个宿主不符');
   if (status) return t(`The host answered with an error (${status})`, `宿主返回错误（${status}）`);
   if (!STANDALONE) return t('Cannot reach the host. Check that it is running and try again.', '无法连接宿主。请确认宿主正在运行，然后重试。');
-  if (DESKTOP) return t('Cannot reach the host. Check the address, and that the host is running and reachable from this computer.', '无法连接宿主。请检查地址，并确认宿主正在运行、本机可以访问到它。');
+  if (NATIVE) {
+    const detail = typeof cause === 'object' && cause && 'message' in cause ? String(cause.message) : typeof cause === 'string' ? cause : '';
+    return detail
+      ? t(`Could not reach the host: ${detail}`, `无法连接宿主：${detail}`)
+      : t('Cannot reach the host. Check its address and that it is reachable from this device.', '无法连接宿主。请检查地址，并确认宿主正在运行且本设备可以访问。');
+  }
   return t(`Cannot reach the host. Check the address, that it is served over HTTPS (this page is ${location.protocol.replace(':', '')}), and that the host allows this page (on the host: ${allowCommand()})`, `无法连接宿主。请检查地址、宿主是否通过 HTTPS 提供（本页为 ${location.protocol.replace(':', '')}），以及宿主是否允许本页面（在宿主上运行：${allowCommand()}）`);
 }
 
 /** Asks a host for /api/info with token: its name and colour, or why it refused. */
-export async function checkHost(base: string, token: string): Promise<{ ok: true; name?: string; color?: string; icon?: string } | { ok: false; status?: number }> {
-  const response = await fetch(`${base}/api/info`, { headers: { Authorization: `Bearer ${token}`, 'X-CC-Lang': lang }, cache: 'no-store', credentials: 'omit' }).catch(() => undefined);
-  if (!response?.ok) return { ok: false, status: response?.status };
+export async function checkHost(base: string, token: string): Promise<{ ok: true; name?: string; color?: string; icon?: string } | { ok: false; status?: number; cause?: unknown }> {
+  let response: Response;
+  try { response = await fetch(`${base}/api/info`, { headers: { Authorization: `Bearer ${token}`, 'X-CC-Lang': lang }, cache: 'no-store', credentials: 'omit' }); }
+  catch (cause) { return { ok: false, cause }; }
+  if (!response.ok) return { ok: false, status: response.status };
   try {
     const info: { name?: string; color?: string; icon?: string } = await response.json();
     return { ok: true, name: info.name, color: info.color, icon: info.icon };
@@ -443,6 +463,7 @@ function syncStore() {
 }
 if (STANDALONE && browser) {
   syncStore();
+  if (MOBILE) window.addEventListener('mobile-hosts', syncStore);
   // Another tab added, edited or removed a host.
   window.addEventListener('storage', e => { if (e.key === KEY) syncStore(); });
 }

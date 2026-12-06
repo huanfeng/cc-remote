@@ -18,6 +18,7 @@ import { compactNumber, costText, durationText, hasRecordedCost } from './usageM
 import { Legend, UsageDetails, useUsage } from './UsageDetails';
 import { DailyChart } from './charts';
 import { UsageMonitor } from './UsageMonitor';
+import { MobileServerManagerButton } from '@/features/standalone/MobileServerManagerButton';
 
 const REFRESH = 5000;
 
@@ -40,7 +41,7 @@ export function StatusPanel({ open, onOpenChange, mobile }: { open: boolean; onO
     // The summary skips the statistics scan: it paints first, the full reply replaces it.
     backend.statusSummary?.().then(s => { if (live && !full) setStatus(old => old ?? s); }, () => {});
     load();
-    const timer = window.setInterval(() => { if (!document.hidden) load(); }, REFRESH);
+    const timer = window.setInterval(() => { if (!document.hidden && window.__CC_MOBILE_ACTIVE__ !== false) load(); }, REFRESH);
     return () => { live = false; window.clearInterval(timer); };
   }, [backend, tick]);
 
@@ -48,6 +49,7 @@ export function StatusPanel({ open, onOpenChange, mobile }: { open: boolean; onO
   const actions = (
     <span className="flex items-center gap-1.5 text-ui-xs text-foreground-subtlest">
       {!mobile && <span>{t('Refreshes every 5 s', '每 5 秒刷新')}</span>}
+      <MobileServerManagerButton />
       <Button variant="ghost" size={mobile ? 'icon-lg' : 'icon-sm'} aria-label={t('Refresh', '刷新')} onClick={() => setTick(n => n + 1)}>
         {loading ? <Spinner className="size-3.5" /> : <RefreshCw className="size-3.5" />}
       </Button>
