@@ -48,7 +48,7 @@ export function randomColor(taken: string[], current = '', random = Math.random)
   return pool[Math.floor(random() * pool.length)];
 }
 
-type HostList = { current: string; hosts: HostEntry[] };
+type HostList = { current: string; hosts: HostEntry[]; recent?: string[] };
 
 const KEY = 'cc-hosts:v1';
 const browser = typeof window !== 'undefined';
@@ -113,6 +113,7 @@ export function loadHosts(): HostList {
     if (data && Array.isArray(data.hosts)) {
       return {
         current: String(data.current || ''),
+        ...(MOBILE && Array.isArray(data.recent) ? { recent: data.recent.filter((id: unknown) => typeof id === 'string') } : {}),
         hosts: data.hosts
           .filter((x: HostEntry) => x && typeof x.id === 'string' && typeof x.url === 'string')
           .map((x: HostEntry) => (x.via && x.via !== 'text' ? { ...x, entry: undefined, via: undefined } : x)),
@@ -199,6 +200,7 @@ export function rememberHost(entry: Omit<HostEntry, 'id'> & { id?: string }): Ho
   const old = list.hosts.find(x => x.id === entry.id || x.url === entry.url || (entry.entry && x.entry === entry.entry));
   const host: HostEntry = { ...old, ...entry, id: old?.id || entry.id || Math.random().toString(36).slice(2, 10) };
   list.hosts = old ? list.hosts.map(x => (x.id === old.id ? host : x)) : [...list.hosts, host];
+  if (MOBILE) list.recent = recentHostIds(list, host.id);
   list.current = host.id;
   saveHosts(list);
   return host;
@@ -335,7 +337,8 @@ export function reopen(id = currentHost?.id, hash = '') {
 export function switchHost(id: string) {
   const list = loadHosts();
   if (!list.hosts.some(x => x.id === id)) return;
-  saveHosts({ ...list, current: id });
+  const recent = MOBILE ? recentHostIds(list, id) : undefined;
+  saveHosts({ ...list, current: id, recent });
   if (MOBILE) { mobileBridge()?.select(id); return; }
   if (DESKTOP) {
     void import('@/platform/desktopTabs').then(({ requestDesktopHost }) => requestDesktopHost(id));
@@ -344,12 +347,16 @@ export function switchHost(id: string) {
   reopen(id);
 }
 
+function recentHostIds(list: HostList, next: string): string[] {
+  return [...new Set([next, list.current, ...(list.recent ?? [])])].filter(Boolean);
+}
+
 /** Forgets a host and everything this page stored for it. */
 export function removeHost(id: string) {
   const list = loadHosts();
   const hosts = list.hosts.filter(x => x.id !== id);
   const current = list.current === id ? hosts[0]?.id || '' : list.current;
-  saveHosts({ hosts, current });
+  saveHosts({ hosts, current, recent: list.recent?.filter(previous => previous !== id) });
   dropKeys(key => key.endsWith(`@${id}`));
   if (currentHost?.id === id) reopen(current || undefined);
 }

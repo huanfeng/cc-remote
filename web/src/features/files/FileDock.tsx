@@ -6,6 +6,7 @@ import { useBackend } from '@/backend/backend';
 import { cn } from '@/components/lib/utils';
 import { basename } from '@/domain/filePaths';
 import { t } from '@/lib/i18n';
+import { overlayHistory } from '@/lib/overlayHistory';
 import { hasFeature, useApp } from '@/store/app';
 import { AttachmentImage } from './AttachmentImageDialog';
 import { FilePane } from './FileViewer';
@@ -19,17 +20,18 @@ const DEFAULT_WIDTH = 440;
 const MIN_WIDTH = 260;
 const MAX_WIDTH = 720;
 
-// The footer is kept out of the file pane's scroll area. On a narrow
-// workspace the dock sits immediately above the footer, including with IME open.
+// The desktop dock sits beside the workspace. The mobile dock covers the workspace.
 export function FileDockLayout({ dockKey, projectCwd, mobile, children, footer, onReference }: {
   dockKey: string; projectCwd?: string; mobile: boolean; children: ReactNode; footer: ReactNode; onReference?: (reference: FileReference) => void;
 }) {
+  const store = fileDockStore(useBackend());
+  const mobileDockOpen = useStore(store, state => mobile && state.docks.get(dockKey)?.collapsed === false);
   return (
     <div className="@container/file-dock relative flex min-h-0 flex-1">
       <div className="flex w-full min-w-0 flex-col @min-[42rem]/file-dock:grid @min-[42rem]/file-dock:grid-cols-[minmax(0,1fr)_auto] @min-[42rem]/file-dock:grid-rows-[minmax(0,1fr)_auto]">
-        <div className="relative col-start-1 row-start-1 flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
+        <div inert={mobileDockOpen} className="relative col-start-1 row-start-1 flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
         <FileDock dockKey={dockKey} projectCwd={projectCwd} mobile={mobile} onReference={onReference} />
-        <div className="col-start-1 row-start-2 min-w-0 shrink-0">{footer}</div>
+        <div inert={mobileDockOpen} className="col-start-1 row-start-2 min-w-0 shrink-0">{footer}</div>
       </div>
     </div>
   );
@@ -58,6 +60,11 @@ function FileDock({ dockKey, projectCwd, mobile, onReference }: {
   useLayoutEffect(() => {
     if (!collapsed) activeTab.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [active, collapsed]);
+  useLayoutEffect(() => {
+    if (!mobile || collapsed !== false) return;
+    activeTab.current?.focus({ preventScroll: true });
+    return overlayHistory().add(() => store.getState().collapse(dockKey, true), -1);
+  }, [collapsed, dockKey, mobile, store]);
   if (!dock) return null;
 
   const actions = store.getState();
@@ -73,15 +80,19 @@ function FileDock({ dockKey, projectCwd, mobile, onReference }: {
   const openProjectFile = (path: string) => openTab({ kind: 'file', scope: 'project', path });
   return (
     <aside aria-label={t('File panel', '文件栏')} className={cn(
-      'relative col-start-2 row-span-2 row-start-1 min-h-0 min-w-0 flex-col border-t border-border/60 bg-background',
-      '@min-[42rem]/file-dock:h-auto @min-[42rem]/file-dock:max-w-[55cqw] @min-[42rem]/file-dock:border-t-0 @min-[42rem]/file-dock:border-l',
-      'h-[min(20rem,calc(var(--app-height,100dvh)*0.44))] @min-[42rem]/file-dock:w-(--file-dock-width)',
+      'min-h-0 min-w-0 flex-col bg-background',
+      mobile ? 'absolute inset-0 z-20 pb-safe' : [
+        'relative col-start-2 row-span-2 row-start-1 border-t border-border/60',
+        '@min-[42rem]/file-dock:h-auto @min-[42rem]/file-dock:max-w-[55cqw] @min-[42rem]/file-dock:border-t-0 @min-[42rem]/file-dock:border-l',
+        'h-[min(20rem,calc(var(--app-height,100dvh)*0.44))] @min-[42rem]/file-dock:w-(--file-dock-width)',
+      ],
       dock.collapsed ? 'hidden' : 'flex',
     )} style={{ '--file-dock-width': `${width}px` } as CSSProperties}>
-      {!dock.collapsed && <FileDockResizer width={width} onResize={setWidth} />}
+      {!mobile && !dock.collapsed && <FileDockResizer width={width} onResize={setWidth} />}
 
       <Tabs.Root value={active} onValueChange={id => actions.select(dockKey, id)} className="flex min-h-0 flex-1 flex-col">
-        <Tabs.List aria-label={t('Project and open files', '项目与已打开的文件')} className="flex h-9 shrink-0 items-stretch border-b border-border/60 bg-surface/40">
+        <div className="flex shrink-0 border-b border-border/60 bg-surface/40">
+        <Tabs.List aria-label={t('Project and open files', '项目与已打开的文件')} className="flex h-9 min-w-0 flex-1 items-stretch">
           <Tabs.Trigger value={projectFilesTab} ref={active === projectFilesTab ? activeTab : undefined}
             className={cn(triggerClass, 'shrink-0 border-r border-r-border/60 px-2.5 text-foreground-subtle hover:bg-surface-hover data-[state=active]:bg-background data-[state=active]:text-foreground')}>
             <FolderOpen className="size-4 shrink-0" aria-hidden />
@@ -118,6 +129,12 @@ function FileDock({ dockKey, projectCwd, mobile, onReference }: {
             })}
           </div>
         </Tabs.List>
+        {mobile && <button type="button" aria-label={t('Close file panel', '关闭文件栏')}
+          onClick={() => actions.collapse(dockKey, true)}
+          className="grid size-9 shrink-0 place-items-center border-l border-border/60 text-foreground-subtle hover:bg-surface-hover">
+          <X className="size-4" aria-hidden />
+        </button>}
+        </div>
 
         <Tabs.Content value={projectFilesTab} forceMount className="flex min-h-0 flex-1 flex-col overflow-hidden outline-none data-[state=inactive]:hidden focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset">
           {projectCwd && canBrowse ? (

@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
-	"path"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -66,14 +65,11 @@ func restoreProjectTextFormat(original, text string) string {
 	return text
 }
 
-// Tie the edit to the verified project directory handle. The temporary file
+// Tie the edit to the verified directory handle. The temporary file
 // and the target name are both looked up relative to this same directory.
-func editProjectDirectory(cwd, relative, local string) (*os.Root, error) {
-	parent := path.Dir(relative)
-	if parent == "." {
-		parent = ""
-	}
-	dir, _, info, err := openProjectPath(cwd, parent, true)
+func editTextDirectory(cwd, local string) (*os.Root, error) {
+	parent := filepath.Dir(local)
+	dir, _, info, err := openOrdinaryPath(cwd, parent, true)
 	if err != nil {
 		return nil, err
 	}
@@ -83,7 +79,7 @@ func editProjectDirectory(cwd, relative, local string) (*os.Root, error) {
 		return nil, err
 	}
 	defer project.Close()
-	root, err := project.OpenRoot(filepath.Dir(local))
+	root, err := project.OpenRoot(parent)
 	if err != nil {
 		return nil, err
 	}
@@ -137,14 +133,38 @@ func replaceProjectText(root *os.Root, name string, info fs.FileInfo, original [
 }
 
 func (s *Server) projectTextFile(w http.ResponseWriter, r *http.Request) {
+	s.editableTextFile(w, r, false)
+}
+
+func (s *Server) hostTextFile(w http.ResponseWriter, r *http.Request) {
+	s.editableTextFile(w, r, true)
+}
+
+func (s *Server) editableTextFile(w http.ResponseWriter, r *http.Request, host bool) {
 	l := s.lang(r)
 	session, err := s.store.Get(r.PathValue("id"))
 	if err != nil {
 		fail(w, http.StatusNotFound, l.T("Session not found", "会话不存在"))
 		return
 	}
-	relative := r.URL.Query().Get("path")
-	local, err := projectLocalPath(relative, false)
+	requested := r.URL.Query().Get("path")
+	cwd := session.Cwd
+	var local string
+	if host {
+		cwd, local, err = hostLocalPath(requested)
+		if err != nil || !localBrowserVolume(cwd) {
+			fail(w, http.StatusBadRequest, l.T("Enter an absolute path on a local drive", "请输入宿主本地磁盘上的绝对路径"))
+			return
+		}
+		for part := range strings.SplitSeq(filepath.ToSlash(local), "/") {
+			if strings.EqualFold(part, ".git") {
+				fail(w, http.StatusNotFound, l.T("The host path is unavailable", "无法打开此宿主路径"))
+				return
+			}
+		}
+	} else {
+		local, err = projectLocalPath(requested, false)
+	}
 	if err != nil {
 		if errors.Is(err, errProjectPath) {
 			fail(w, http.StatusBadRequest, l.T("Enter a path relative to the project", "请输入相对于项目的路径"))
@@ -153,7 +173,7 @@ func (s *Server) projectTextFile(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if downloadOnlyFile(relative) {
+	if downloadOnlyFile(requested) {
 		s.projectTextError(w, r, errProjectTextType)
 		return
 	}
@@ -183,7 +203,14 @@ func (s *Server) projectTextFile(w http.ResponseWriter, r *http.Request) {
 		s.projectFileMu.Lock()
 		defer s.projectFileMu.Unlock()
 	}
-	f, _, info, ok := s.projectFile(w, r, session, relative)
+	var f *os.File
+	var info fs.FileInfo
+	var ok bool
+	if host {
+		f, _, info, ok = s.openHostPath(w, r, requested, false)
+	} else {
+		f, _, info, ok = s.projectFile(w, r, session, requested)
+	}
 	if !ok {
 		return
 	}
@@ -208,7 +235,7 @@ func (s *Server) projectTextFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if text != string(original) {
-		root, err := editProjectDirectory(session.Cwd, relative, local)
+		root, err := editTextDirectory(cwd, local)
 		if err == nil {
 			err = replaceProjectText(root, filepath.Base(local), info, original, text)
 			root.Close()
@@ -233,6 +260,6 @@ func (s *Server) projectTextError(w http.ResponseWriter, r *http.Request, err er
 	case errors.Is(err, fs.ErrPermission):
 		fail(w, http.StatusForbidden, l.T("Permission denied while saving the file", "没有保存此文件的权限"))
 	default:
-		fail(w, http.StatusInternalServerError, l.T("Could not edit the project file", "无法编辑项目文件"))
+		fail(w, http.StatusInternalServerError, l.T("Could not edit the file", "无法编辑文件"))
 	}
 }

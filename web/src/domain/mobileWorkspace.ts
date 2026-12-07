@@ -23,7 +23,7 @@ export function readMobileSnapshot(raw: string | null): MobileSnapshot {
     }
     if (data.sidebarTab === 'history') empty.sidebarTab = 'history';
     if (data.historyProvider === 'codex') empty.historyProvider = 'codex';
-    if (data.scroll && typeof data.scroll === 'object') for (const [key, value] of Object.entries(data.scroll).slice(0, 100)) {
+    if (data.scroll && typeof data.scroll === 'object') for (const [key, value] of Object.entries(data.scroll).slice(-100)) {
       if (typeof value === 'number' && Number.isFinite(value) && value >= 0) empty.scroll[key] = value;
     }
   } catch { /* Unknown/corrupt snapshots start at the host home. */ }

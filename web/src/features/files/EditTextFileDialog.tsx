@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 import { useBackend } from '@/backend/backend';
+import type { FileScope } from '@/backend/types';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
@@ -9,8 +10,8 @@ import { SurfaceShell } from '@/features/dialogs/SurfaceShell';
 import { t } from '@/lib/i18n';
 import { MAX_EDIT_BYTES } from './fileView';
 
-export function EditTextFileDialog({ sessionId, path, mobile, onClose, onSaved }: {
-  sessionId: string; path: string; mobile: boolean; onClose(): void; onSaved(): void;
+export function EditTextFileDialog({ sessionId, path, scope, mobile, onClose, onSaved }: {
+  sessionId: string; path: string; scope: FileScope; mobile: boolean; onClose(): void; onSaved(): void;
 }) {
   const backend = useBackend();
   const formId = useId();
@@ -24,14 +25,14 @@ export function EditTextFileDialog({ sessionId, path, mobile, onClose, onSaved }
 
   useEffect(() => {
     const abort = new AbortController();
-    backend.readProjectText(sessionId, path, abort.signal).then(file => {
+    backend.readProjectText(sessionId, path, abort.signal, scope).then(file => {
       if (abort.signal.aborted) return;
       const initial = file.text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
       setText(initial);
       setSnapshot({ revision: file.revision, initial });
     }, err => { if (!abort.signal.aborted) setError(errorMessage(err)); });
     return () => abort.abort();
-  }, [backend, path, sessionId]);
+  }, [backend, path, scope, sessionId]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -50,7 +51,7 @@ export function EditTextFileDialog({ sessionId, path, mobile, onClose, onSaved }
     setSaving(true);
     setError('');
     try {
-      await backend.saveProjectText(sessionId, path, snapshot.revision, text);
+      await backend.saveProjectText(sessionId, path, snapshot.revision, text, scope);
       onSaved();
       onClose();
       toast(t('File saved', '文件已保存'), { variant: 'success' });

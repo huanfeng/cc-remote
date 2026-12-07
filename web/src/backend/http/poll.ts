@@ -47,6 +47,7 @@ export function poll(run: () => Promise<void>, intervalMs: number, o: PollOption
   }
   const onVisibility = () => { if (!pageHidden()) void tick(); };
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibility);
+  if (o.pauseHidden && typeof window !== 'undefined') window.addEventListener('online', onVisibility);
   void tick();
   return {
     now: () => { void tick(); },
@@ -54,6 +55,7 @@ export function poll(run: () => Promise<void>, intervalMs: number, o: PollOption
       stopped = true;
       clearTimeout(timer);
       if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibility);
+      if (o.pauseHidden && typeof window !== 'undefined') window.removeEventListener('online', onVisibility);
     },
   };
 }

@@ -1,4 +1,4 @@
-import { useApp, select, type Surface } from '@/store/app';
+import { useApp, type Surface } from '@/store/app';
 import { currentHost, hostKey, loadHosts } from '@/lib/hosts';
 import { readMobileSnapshot } from '@/domain/mobileWorkspace';
 import { overlayHistory, installLocalOverlayHistory } from '@/lib/overlayHistory';
@@ -15,8 +15,6 @@ export function installMobilePage() {
   if (saved.surface?.type === 'settings' && saved.surface.section && !settings.includes(saved.surface.section)) saved.surface = null;
   useApp.setState({ sidebarTab: saved.sidebarTab, historyProvider: saved.historyProvider, surface: saved.surface as Surface });
   window.dispatchEvent(new HashChangeEvent('hashchange'));
-  const routes = [location.hash || '#/'];
-  window.addEventListener('hashchange', () => { if (routes.at(-1) !== location.hash) routes.push(location.hash); });
   let timer = 0;
   const flush = () => {
     clearTimeout(timer);
@@ -39,31 +37,42 @@ export function installMobilePage() {
     if (element.hasAttribute('data-mobile-scroll')) return `${location.hash}:${useApp.getState().surface?.type || ''}:${element.getAttribute('data-mobile-scroll')}`;
     return '';
   };
+  const pendingScroll = new Map(Object.entries(saved.scroll));
+  document.addEventListener('touchmove', event => {
+    if (event.target instanceof Element) {
+      const scroller = event.target.closest('[data-mobile-scroll]');
+      if (scroller) pendingScroll.delete(scrollKey(scroller));
+    }
+  }, { capture: true, passive: true });
   document.addEventListener('scroll', event => {
     const target = event.target;
     if (!(target instanceof HTMLElement)) return;
     const id = scrollKey(target);
-    if (id) { saved.scroll[id] = target.scrollTop; changed(); }
+    if (id && !pendingScroll.has(id)) {
+      delete saved.scroll[id];
+      saved.scroll[id] = target.scrollTop;
+      changed();
+    }
   }, true);
   // Restore after asynchronous transcript/status content arrives, without fighting user scroll.
-  const restored = new WeakSet<Element>();
-  const originalScroll = { ...saved.scroll };
-  const observer = new MutationObserver(() => {
+  const restoreScroll = () => {
     for (const element of document.querySelectorAll<HTMLElement>('[data-mobile-scroll]')) {
-      const value = originalScroll[scrollKey(element)];
-      if (!restored.has(element) && value !== undefined && element.scrollHeight - element.clientHeight >= value) { element.scrollTop = value; restored.add(element); }
+      const id = scrollKey(element);
+      const value = pendingScroll.get(id);
+      if (value !== undefined && element.clientHeight > 0 && element.scrollHeight - element.clientHeight >= value) {
+        pendingScroll.delete(id);
+        element.scrollTop = value;
+      }
     }
-  });
+  };
+  const observer = new MutationObserver(restoreScroll);
   observer.observe(document.body, { subtree: true, childList: true });
+  document.addEventListener('visibilitychange', restoreScroll);
   window.__CC_MOBILE_FLUSH__ = flush;
   window.__CC_MOBILE_BACK__ = () => {
     if (overlayHistory().dismiss()) return true;
     if (useApp.getState().drawerOpen) { useApp.getState().set({ drawerOpen: false }); return true; }
-    if (routes.length > 1) {
-      routes.pop(); history.replaceState(null, '', location.pathname + location.search + routes.at(-1));
-      window.dispatchEvent(new HashChangeEvent('hashchange')); return true;
-    }
-    if (useApp.getState().selection) { select(null); return true; }
+    flush();
     return false;
   };
 }

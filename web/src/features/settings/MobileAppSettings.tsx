@@ -19,7 +19,7 @@ export function MobileAppSettings({ open, onOpenChange }: { open: boolean; onOpe
   const hideAddressesLabel = t('Hide server addresses', '隐藏服务器地址');
   return (
     <SurfaceShell open={open} onOpenChange={onOpenChange} mobile
-      title={t('Android app settings', 'Android 应用设置')} bodyClassName="space-y-6">
+      title={t('App settings', '应用设置')} bodyClassName="space-y-6">
       <Section title={t('Appearance', '外观')}>
         <GroupCard>
           <Row label={themeLabel} control={<SimpleSelect value={theme} ariaLabel={themeLabel}

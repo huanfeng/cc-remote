@@ -44,6 +44,18 @@ export function hostDirectoryParent(path: string): string | undefined {
   if (directory) return directory.slice(0, directory.lastIndexOf('/')) || '/';
 }
 
+/** Breadcrumbs for the canonical local paths reported by the host. */
+export function hostDirectoryCrumbs(path: string): { path: string; label: string }[] {
+  const root = /^(?:[A-Za-z]:[\\/]|\/(?!\/))/.exec(path)?.[0];
+  if (!root) return [];
+  const names = path.slice(root.length).split(root === '/' ? /\// : /[\\/]/).filter(Boolean);
+  const slashRoot = root.replace('\\', '/');
+  return [
+    { path: slashRoot, label: slashRoot },
+    ...names.map((label, index) => ({ path: slashRoot + names.slice(0, index + 1).join('/'), label })),
+  ];
+}
+
 function lineOf(suffix: string | undefined): number | undefined {
   const match = suffix && /\d+/.exec(suffix);
   return match ? Number(match[0]) : undefined;

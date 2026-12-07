@@ -149,7 +149,11 @@ export function MobileWorkspace() {
         title={shownName(list.hosts.find(h => h.id === id) || { id, url: id, token: '' })}
         sandbox="allow-scripts allow-same-origin allow-forms allow-downloads"
         src={`./index.html?mobile-host=1&host=${encodeURIComponent(id)}${import.meta.env.DEV && new URLSearchParams(location.search).has('mock') ? '&mock=1' : ''}`} className="absolute inset-0 h-full w-full border-0" style={{ display: id === active ? 'block' : 'none' }}
-        onLoad={event => { const frame = event.currentTarget; if (frame.contentWindow) frame.contentWindow.__CC_MOBILE_ACTIVE__ = id === active; }} />)}
+        onLoad={event => {
+          const frame = event.currentTarget;
+          if (frame.contentWindow) frame.contentWindow.__CC_MOBILE_ACTIVE__ = id === active && !document.hidden;
+          frame.contentDocument?.dispatchEvent(new Event('visibilitychange'));
+        }} />)}
     </main>
     <HostFormDialog open={!!form} onOpenChange={open => { if (!open) setForm(undefined); }} editing={form?.editing} mobile />
     <ConfirmDialog open={!!removing} onOpenChange={open => { if (!open) setRemoving(undefined); }}
