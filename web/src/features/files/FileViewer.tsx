@@ -117,15 +117,18 @@ export function FilePane({ sessionId, entry, mobile, initialSource, onBack, onOp
 
   const cwd = useApp(state => state.sessions.find(session => session.id === sessionId)?.cwd) ?? '';
   const canEditText = useApp(state => hasFeature(state.info, 'project-text-edit'));
-  const [editing, setEditing] = useState<string>();
+  const canEditHostText = useApp(state => hasFeature(state.info, 'host-text-edit'));
+  const [editing, setEditing] = useState<{ path: string; scope: 'project' | 'host' }>();
   const file = loaded?.file;
   const shownPath = file?.path || requested;
   const referencePath = entry.scope === 'project' ? requested : shownPath;
   const name = basename(shownPath);
   const kind = file ? viewKind(file) : undefined;
   const text = kind === 'binary' || kind === 'too-large' ? undefined : file?.text;
-  const editPath = entry.scope !== 'host' && canEditText && text !== undefined && (file?.size ?? text.length) <= MAX_EDIT_BYTES
-    ? entry.scope === 'project' ? requested : projectRelativeFile(cwd, shownPath)
+  const projectPath = entry.scope === 'project' ? requested : projectRelativeFile(cwd, shownPath);
+  const editTarget = text === undefined || (file?.size ?? text.length) > MAX_EDIT_BYTES ? undefined
+    : canEditText && projectPath ? { path: projectPath, scope: 'project' as const }
+    : canEditHostText && file && isAbsoluteLocalPath(file.path) ? { path: file.path, scope: 'host' as const }
     : undefined;
   const fileSize = file?.size === undefined ? undefined : formatBytes(file.size);
   const large = !!file?.text && Math.max(file.size ?? 0, file.text.length) > MAX_RENDER_BYTES;
@@ -250,8 +253,8 @@ export function FilePane({ sessionId, entry, mobile, initialSource, onBack, onOp
           </div>
         )}
         {text !== undefined && <CopyButton text={text} label={t('Copy file contents', '复制文件内容')} size="icon-md" className={iconClass} />}
-        {editPath && <ViewerIconButton label={t('Edit file', '编辑文件')} className={iconClass}
-          onClick={() => setEditing(editPath)}><Pencil /></ViewerIconButton>}
+        {editTarget && <ViewerIconButton label={t('Edit file', '编辑文件')} className={iconClass}
+          onClick={() => setEditing(editTarget)}><Pencil /></ViewerIconButton>}
         <PathMenu path={shownPath} onOpenFile={canOpenFile ? () => setConfirmPath(shownPath) : undefined} />
         {onReference && file && <ViewerIconButton label={t('Reference file path in chat', '引用文件路径到对话')} className={iconClass}
           onClick={() => onReference({ path: referencePath })}><MessageSquarePlus aria-hidden /></ViewerIconButton>}
@@ -267,7 +270,7 @@ export function FilePane({ sessionId, entry, mobile, initialSource, onBack, onOp
         </>}
       </header>
       <div className="relative min-h-0 flex-1">{body}</div>
-      {editing && <EditTextFileDialog sessionId={sessionId} path={editing} mobile={mobile}
+      {editing && <EditTextFileDialog sessionId={sessionId} {...editing} mobile={mobile}
         onClose={() => setEditing(undefined)} onSaved={() => setAttempt(value => value + 1)} />}
       <ConfirmDialog open={canOpenFile && confirmPath === shownPath} busy={opening}
         onOpenChange={open => { if (!open && !opening) setConfirmPath(undefined); }}

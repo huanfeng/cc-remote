@@ -1,5 +1,5 @@
 // Conversation header. Desktop: controls wrap below the title in narrow panes.
-// Phone: back/menu, title + status, and the usage orb; the rest moves into ⋯.
+// Phone: server switcher or back, sessions, title + status, and the usage orb.
 import { useState } from 'react';
 import {
   ChevronLeft, FolderOpen, GitBranch, ListTree, LogOut, Menu, MessageSquare, MoreHorizontal, PanelLeftOpen, PanelRightClose, PanelRightOpen, Search, Server, Square, SquareTerminal,
@@ -32,7 +32,8 @@ import { useProjectShellWorkspace } from '@/features/projectShell/ProjectShellWo
 import { projectShellShortcutLabel } from '@/features/projectShell/projectShellKeys';
 import { projectShellCounts } from '@/features/projectShell/projectShellStatus';
 import { useForkConversation } from '@/features/conversation/useForkConversation';
-import { openMobileServerManager } from '@/features/standalone/MobileServerManagerButton';
+import { ConfirmDialog } from '@/features/dialogs/common';
+import { MobileServerManagerButton, openMobileServerManager } from '@/features/standalone/MobileServerManagerButton';
 import { MOBILE_HOST } from '@/platform/runtime';
 
 export function SessionHeader({ session, dockKey, mobile, terminalView, native }: { session: Session; dockKey: string; mobile: boolean; terminalView?: boolean; native?: boolean }) {
@@ -44,10 +45,10 @@ export function SessionHeader({ session, dockKey, mobile, terminalView, native }
   const canSearch = useApp(s => hasFeature(s.info, 'message-search'));
   const canExit = useApp(s => hasFeature(s.info, 'queueControls'));
   const [exiting, setExiting] = useState(false);
+  const [confirmBranch, setConfirmBranch] = useState(false);
   const setApp = useApp(s => s.set);
   const sidebarCollapsed = usePrefs(s => s.sidebarCollapsed);
   const toolsExpanded = usePrefs(s => s.toolsExpanded);
-  const sendKey = usePrefs(s => s.sendKey);
   const shellShortcut = usePrefs(s => s.projectShellShortcut);
   const shell = useProjectShellWorkspace();
   const shellCounts = projectShellCounts(shell.shells, session.cwd ?? '');
@@ -86,9 +87,9 @@ export function SessionHeader({ session, dockKey, mobile, terminalView, native }
     >
       {mobile ? (
         <>
-          <Button variant="ghost" size="icon-lg" aria-label={t('Back', '返回')} onClick={() => select(null)}>
+          {MOBILE_HOST ? <MobileServerManagerButton /> : <Button variant="ghost" size="icon-lg" aria-label={t('Back', '返回')} onClick={() => select(null)}>
             <ChevronLeft className="size-5" />
-          </Button>
+          </Button>}
           <Button variant="ghost" size="icon-lg" aria-label={t('Sessions', '会话')} onClick={() => setApp({ drawerOpen: true })} className="-ml-1">
             <Menu className="size-4" />
           </Button>
@@ -201,7 +202,7 @@ export function SessionHeader({ session, dockKey, mobile, terminalView, native }
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-56">
                 {MOBILE_HOST && <DropdownMenuItem onSelect={openMobileServerManager}><Server />{t('Manage servers', '服务器管理')}</DropdownMenuItem>}
-                {branch.enabled && <DropdownMenuItem disabled={branch.busy || branch.unavailable} onSelect={() => void branch.fork()}>
+                {branch.enabled && <DropdownMenuItem disabled={branch.busy || branch.unavailable} onSelect={() => setConfirmBranch(true)}>
                   <GitBranch /> {t('Branch conversation', '分支会话')}
                 </DropdownMenuItem>}
                 {!native && (
@@ -213,16 +214,12 @@ export function SessionHeader({ session, dockKey, mobile, terminalView, native }
                     )}
                     {mobile && <DropdownMenuItem onSelect={() => open({ type: 'tasks', id: session.id })}><ListTree /> {t('Tasks', '任务')}</DropdownMenuItem>}
                     <DropdownMenuItem onSelect={() => open({ type: 'session-details', id: session.id })}>{t('Session details', '会话详情')}</DropdownMenuItem>
-                    {isTerminal && <DropdownMenuItem onSelect={() => open({ type: 'attach', id: session.id })}>{t('Attach from a local terminal', '从本地终端接入')}</DropdownMenuItem>}
                     {canExit && <DropdownMenuItem disabled={exiting} onSelect={() => void exit()}>
                       <LogOut /> {t('Exit session', '退出会话')}
                     </DropdownMenuItem>}
                     <DropdownMenuSeparator />
                     <DropdownMenuCheckboxItem checked={toolsExpanded} onCheckedChange={v => setPrefs({ toolsExpanded: !!v })}>
                       {t('Expand tool calls', '展开工具调用')}
-                    </DropdownMenuCheckboxItem>
-                    <DropdownMenuCheckboxItem checked={sendKey === 'mod-enter'} onCheckedChange={v => setPrefs({ sendKey: v ? 'mod-enter' : 'enter' })}>
-                      {t('Send with Ctrl+Enter', '用 Ctrl+Enter 发送')}
                     </DropdownMenuCheckboxItem>
                   </>
                 )}
@@ -231,6 +228,15 @@ export function SessionHeader({ session, dockKey, mobile, terminalView, native }
           )}
         </div>
       </div>
+      <ConfirmDialog
+        open={confirmBranch}
+        onOpenChange={setConfirmBranch}
+        title={t('Branch this conversation?', '为当前会话创建分支？')}
+        description={t('Create a separate conversation from the current history.', '基于当前对话记录创建一个独立会话。')}
+        confirmLabel={t('Create branch', '创建分支')}
+        confirmDisabled={!branch.enabled || branch.unavailable || branch.busy}
+        onConfirm={() => { setConfirmBranch(false); void branch.fork(); }}
+      />
     </header>
   );
 }

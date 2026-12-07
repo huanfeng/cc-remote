@@ -25,7 +25,6 @@ export type Surface =
   | { type: 'project-file-search'; id: string }
   | { type: 'palette' }
   | { type: 'session-search'; id: string; native?: Provider }
-  | { type: 'attach'; id: string }
   | null;
 
 export type SettingsSection = 'claude' | 'codex' | 'suppliers' | 'defaults' | 'oauth' | 'host' | 'browser' | 'computer' | 'about';

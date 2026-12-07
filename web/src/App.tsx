@@ -115,7 +115,25 @@ function HostApp() {
       if (STANDALONE) void relocateHost().then(moved => { if (live && typeof moved === 'string') show(moved); });
       timer = window.setTimeout(() => useConnection.getState().retry(), RETRY_MS);
     });
-    return () => { live = false; window.clearTimeout(timer); };
+    const retryOnResume = () => {
+      if (timer && !document.hidden && window.__CC_MOBILE_ACTIVE__ !== false) {
+        window.clearTimeout(timer);
+        timer = 0;
+        useConnection.getState().retry();
+      }
+    };
+    if (MOBILE_HOST) {
+      window.addEventListener('online', retryOnResume);
+      document.addEventListener('visibilitychange', retryOnResume);
+    }
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+      if (MOBILE_HOST) {
+        window.removeEventListener('online', retryOnResume);
+        document.removeEventListener('visibilitychange', retryOnResume);
+      }
+    };
   }, [backend, attempt]);
 
   if (phase === 'ready' && backend) return <Connected backend={backend} />;

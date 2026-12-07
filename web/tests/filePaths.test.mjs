@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { absoluteDirs, dirname, fileKind, headingSlug, hostDirectoryParent, languageOf, parseFileHref, pathInCode, rehypeHostImages, relativeTarget, remarkFilePaths, splitPaths } from '../src/domain/filePaths.ts';
+import { absoluteDirs, dirname, fileKind, headingSlug, hostDirectoryCrumbs, hostDirectoryParent, languageOf, parseFileHref, pathInCode, rehypeHostImages, relativeTarget, remarkFilePaths, splitPaths } from '../src/domain/filePaths.ts';
 
 const paths = text => splitPaths(text).filter(item => typeof item !== 'string').map(item => item.line ? `${item.path}@${item.line}` : item.path);
 
@@ -74,6 +74,17 @@ test('UNC shares are never file links', () => {
   assert.equal(relativeTarget('\\\\evil\\share\\a.png'), undefined);
   assert.equal(relativeTarget('//evil/share/a.png'), undefined);
   assert.equal(pathInCode('\\\\evil\\share\\a.md'), undefined);
+});
+
+test('host breadcrumbs retain clickable absolute paths on POSIX and Windows', () => {
+  assert.deepEqual(hostDirectoryCrumbs('/work/a b'), [
+    { path: '/', label: '/' }, { path: '/work', label: 'work' }, { path: '/work/a b', label: 'a b' },
+  ]);
+  assert.deepEqual(hostDirectoryCrumbs(String.raw`D:\work\project`), [
+    { path: 'D:/', label: 'D:/' }, { path: 'D:/work', label: 'work' }, { path: 'D:/work/project', label: 'project' },
+  ]);
+  assert.deepEqual(hostDirectoryCrumbs(String.raw`/work/a\b`).at(-1), { path: String.raw`/work/a\b`, label: String.raw`a\b` });
+  assert.deepEqual(hostDirectoryCrumbs('//server/share'), []);
 });
 
 test('long runs of path characters are scanned in linear time', () => {

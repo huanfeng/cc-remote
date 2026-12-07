@@ -2,9 +2,10 @@
 // configuration (reported vs configured, with source), per-session overrides,
 // statistics, and deletion.
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ExternalLink, RotateCcw, Trash2 } from 'lucide-react';
+import { ExternalLink, RotateCcw, SquareTerminal, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
+import { Kbd } from '@/components/ui/kbd';
 import { cn } from '@/components/lib/utils';
 import { useBackend } from '@/backend/backend';
 import type { Preferences, Session, SessionStats } from '@/backend/types';
@@ -22,7 +23,7 @@ import { modeLabel, sessionStatusLabel, statusTone, tonePill } from '@/features/
 import { permissionLabel } from '@/features/pickers';
 import { GroupCard, InfoRow, Section, SurfaceShell } from '@/features/dialogs/SurfaceShell';
 import {
-  ConfirmDialog, CopyButton, ErrorText, SimpleSelect, errorMessage, profileLabel, profilesFor, useProfileCatalog,
+  ConfirmDialog, CopyButton, CopyField, ErrorText, SimpleSelect, errorMessage, profileLabel, profilesFor, useProfileCatalog,
 } from '@/features/dialogs/common';
 import { EffortField, ModelField, PermissionField } from '@/features/dialogs/pickers';
 import { DeleteSessionDialog } from '@/features/dialogs/DeleteSessionDialog';
@@ -104,6 +105,7 @@ function Details({ session: s, onDirty, onDeleted }: { session: Session; onDirty
             {when(s.lastConversationAt)}{s.conversationTimeEstimated && <span className="ml-1 text-foreground-subtlest">{t('(estimated)', '（估算）')}</span>}
           </InfoRow>
         </GroupCard>
+        {s.mode === 'terminal' && <LocalTerminalAttach id={s.id} />}
       </Section>
 
       <Section title={t('Identifiers', '标识')}>
@@ -163,6 +165,25 @@ function Details({ session: s, onDirty, onDeleted }: { session: Session; onDirty
 }
 
 const Muted = ({ children }: { children: ReactNode }) => <span className="text-foreground-subtlest">{children}</span>;
+
+function LocalTerminalAttach({ id }: { id: string }) {
+  const command = useApp(s => s.info?.attachCommand) || 'ccr session attach';
+  return (
+    <details className="rounded-xl border border-border/60 px-4 py-2">
+      <summary className="cursor-pointer py-1 text-ui-sm font-medium">{t('Attach from a local terminal', '从本地终端接入')}</summary>
+      <div className="flex flex-col gap-2 py-2">
+        <p className="text-ui-sm text-foreground-subtle">{t('Run this command on the host to continue in a local terminal.', '在宿主上运行下面的命令，即可在本地终端继续此会话。')}</p>
+        <div className="flex items-center gap-2">
+          <SquareTerminal className="size-4 shrink-0 text-foreground-subtle" />
+          <CopyField value={`${command} ${id}`} className="min-w-0 flex-1" />
+        </div>
+        <p className="text-ui-sm text-foreground-subtle">
+          <Kbd>Ctrl ]</Kbd> {t('detaches while the session continues running.', '可断开连接，会话继续运行。')}
+        </p>
+      </div>
+    </details>
+  );
+}
 
 function IdRow({ label, value, copyLabel }: { label: string; value: string; copyLabel?: string }) {
   return (

@@ -69,6 +69,7 @@ export function Composer({ session, transcript, mobile, referenceTarget, quoteTa
 
   const box = useRef<HTMLTextAreaElement>(null);
   const menuId = useId();
+  const sendHintId = useId();
   const fileInput = useRef<HTMLInputElement>(null);
   const composing = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -471,7 +472,11 @@ export function Composer({ session, transcript, mobile, referenceTarget, quoteTa
     : t(`Ask ${providerName(provider)} anything, @ for files, / for commands`, `向 ${providerName(provider)} 提问，@ 引用文件，/ 使用命令`);
   const sendDisabled = busy || attaching || empty || (!isCommand(trimmed) && !available);
   const sendLabel = running ? t('Queue after the current task', '当前任务完成后发送') : t('Send', '发送');
-  const keyHint = sendKey === 'enter' ? t('Enter to send · Shift+Enter for a new line', 'Enter 发送 · Shift+Enter 换行') : t('Ctrl+Enter to send', 'Ctrl+Enter 发送');
+  const sendShortcut = sendKey === 'enter' ? 'Enter' : mobile ? 'Ctrl+Enter' : 'Ctrl/⌘+Enter';
+  const sendHint = t(`${sendShortcut} to send`, `${sendShortcut} 发送`);
+  const keyHint = sendKey === 'enter'
+    ? `${sendHint} · ${t('Shift+Enter for a new line', 'Shift+Enter 换行')}`
+    : `${sendHint} · ${t('Enter for a new line', 'Enter 换行')}`;
   const iconSize = mobile ? 'icon-lg' : 'icon-md';
 
   const card = (
@@ -518,6 +523,7 @@ export function Composer({ session, transcript, mobile, referenceTarget, quoteTa
           rows={1}
           value={text}
           aria-label={t(`Message to ${providerName(provider)}`, `发送给 ${providerName(provider)} 的消息`)}
+          aria-describedby={sendHintId}
           placeholder={placeholder}
           role="combobox"
           aria-autocomplete="list"
@@ -565,7 +571,11 @@ export function Composer({ session, transcript, mobile, referenceTarget, quoteTa
           inheritLabel="" variant={mobile ? 'icon' : 'chip'} mobile={mobile} disabled={busy}
           onChange={v => void onPermission(v)}
         />
-        <div className="flex-1" />
+        <div className="min-w-0 flex-1 text-right">
+          <span id={sendHintId} title={keyHint} className="block truncate px-1 text-ui-xs text-foreground-subtlest">
+            {sendHint}
+          </span>
+        </div>
         <ContextRing reading={reading} provider={provider} mobile={mobile} />
         {(steerable || steerConfirming) && !showStop && (
           <Tooltip>

@@ -18,8 +18,8 @@ try {
       transformCallback: () => 1,
       invoke: async (command, args) => {
         window.__testCommands.push(command);
-        if (command === 'plugin:mobile|vault_read') return { value: JSON.stringify({ current: ids[0] || '', hosts }) };
-        if (command === 'plugin:mobile|vault_write') return {};
+        if (command === 'plugin:mobile|vault_read') return { value: ids.length && sessionStorage.getItem('test-host-vault') || JSON.stringify({ current: ids[0] || '', hosts }) };
+        if (command === 'plugin:mobile|vault_write') { sessionStorage.setItem('test-host-vault', args.value); return {}; }
         if (command === 'plugin:mobile|check') update = { ...update, phase: 'available', versionName: '0.2.0' };
         if (command === 'plugin:mobile|download') update = { ...update, phase: 'downloading' };
         if (command === 'plugin:mobile|status' && update.phase === 'downloading') update = { ...update, phase: 'ready', downloaded: 100, fileName: 'test.apk' };
@@ -44,17 +44,26 @@ try {
   await a.evaluate(async () => { const { useApp } = await import('/src/store/app.ts'); useApp.getState().open({ type: 'status' }); window.__identity = 'original-a'; });
   await a.waitForSelector('[role=dialog]').catch(async error => { console.error((await a.locator('body').innerText()).slice(0, 3000)); throw error; });
   let active = 'a';
-  const openServers = async () => {
+  const openSwitcher = async () => {
     const currentFrame = await frame(active);
-    await currentFrame.getByRole('button', { name: '服务器管理', exact: true }).click();
+    await currentFrame.getByRole('button', { name: '切换服务器', exact: true }).click();
+    return currentFrame.getByRole('menu', { name: '切换服务器', exact: true });
+  };
+  const openServers = async () => {
+    const menu = await openSwitcher();
+    await menu.getByRole('menuitem', { name: '服务器管理', exact: true }).click();
     return page.getByRole('dialog', { name: '服务器管理', exact: true });
   };
   const choose = async id => {
-    const manager = await openServers();
-    await manager.getByRole('button', { name: new RegExp(`^Server ${id}\\b`) }).click();
-    await manager.waitFor({ state: 'hidden' });
+    const menu = await openSwitcher();
+    await menu.getByRole('menuitem', { name: `Server ${id}`, exact: true }).click();
+    await menu.waitFor({ state: 'hidden' });
     active = id;
   };
+  let menu = await openSwitcher();
+  assert.equal(await menu.getByRole('menuitem').first().getAttribute('aria-current'), 'true');
+  assert.equal(await page.evaluate(() => window.__CC_MOBILE_BACK__()), true, 'Android back closes the anchored switcher');
+  await menu.waitFor({ state: 'hidden' });
   let manager = await openServers();
   assert.equal(await manager.getByRole('button', { name: '编辑 Server a' }).count(), 1, 'server editing remains accessible');
   assert.equal(await page.evaluate(() => window.__CC_MOBILE_BACK__()), true, 'Android back closes the manager before touching the host page');
@@ -64,6 +73,10 @@ try {
   await b.evaluate(async () => { const { useApp } = await import('/src/store/app.ts'); useApp.getState().set({ sidebarTab: 'history' }); });
   for (let n = 0; n < 10; n++) for (const id of ['c', 'a', 'b']) { await choose(id); await frame(id); }
   await choose('a');
+  menu = await openSwitcher();
+  assert.deepEqual((await menu.getByRole('menuitem').allTextContents()).slice(0, 3), ['Server a', 'Server b', 'Server c']);
+  await page.evaluate(() => window.__CC_MOBILE_BACK__());
+  await menu.waitFor({ state: 'hidden' });
   assert.equal(await a.evaluate(() => window.__identity), 'original-a');
   assert.equal(await a.evaluate(async () => (await import('/src/store/app.ts')).useApp.getState().surface.type), 'status');
   assert.equal(await b.evaluate(async () => (await import('/src/store/app.ts')).useApp.getState().sidebarTab), 'history');
@@ -75,11 +88,15 @@ try {
   await page.reload();
   const restarted = await frame('a');
   assert.equal(await restarted.evaluate(async () => (await import('/src/store/app.ts')).useApp.getState().surface.type), 'status');
+  menu = await openSwitcher();
+  assert.deepEqual((await menu.getByRole('menuitem').allTextContents()).slice(0, 3), ['Server a', 'Server d', 'Server c']);
+  await page.evaluate(() => window.__CC_MOBILE_BACK__());
+  await menu.waitFor({ state: 'hidden' });
   assert.equal(await page.evaluate(() => localStorage.getItem('cc-hosts:v1')), null, 'tokens never enter localStorage');
   const openHostSurface = type => restarted.evaluate(async type => (await import('/src/store/app.ts')).useApp.getState().open({ type }), type);
   await openHostSurface('settings');
-  await restarted.getByRole('button', { name: 'Android 应用设置', exact: true }).click();
-  let settings = page.getByRole('dialog', { name: 'Android 应用设置', exact: true });
+  await restarted.getByRole('button', { name: '应用设置', exact: true }).click();
+  let settings = page.getByRole('dialog', { name: '应用设置', exact: true });
   await settings.waitFor();
   assert.equal(await page.evaluate(() => window.__CC_MOBILE_BACK__()), true);
   await settings.waitFor({ state: 'hidden' });
@@ -105,7 +122,7 @@ try {
   await page.waitForFunction(() => window.__testCommands.includes('plugin:mobile|status'));
   manager = await openServers();
   await manager.getByRole('button', { name: /^应用设置/ }).click();
-  settings = page.getByRole('dialog', { name: 'Android 应用设置', exact: true });
+  settings = page.getByRole('dialog', { name: '应用设置', exact: true });
   assert.equal(await autoCheck().isChecked(), false, 'disabling automatic checks survives a restart');
   assert.equal(await page.evaluate(() => window.__testCommands.includes('plugin:mobile|check')), false, 'startup skips the manifest while automatic checks are disabled');
   await settings.getByRole('button', { name: '检查更新', exact: true }).click();
@@ -115,6 +132,33 @@ try {
   await page.getByRole('button', { name: '授权安装', exact: true }).click();
   await page.getByRole('button', { name: '安装更新', exact: true }).click();
   await page.waitForFunction(() => window.__testCommands.includes('system-installer'));
+  assert.equal(await page.evaluate(() => window.__CC_MOBILE_BACK__()), true);
+  await settings.waitFor({ state: 'hidden' });
+  const resumeFrame = await frame('a');
+  const resumeRoute = await resumeFrame.evaluate(async () => {
+    const { useApp, select } = await import('/src/store/app.ts');
+    const { sessions } = useApp.getState();
+    if (sessions.length < 2) throw new Error('Expected two demo sessions');
+    useApp.getState().set({ surface: null, drawerOpen: false });
+    select({ kind: 'session', id: sessions[0].id });
+    select({ kind: 'session', id: sessions[1].id });
+    return sessions[1].id;
+  });
+  await resumeFrame.getByRole('dialog').first().waitFor({ state: 'hidden' });
+  await resumeFrame.waitForFunction(id => location.hash === `#/s/${encodeURIComponent(id)}`, resumeRoute);
+  const sessionSwitcher = resumeFrame.locator('header').getByRole('button', { name: '切换服务器', exact: true });
+  const sessionSwitcherBounds = await sessionSwitcher.boundingBox();
+  assert.ok(sessionSwitcherBounds && sessionSwitcherBounds.x < 24, 'session switcher replaces the top-left back button');
+  await sessionSwitcher.click();
+  menu = resumeFrame.getByRole('menu', { name: '切换服务器', exact: true });
+  const sessionMenuBounds = await menu.boundingBox();
+  assert.ok(sessionMenuBounds && sessionMenuBounds.y < 120, 'server choices open near the top-left button');
+  assert.equal(await page.evaluate(() => window.__CC_MOBILE_BACK__()), true);
+  await menu.waitFor({ state: 'hidden' });
+  assert.equal(await page.evaluate(() => window.__CC_MOBILE_BACK__()), false, 'Android back backgrounds the app from an unobstructed session');
+  assert.equal(await resumeFrame.evaluate(() => location.hash), `#/s/${encodeURIComponent(resumeRoute)}`, 'backgrounding preserves the active session');
+  await page.reload();
+  await (await frame('a')).waitForFunction(id => location.hash === `#/s/${encodeURIComponent(id)}`, resumeRoute);
   await page.goto('http://localhost:5176/?mock=1&empty=1');
   assert.equal(await page.locator('iframe').count(), 0, 'empty workspace has no host frame');
   await page.getByRole('button', { name: '添加服务器', exact: true }).click();
@@ -122,7 +166,7 @@ try {
   assert.equal(await page.evaluate(() => window.__CC_MOBILE_BACK__()), true, 'Android back closes the initial host form');
   await page.getByRole('dialog').waitFor({ state: 'hidden' });
   await page.getByRole('button', { name: /^应用设置/ }).click();
-  await page.getByRole('dialog', { name: 'Android 应用设置' }).waitFor();
+  await page.getByRole('dialog', { name: '应用设置' }).waitFor();
   assert.deepEqual(errors, []);
   console.log('PASS: full-height mobile workspace, 30 server switches, status restoration after eviction/reload, empty workspace, native back, token isolation, device settings persistence, manual update/install fallback UI');
 } finally { await browser.close(); }

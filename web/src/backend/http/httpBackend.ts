@@ -663,12 +663,14 @@ export class HttpBackend implements Backend {
     return this.get<ProjectGitDiff>(`${this.session(id)}/project-git/diff?${new URLSearchParams({ path, stage })}`, signal);
   }
 
-  readProjectText(id: string, path: string, signal?: AbortSignal) {
-    return this.get<ProjectTextFile>(`${this.session(id)}/project-files/text?${new URLSearchParams({ path })}`, signal);
+  readProjectText(id: string, path: string, signal?: AbortSignal, scope?: FileScope) {
+    const directory = scope === 'host' ? 'host-files' : 'project-files';
+    return this.get<ProjectTextFile>(`${this.session(id)}/${directory}/text?${new URLSearchParams({ path })}`, signal);
   }
 
-  async saveProjectText(id: string, path: string, revision: string, text: string) {
-    await this.client.raw(`${this.session(id)}/project-files/text?${new URLSearchParams({ path, revision })}`, { method: 'PUT', textBody: text });
+  async saveProjectText(id: string, path: string, revision: string, text: string, scope?: FileScope) {
+    const directory = scope === 'host' ? 'host-files' : 'project-files';
+    await this.client.raw(`${this.session(id)}/${directory}/text?${new URLSearchParams({ path, revision })}`, { method: 'PUT', textBody: text });
   }
 
   private fileQuery(path: string, base?: string[], scope?: 'project') {

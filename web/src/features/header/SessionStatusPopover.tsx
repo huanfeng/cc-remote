@@ -2,7 +2,7 @@
 // runs versus what is configured, what applies from the next turn, queue,
 // background tasks, context and cost. Phones get a bottom sheet.
 import { useState, type ReactNode } from 'react';
-import { Info, SquareTerminal } from 'lucide-react';
+import { Info } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
   BottomSheet, BottomSheetContent, BottomSheetDescription, BottomSheetHeader, BottomSheetTitle, BottomSheetTrigger,
@@ -132,11 +132,6 @@ function StatusBody({ session: s, mobile, onSwitch, onDone }: { session: Session
         <Button variant="ghost" size={mobile ? 'lg' : 'sm'} className={cn('justify-start', mobile && 'h-10')} onClick={() => { onDone(); open({ type: 'session-details', id: s.id }); }}>
           <Info className="size-3.5" />{t('Session details', '会话详情')}
         </Button>
-        {terminal && (
-          <Button variant="ghost" size={mobile ? 'lg' : 'sm'} className={cn('justify-start', mobile && 'h-10')} onClick={() => { onDone(); open({ type: 'attach', id: s.id }); }}>
-            <SquareTerminal className="size-3.5" />{t('Attach from a local terminal', '从本地终端接入')}
-          </Button>
-        )}
       </div>
     </div>
   );

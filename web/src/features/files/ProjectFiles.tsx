@@ -5,7 +5,7 @@ import type { FileScope, HostFileListing, ProjectFileListing } from '@/backend/t
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
-import { basename, hostDirectoryParent } from '@/domain/filePaths';
+import { basename, hostDirectoryCrumbs, hostDirectoryParent } from '@/domain/filePaths';
 import { t } from '@/lib/i18n';
 import { ViewerIconButton } from './ViewerIconButton';
 
@@ -33,6 +33,8 @@ export function ProjectFiles({ sessionId, cwd, canBrowseHost, onOpen, onQuickOpe
   const hostPath = listing?.path ?? (request.path || cwd);
   const hostParent = listing?.parent;
   const input = address ?? hostPath;
+  const crumbs = browsingHost ? hostDirectoryCrumbs(hostPath)
+    : [{ path: '', label: root }, ...parts.map((label, index) => ({ path: parts.slice(0, index + 1).join('/'), label }))];
 
   useEffect(() => {
     if (!visible) return;
@@ -51,7 +53,7 @@ export function ProjectFiles({ sessionId, cwd, canBrowseHost, onOpen, onQuickOpe
   useEffect(() => {
     const nav = breadcrumbs.current;
     if (visible && nav) nav.scrollLeft = nav.scrollWidth;
-  }, [browsingHost, projectRequest.path, visible]);
+  }, [browsingHost, hostPath, projectRequest.path, visible]);
 
   const focusList = () => {
     if (!list.current) return;
@@ -94,28 +96,25 @@ export function ProjectFiles({ sessionId, cwd, canBrowseHost, onOpen, onQuickOpe
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex h-9 shrink-0 items-center gap-0.5 border-b border-border/60 px-1">
+      <div className="flex min-h-9 shrink-0 items-center gap-0.5 border-b border-border/60 px-1">
         <ViewerIconButton label={t('Parent folder', '上级目录')} disabled={parent === undefined} onClick={goUp}><ArrowUp aria-hidden /></ViewerIconButton>
-        {browsingHost ? (
-          <span className="min-w-0 flex-1 truncate px-1 text-ui-sm font-medium text-foreground">{t('Host folders', '宿主目录')}</span>
-        ) : <nav ref={breadcrumbs} aria-label={t('Project path', '项目路径')} className="min-w-0 flex-1 overflow-x-auto [scrollbar-width:none]">
-          <ol className="flex w-max min-w-full items-center gap-0.5 px-1 text-ui-sm text-foreground-subtle">
-            {['', ...parts].map((name, index) => {
-              const path = parts.slice(0, index).join('/');
-              const title = index === 0 ? cwd : path;
-              const label = index === 0 ? root : name;
+        <nav ref={breadcrumbs} tabIndex={0} aria-label={browsingHost ? t('Host path', '宿主路径') : t('Project path', '项目路径')}
+          className="min-w-0 flex-1 overflow-x-auto [scrollbar-width:thin]">
+          <ol className="flex w-max min-w-full items-center gap-0.5 whitespace-nowrap px-1 text-ui-sm text-foreground-subtle">
+            {crumbs.map(({ path, label }, index) => {
+              const title = !browsingHost && index === 0 ? cwd : path;
               return (
                 <li key={path} className="flex items-center gap-0.5">
                   {index > 0 && <ChevronRight className="size-3 shrink-0 text-foreground-subtlest" aria-hidden />}
-                  {index === parts.length
-                    ? <span aria-current="location" title={title} className="max-w-44 truncate px-1 font-medium text-foreground">{label}</span>
+                  {index === crumbs.length - 1
+                    ? <span aria-current="location" title={title} className="px-1 font-medium text-foreground">{label}</span>
                     : <button type="button" title={title} onClick={() => navigate(path)}
-                      className="max-w-40 truncate rounded px-1 py-0.5 hover:bg-surface-hover hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring">{label}</button>}
+                      className="rounded px-1 py-0.5 hover:bg-surface-hover hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring">{label}</button>}
                 </li>
               );
             })}
           </ol>
-        </nav>}
+        </nav>
         {browsingHost ? (
           <Button type="button" variant="ghost" size="sm" aria-label={projectRootLabel}
             onClick={returnToProject} className="shrink-0 gap-1 px-2 text-foreground-subtle hover:text-foreground">

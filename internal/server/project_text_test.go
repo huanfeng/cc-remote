@@ -104,3 +104,55 @@ func TestEditProjectText(t *testing.T) {
 		t.Fatalf("outside file changed: %q, %v", got, err)
 	}
 }
+
+func TestEditHostTextOutsideProject(t *testing.T) {
+	_, host, st := setup(t, nil)
+	session, err := st.Create("test", t.TempDir(), "test-native", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "outside.txt")
+	const original = "outside\r\n"
+	if err := os.WriteFile(file, []byte(original), 0600); err != nil {
+		t.Fatal(err)
+	}
+	base := "/api/sessions/" + session.ID + "/host-files/text"
+	target := base + "?path=" + url.QueryEscape(file)
+	code, body := request(t, host, "GET", target, nil, testToken)
+	var loaded struct{ Text, Revision string }
+	if code != 200 || json.Unmarshal(body, &loaded) != nil || loaded.Text != original || loaded.Revision != textRevision([]byte(original)) {
+		t.Fatalf("read = %d %s", code, body)
+	}
+	put := func(target, token string) int {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodPut, host.URL+target+"&revision="+loaded.Revision, strings.NewReader("edited\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		resp, err := host.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		return resp.StatusCode
+	}
+	if code := put(target, "invalid"); code != http.StatusUnauthorized {
+		t.Fatalf("unauthorized save = %d", code)
+	}
+	if code := put(target, testToken); code != http.StatusNoContent {
+		t.Fatalf("save = %d", code)
+	}
+	if code := put(target, testToken); code != http.StatusConflict {
+		t.Fatalf("stale save = %d", code)
+	}
+	if got, err := os.ReadFile(file); err != nil || string(got) != "edited\r\n" {
+		t.Fatalf("on disk = %q, %v", got, err)
+	}
+	link := filepath.Join(t.TempDir(), "linked.txt")
+	if err := os.Symlink(file, link); err == nil {
+		if code := put(base+"?path="+url.QueryEscape(link), testToken); code != http.StatusNotFound {
+			t.Fatalf("save through symlink = %d", code)
+		}
+	}
+}
