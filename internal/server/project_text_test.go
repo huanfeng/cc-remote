@@ -111,7 +111,11 @@ func TestEditHostTextOutsideProject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	file := filepath.Join(t.TempDir(), "outside.txt")
+	outsideDir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(outsideDir, "outside.txt")
 	const original = "outside\r\n"
 	if err := os.WriteFile(file, []byte(original), 0600); err != nil {
 		t.Fatal(err)
@@ -149,7 +153,7 @@ func TestEditHostTextOutsideProject(t *testing.T) {
 	if got, err := os.ReadFile(file); err != nil || string(got) != "edited\r\n" {
 		t.Fatalf("on disk = %q, %v", got, err)
 	}
-	link := filepath.Join(t.TempDir(), "linked.txt")
+	link := filepath.Join(outsideDir, "linked.txt")
 	if err := os.Symlink(file, link); err == nil {
 		if code := put(base+"?path="+url.QueryEscape(link), testToken); code != http.StatusNotFound {
 			t.Fatalf("save through symlink = %d", code)
