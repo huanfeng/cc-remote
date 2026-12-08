@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUp, ChevronRight, FileText, Folder, FolderOpen, HardDrive, RefreshCw, Search } from 'lucide-react';
+import { cn } from '@/components/lib/utils';
 import { useBackend } from '@/backend/backend';
 import type { FileScope, HostFileListing, ProjectFileListing } from '@/backend/types';
 import { Button } from '@/components/ui/button';
@@ -13,8 +14,8 @@ type DirectoryRequest = { path: string };
 type DirectoryListing = ProjectFileListing & Partial<Pick<HostFileListing, 'path' | 'parent'>>;
 type DirectoryResult = { request: DirectoryRequest } & ({ listing: DirectoryListing } | { error: string });
 
-export function ProjectFiles({ sessionId, cwd, canBrowseHost, onOpen, onQuickOpen, visible }: {
-  sessionId: string; cwd: string; canBrowseHost: boolean; onOpen: (path: string, scope: FileScope) => void;
+export function ProjectFiles({ sessionId, cwd, mobile, canBrowseHost, onOpen, onQuickOpen, visible }: {
+  sessionId: string; cwd: string; mobile: boolean; canBrowseHost: boolean; onOpen: (path: string, scope: FileScope) => void;
   onQuickOpen?: () => void; visible: boolean;
 }) {
   const backend = useBackend();
@@ -93,13 +94,16 @@ export function ProjectFiles({ sessionId, cwd, canBrowseHost, onOpen, onQuickOpe
     setHostRequest({ path: projectRequest.path ? `${cwd.replace(/[\\/]+$/, '')}/${projectRequest.path}` : '' });
   };
   const projectRootLabel = t('Back to project root', '返回项目根目录');
+  const browseHostLabel = t('Browse host folders', '浏览宿主目录');
+  const toolbarButtonClass = mobile ? 'h-11 w-9 shrink-0' : undefined;
+  const crumbClass = mobile ? 'max-w-[85cqw] truncate' : undefined;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex min-h-9 shrink-0 items-center gap-0.5 border-b border-border/60 px-1">
-        <ViewerIconButton label={t('Parent folder', '上级目录')} disabled={parent === undefined} onClick={goUp}><ArrowUp aria-hidden /></ViewerIconButton>
+        <ViewerIconButton label={t('Parent folder', '上级目录')} disabled={parent === undefined} onClick={goUp} className={toolbarButtonClass}><ArrowUp aria-hidden /></ViewerIconButton>
         <nav ref={breadcrumbs} tabIndex={0} aria-label={browsingHost ? t('Host path', '宿主路径') : t('Project path', '项目路径')}
-          className="min-w-0 flex-1 overflow-x-auto [scrollbar-width:thin]">
+          className={cn('min-w-0 flex-1 overflow-x-auto [scrollbar-width:thin]', mobile && '@container [scrollbar-width:none]')}>
           <ol className="flex w-max min-w-full items-center gap-0.5 whitespace-nowrap px-1 text-ui-sm text-foreground-subtle">
             {crumbs.map(({ path, label }, index) => {
               const title = !browsingHost && index === 0 ? cwd : path;
@@ -107,28 +111,32 @@ export function ProjectFiles({ sessionId, cwd, canBrowseHost, onOpen, onQuickOpe
                 <li key={path} className="flex items-center gap-0.5">
                   {index > 0 && <ChevronRight className="size-3 shrink-0 text-foreground-subtlest" aria-hidden />}
                   {index === crumbs.length - 1
-                    ? <span aria-current="location" title={title} className="px-1 font-medium text-foreground">{label}</span>
+                    ? <span aria-current="location" title={title} className={cn('px-1 font-medium text-foreground', crumbClass)}>{label}</span>
                     : <button type="button" title={title} onClick={() => navigate(path)}
-                      className="rounded px-1 py-0.5 hover:bg-surface-hover hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring">{label}</button>}
+                      className={cn('rounded px-1 py-0.5 hover:bg-surface-hover hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring', mobile && 'min-h-10', crumbClass)}>{label}</button>}
                 </li>
               );
             })}
           </ol>
         </nav>
-        {browsingHost ? (
+        {browsingHost ? mobile ? (
+          <ViewerIconButton label={projectRootLabel} onClick={returnToProject} className={toolbarButtonClass}><FolderOpen aria-hidden /></ViewerIconButton>
+        ) : (
           <Button type="button" variant="ghost" size="sm" aria-label={projectRootLabel}
             onClick={returnToProject} className="shrink-0 gap-1 px-2 text-foreground-subtle hover:text-foreground">
             <FolderOpen aria-hidden />{projectRootLabel}
           </Button>
         ) : <>
-          {parts.length > 0 && <ViewerIconButton label={projectRootLabel} onClick={returnToProject}><FolderOpen aria-hidden /></ViewerIconButton>}
-          {canBrowseHost && <Button type="button" variant="ghost" size="sm" aria-label={t('Browse host folders', '浏览宿主目录')}
+          {parts.length > 0 && <ViewerIconButton label={projectRootLabel} onClick={returnToProject} className={toolbarButtonClass}><FolderOpen aria-hidden /></ViewerIconButton>}
+          {canBrowseHost && (mobile ? (
+            <ViewerIconButton label={browseHostLabel} onClick={browseHost} className={toolbarButtonClass}><HardDrive aria-hidden /></ViewerIconButton>
+          ) : <Button type="button" variant="ghost" size="sm" aria-label={browseHostLabel}
             onClick={browseHost} className="shrink-0 gap-1 px-2 text-foreground-subtle hover:text-foreground">
             <HardDrive aria-hidden />{t('Host folders', '宿主目录')}
-          </Button>}
+          </Button>)}
         </>}
-        {!browsingHost && onQuickOpen && <ViewerIconButton label={t('Quick open project files (Ctrl/⌘+P)', '快速打开项目文件（Ctrl/⌘+P）')} onClick={onQuickOpen}><Search aria-hidden /></ViewerIconButton>}
-        <ViewerIconButton label={t('Refresh folder', '刷新目录')} disabled={!current} onClick={refresh}><RefreshCw aria-hidden /></ViewerIconButton>
+        {!browsingHost && onQuickOpen && <ViewerIconButton label={t('Quick open project files (Ctrl/⌘+P)', '快速打开项目文件（Ctrl/⌘+P）')} onClick={onQuickOpen} className={toolbarButtonClass}><Search aria-hidden /></ViewerIconButton>}
+        <ViewerIconButton label={t('Refresh folder', '刷新目录')} disabled={!current} onClick={refresh} className={toolbarButtonClass}><RefreshCw aria-hidden /></ViewerIconButton>
       </div>
 
       {browsingHost && <form className="flex shrink-0 items-center gap-1.5 border-b border-border/60 px-2 py-1.5"

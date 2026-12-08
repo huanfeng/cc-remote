@@ -68,12 +68,18 @@ export function SurfaceShell(props: SurfaceShellProps) {
 
 function FullFrame({ open, onOpenChange, title, description, bodyClassName, footer, actions, onBack, children }: SurfaceShellProps) {
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={onOpenChange} onBack={onBack}>
       <DialogPrimitive.Portal>
         {/* Install Radix's scroll lock for this surface when it opens over another modal. */}
         <DialogPrimitive.Overlay className="fixed inset-0 z-50" />
         <DialogPrimitive.Content
           {...(description ? {} : { 'aria-describedby': undefined })}
+          onEscapeKeyDown={event => {
+            if (onBack) {
+              event.preventDefault();
+              onBack();
+            }
+          }}
           onInteractOutside={event => event.preventDefault()}
           className="fixed inset-x-0 top-(--app-top) z-50 flex h-(--app-height) flex-col overflow-hidden bg-background pt-safe text-foreground outline-none transition-none duration-200 data-open:animate-in data-open:fade-in-0 data-open:slide-in-from-bottom-6 data-closed:animate-out data-closed:fade-out-0 data-closed:slide-out-to-bottom-6"
         >
@@ -152,21 +158,22 @@ export function GroupCard({ children, className }: { children: ReactNode; classN
 }
 
 /**
- * One aligned row: label (+ description) on the left, control on the right;
- * stacks on narrow screens. Derived from ZCode (Apache-2.0)
+ * One aligned row: label (+ description) on the left, control on the right.
+ * Simple controls can stay inline on narrow screens. Derived from ZCode (Apache-2.0)
  * settings/SettingsPageParts.tsx SettingsRow; modified by cc-remote.
  */
-export function Row({ label, description, control, children, stack, className }: {
-  label: ReactNode; description?: ReactNode; control?: ReactNode; children?: ReactNode; stack?: boolean; className?: string;
+export function Row({ label, description, control, children, stack, inline, className }: {
+  label: ReactNode; description?: ReactNode; control?: ReactNode; children?: ReactNode; stack?: boolean; inline?: boolean; className?: string;
 }) {
   return (
-    <div className={cn('border-t border-border/60 px-4 py-3 first:border-t-0', className)}>
-      <div className={cn('flex gap-x-4 gap-y-2', stack ? 'flex-col' : 'flex-col sm:flex-row sm:items-center')}>
+    <div className={cn('border-t border-border/60 px-4 py-3 first:border-t-0', inline && 'max-sm:px-3 max-sm:py-1.5', className)}>
+      <div className={cn('flex gap-x-4 gap-y-2', stack ? 'flex-col' : inline ? 'min-h-8 flex-row items-center max-sm:gap-x-2' : 'flex-col sm:flex-row sm:items-center')}>
         <div className="min-w-0 flex-1">
           <div className="text-ui-base font-medium text-foreground">{label}</div>
           {description && <div className="mt-0.5 text-ui-sm leading-5 text-foreground-subtle">{description}</div>}
         </div>
-        {control && <div className={cn('flex min-w-0 items-center gap-2', !stack && 'sm:justify-end')}>{control}</div>}
+        {control && <div className={cn('flex min-w-0 items-center gap-2', !stack && 'sm:justify-end',
+          inline && 'max-sm:max-w-[58%] max-sm:justify-end max-sm:[&>*]:min-w-0 max-sm:[&_[data-slot=select-value]]:block max-sm:[&_[data-slot=select-value]]:truncate')}>{control}</div>}
       </div>
       {children && <div className="mt-3">{children}</div>}
     </div>

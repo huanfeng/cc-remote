@@ -12,8 +12,8 @@ function DialogCloseText() {
   return intl.formatMessage({ id: "common.close" });
 }
 
-function Dialog({ ...props }: React.ComponentProps<typeof DialogPrimitive.Root>) {
-  const { depth, ...overlay } = useOverlayDialog(props);
+function Dialog({ onBack, ...props }: React.ComponentProps<typeof DialogPrimitive.Root> & { onBack?: () => void }) {
+  const { depth, ...overlay } = useOverlayDialog(props, onBack);
   return <OverlayDepth.Provider value={depth}><DialogPrimitive.Root data-slot="dialog" {...props} {...overlay} /></OverlayDepth.Provider>;
 }
 

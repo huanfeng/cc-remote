@@ -166,7 +166,12 @@ if (STANDALONE && browser && (!DESKTOP || DESKTOP_TAB) && hostURL(currentHost?.i
 /** Whether this page talks to the current host at its home-network address: the last
  * page did and found it answering (remembered per host, as the network is the device's). */
 const LAN_KEY = 'cc-lan@', LAN_LEFT_KEY = 'cc-lan-left@';
-export const onLan = !!currentHost?.lan && stored(LAN_KEY + currentHost.id) === '1';
+const prefersLan = (host: HostEntry) => !!host.lan && stored(LAN_KEY + host.id) === '1';
+export const onLan = !!currentHost && prefersLan(currentHost);
+export function notificationHostUrls(host: HostEntry) {
+  if (!host.lan || host.lan === host.url) return [host.url];
+  return prefersLan(host) ? [host.lan, host.url] : [host.url, host.lan];
+}
 
 /** This page's version (the release tag it was built from). */
 export const FRONTEND_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : 'dev';
@@ -334,12 +339,12 @@ export function reopen(id = currentHost?.id, hash = '') {
 
 /** Opens or activates a desktop server tab. In browsers, reload this page to
  * discard the previous host's state. Also remembers the default for new pages. */
-export function switchHost(id: string) {
+export function switchHost(id: string, hash = '') {
   const list = loadHosts();
   if (!list.hosts.some(x => x.id === id)) return;
   const recent = MOBILE ? recentHostIds(list, id) : undefined;
   saveHosts({ ...list, current: id, recent });
-  if (MOBILE) { mobileBridge()?.select(id); return; }
+  if (MOBILE) { mobileBridge()?.select(id, false, hash); return; }
   if (DESKTOP) {
     void import('@/platform/desktopTabs').then(({ requestDesktopHost }) => requestDesktopHost(id));
     return;

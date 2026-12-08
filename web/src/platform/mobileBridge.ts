@@ -13,7 +13,7 @@ export interface MobileBridge {
   release(owner: string): void;
   external(url: string): void;
 }
-declare global { interface Window { __CC_MOBILE__?: MobileBridge; __CC_MOBILE_ACTIVE__?: boolean; __CC_MOBILE_FLUSH__?: () => void; __CC_MOBILE_BACK__?: () => boolean } }
+declare global { interface Window { __CC_MOBILE__?: MobileBridge; __CC_MOBILE_ACTIVE__?: boolean; __CC_MOBILE_FLUSH__?: () => void; __CC_MOBILE_BACK__?: () => boolean; __CC_MOBILE_OPEN_ROUTE__?: (hash: string) => void } }
 
 export const mobileBridge = () => {
   if (!MOBILE) return undefined;

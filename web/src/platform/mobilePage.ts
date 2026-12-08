@@ -1,4 +1,4 @@
-import { useApp, type Surface } from '@/store/app';
+import { parseHash, select, useApp, type Surface } from '@/store/app';
 import { currentHost, hostKey, loadHosts } from '@/lib/hosts';
 import { readMobileSnapshot } from '@/domain/mobileWorkspace';
 import { overlayHistory, installLocalOverlayHistory } from '@/lib/overlayHistory';
@@ -31,6 +31,7 @@ export function installMobilePage() {
     if (state.surface !== previous.surface || state.sidebarTab !== previous.sidebarTab || state.historyProvider !== previous.historyProvider) changed();
   });
   window.addEventListener('hashchange', changed);
+  window.addEventListener('hashchange', () => window.parent.dispatchEvent(new Event('mobile-host-route')));
   window.addEventListener('pagehide', flush);
   document.addEventListener('visibilitychange', flush);
   const scrollKey = (element: Element) => {
@@ -69,6 +70,11 @@ export function installMobilePage() {
   observer.observe(document.body, { subtree: true, childList: true });
   document.addEventListener('visibilitychange', restoreScroll);
   window.__CC_MOBILE_FLUSH__ = flush;
+  window.__CC_MOBILE_OPEN_ROUTE__ = hash => {
+    const selection = parseHash(hash);
+    if (selection) select(selection);
+  };
+  window.parent.dispatchEvent(new CustomEvent('mobile-host-ready', { detail: currentHost?.id }));
   window.__CC_MOBILE_BACK__ = () => {
     if (overlayHistory().dismiss()) return true;
     if (useApp.getState().drawerOpen) { useApp.getState().set({ drawerOpen: false }); return true; }

@@ -1,5 +1,6 @@
 package io.github.huanfeng.ccremote.mobile
 
+import android.Manifest
 import android.app.Activity
 import android.app.DownloadManager
 import android.content.ContentValues
@@ -18,8 +19,11 @@ import android.webkit.WebView
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
+import app.tauri.PermissionState
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
+import app.tauri.annotation.Permission
+import app.tauri.annotation.PermissionCallback
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
@@ -29,6 +33,7 @@ import java.net.URL
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicReference
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -45,7 +50,7 @@ class HostConfigArgs { lateinit var value: String }
 class UpdateFileProvider : FileProvider()
 
 /** Serial worker owns update/download state. Only intents run on the UI thread. */
-@TauriPlugin
+@TauriPlugin(permissions = [Permission(alias = "notifications", strings = [Manifest.permission.POST_NOTIFICATIONS])])
 class MobilePlugin(private val activity: Activity) : Plugin(activity) {
     private val worker = Executors.newSingleThreadExecutor()
     private val prefs = activity.getSharedPreferences("cc-mobile", Context.MODE_PRIVATE)
@@ -57,8 +62,13 @@ class MobilePlugin(private val activity: Activity) : Plugin(activity) {
     private var total = 0L
     private val installed get() = activity.packageManager.getPackageInfo(activity.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
     private val manifest get() = prefs.getString("manifest", null)?.let { JSONObject(it) }
+    private val notifications = SessionNotifications(activity)
+    private val notificationTarget = AtomicReference<NotificationTarget>()
+    private var notificationWebView: WebView? = null
 
     override fun load(webView: WebView) {
+        notificationWebView = webView
+        activity.intent?.let(::onNewIntent)
         val owner = activity as? AppCompatActivity ?: return
         owner.onBackPressedDispatcher.addCallback(owner, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -67,6 +77,60 @@ class MobilePlugin(private val activity: Activity) : Plugin(activity) {
                 }
             }
         })
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        val target = notifications.takeTarget(intent) ?: return
+        notificationTarget.set(target)
+        notificationWebView?.let { webView ->
+            webView.post { webView.evaluateJavascript("window.dispatchEvent(new Event('mobile-notification-click'))", null) }
+        }
+    }
+
+    @Command fun notificationTakeTarget(invoke: Invoke) = invoke.resolve(JSObject().apply {
+        notificationTarget.getAndSet(null)?.let { target ->
+            put("hostId", target.hostId)
+            put("sessionId", target.sessionId)
+        }
+    })
+
+    @Command fun notificationStatus(invoke: Invoke) = invoke.resolve(notificationPermission())
+
+    @Command fun notificationRequest(invoke: Invoke) = notificationAction(invoke) {
+        val state = getPermissionState("notifications")
+        if (notifications.allowed()) invoke.resolve(notificationPermission())
+        else if (Build.VERSION.SDK_INT >= 33 && (state == PermissionState.PROMPT || state == PermissionState.PROMPT_WITH_RATIONALE)) {
+            requestPermissionForAlias("notifications", invoke, "notificationPermissionResult")
+        } else {
+            notifications.openSettings()
+            invoke.resolve(notificationPermission())
+        }
+    }
+
+    @PermissionCallback
+    private fun notificationPermissionResult(invoke: Invoke) = invoke.resolve(notificationPermission())
+
+    @Command fun notificationSettings(invoke: Invoke) = notificationAction(invoke) {
+        notifications.openSettings()
+        invoke.resolve()
+    }
+
+    @Command fun notificationShow(invoke: Invoke) = notificationAction(invoke) {
+        notifications.show(invoke.parseArgs(SessionNotificationArgs::class.java).notification)
+        invoke.resolve()
+    }
+
+    @Command fun notificationDismiss(invoke: Invoke) = notificationAction(invoke) {
+        val target = invoke.parseArgs(NotificationTargetArgs::class.java)
+        notifications.dismiss(target.hostId, target.sessionId)
+        invoke.resolve()
+    }
+
+    private fun notificationPermission() = JSObject().apply { put("allowed", notifications.allowed()) }
+
+    private fun notificationAction(invoke: Invoke, action: () -> Unit) = activity.runOnUiThread {
+        try { action() }
+        catch (failure: Exception) { invoke.reject(failure.message ?: failure.javaClass.simpleName) }
     }
     private fun state(): JSObject = JSObject().apply {
         put("phase", phase); put("currentVersion", installed.versionName)

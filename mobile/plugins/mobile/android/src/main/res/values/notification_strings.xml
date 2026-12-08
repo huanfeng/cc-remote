@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="session_notification_waiting">Needs your attention</string>
+    <string name="session_notification_done">Session completed</string>
+    <string name="session_notification_failed">Session failed</string>
+</resources>
