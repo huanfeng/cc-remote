@@ -9,7 +9,7 @@ import { overlayHistory } from '@/lib/overlayHistory';
 import { mobileBridge } from '@/platform/mobileBridge';
 import { MOBILE_HOST } from '@/platform/runtime';
 
-export function openMobileServerManager() {
+function openMobileServerManager() {
   mobileBridge()?.openServerManager();
 }
 

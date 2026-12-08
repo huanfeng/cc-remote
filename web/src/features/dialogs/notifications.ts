@@ -10,6 +10,7 @@ import { useCompletionRead } from '@/store/completionRead';
 import { hostKey } from '@/lib/hosts';
 import { attentionCounts } from '@/domain/attention';
 import { isCompletionPending } from '@/domain/completionRead';
+import { MOBILE } from '@/platform/runtime';
 
 type Seen = Parameters<typeof sessionChanges>[0];
 
@@ -20,7 +21,7 @@ export function useNotifications() {
   const seen = useRef<Seen>(new Map());
 
   useEffect(() => {
-    if (!loaded) return;
+    if (MOBILE || !loaded) return;
     // Always fold the list in, so turning notifications on later is quiet too.
     const changes = sessionChanges(seen.current, sessions);
     const prefs = usePrefs.getState().notify;

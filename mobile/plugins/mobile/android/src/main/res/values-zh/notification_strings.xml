@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="session_notification_waiting">需要你操作</string>
+    <string name="session_notification_done">会话已完成</string>
+    <string name="session_notification_failed">会话失败</string>
+</resources>

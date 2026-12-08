@@ -1,7 +1,7 @@
 /** One temporary history entry protects the route under the open dialog stack. */
 type OverlayBrowser = { history: Pick<History, 'state' | 'pushState' | 'back'>; addEventListener(type: string, listener: () => void): void };
 export class OverlayHistory {
-  private entries: { id: object; depth: number; close(): void }[] = [];
+  private entries: { id: object; depth: number; close(): void; back(): void }[] = [];
   private pending = false;
   private armed = false;
   private callbacks: (() => void)[] = [];
@@ -21,11 +21,11 @@ export class OverlayHistory {
       browser.history.back();
     }
   }
-  add(close: () => void, depth = 0) {
+  add(close: () => void, depth = 0, back = close) {
     // Let a newly opened confirmation decide whether its parent will close.
     const confirmation = this.requested !== undefined;
     if (confirmation) this.suspended = true;
-    const entry = { id: {}, depth, close };
+    const entry = { id: {}, depth, close, back };
     this.entries.push(entry);
     this.entries.sort((a, b) => a.depth - b.depth);
     this.reconcile();
@@ -48,7 +48,7 @@ export class OverlayHistory {
   dismiss() {
     const top = this.entries.at(-1);
     if (!top) return false;
-    top.close();
+    top.back();
     return true;
   }
   afterClose(callback: () => void) {

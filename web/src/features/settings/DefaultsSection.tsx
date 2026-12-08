@@ -21,15 +21,15 @@ export function DefaultsSection({ mobile, provider = 'claude' }: { mobile: boole
   return (
     <div>
       {!mobile && <SectionHeader title={provider === 'claude' ? 'Claude Code' : 'Codex'} description={t('Default supplier, model, effort and permissions for new sessions on this server.', '此服务器上新会话使用的供应商、模型、思考强度和权限。')} />}
-      <DefaultSupplier key={`s-${provider}`} provider={provider} />
-      <RemoteDefaults key={`d-${provider}`} provider={provider} />
+      <DefaultSupplier key={`s-${provider}`} provider={provider} mobile={mobile} />
+      <RemoteDefaults key={`d-${provider}`} provider={provider} mobile={mobile} />
       {provider === 'claude' && <NativeSettings mobile={mobile} />}
       {provider === 'claude' && <StatuslineSection mobile={mobile} />}
     </div>
   );
 }
 
-function DefaultSupplier({ provider }: { provider: Provider }) {
+function DefaultSupplier({ provider, mobile }: { provider: Provider; mobile: boolean }) {
   const backend = useBackend();
   const { catalog, error, reload } = useProfileCatalog();
   const [busy, setBusy] = useState(false);
@@ -46,7 +46,7 @@ function DefaultSupplier({ provider }: { provider: Provider }) {
     <>
       <GroupTitle>{t('Supplier', '供应商')}</GroupTitle>
       <GroupCard>
-        <Row
+        <Row inline={mobile}
           label={t('Supplier for new sessions', '新会话供应商')}
           description={supported
             ? t('Used by the web and by ccr when no supplier is named. Existing sessions keep theirs.', '网页和 ccr 在未指定供应商时使用。已有会话保持原供应商。')
@@ -76,7 +76,7 @@ function DefaultSupplier({ provider }: { provider: Provider }) {
   );
 }
 
-function RemoteDefaults({ provider }: { provider: Provider }) {
+function RemoteDefaults({ provider, mobile }: { provider: Provider; mobile: boolean }) {
   const backend = useBackend();
   const [saved, setSaved] = useState<Preferences>();
   const [draft, setDraft] = useState<Preferences>();
@@ -121,15 +121,15 @@ function RemoteDefaults({ provider }: { provider: Provider }) {
       ) : (
         <>
           <GroupCard>
-            <Row
+            <Row inline={mobile}
               label={provider === 'codex' ? t('Sandbox', '沙箱权限') : t('Permission mode', '权限模式')}
               description={dangerousPermission(draft.permissionMode, provider)
                 ? <span className="text-destructive">{t('Allows broad file and command access. Use only in trusted projects.', '允许广泛访问文件和执行命令，仅用于可信项目。')}</span>
                 : t('Empty follows the provider configuration.', '留空跟随提供方配置。')}
               control={<PermissionField provider={provider} value={draft.permissionMode} inheritLabel={follow} onChange={permissionMode => setDraft(d => d && { ...d, permissionMode })} />}
             />
-            <Row label={t('Model', '模型')} control={<ModelField provider={provider} value={draft.model} inheritLabel={follow} onChange={model => setDraft(d => d && { ...d, model })} />} />
-            <Row label={t('Effort', '推理强度')} control={<EffortField provider={provider} model={draft.model} value={draft.effort} inheritLabel={follow} onChange={effort => setDraft(d => d && { ...d, effort })} />} />
+            <Row inline={mobile} label={t('Model', '模型')} control={<ModelField provider={provider} value={draft.model} inheritLabel={follow} onChange={model => setDraft(d => d && { ...d, model })} />} />
+            <Row inline={mobile} label={t('Effort', '推理强度')} control={<EffortField provider={provider} model={draft.model} value={draft.effort} inheritLabel={follow} onChange={effort => setDraft(d => d && { ...d, effort })} />} />
           </GroupCard>
           {conflict && <ConflictNotice what={t('These defaults were', '这些默认值已')} onReload={() => setVersion(v => v + 1)} />}
           <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
@@ -234,15 +234,15 @@ function NativeSettings({ mobile }: { mobile: boolean }) {
                     <code className="block break-all font-mono text-ui-xs text-foreground-subtlest">{saved.path}</code>
                   </div>
                 </div>
-                <Row
+                <Row inline={mobile}
                   label={t('Default permission mode', '默认权限模式')}
                   description={dangerousPermission(draft.permissionMode, 'claude')
                     ? <span className="text-destructive">{t('Allows broad file and command access. Use only in trusted projects.', '允许广泛访问文件和执行命令，仅用于可信项目。')}</span>
                     : undefined}
                   control={<PermissionField provider="claude" value={draft.permissionMode} inheritLabel={follow} onChange={permissionMode => setDraft(d => d && { ...d, permissionMode })} />}
                 />
-                <Row label={t('Default model', '默认模型')} control={<ModelField provider="claude" value={draft.model} inheritLabel={follow} onChange={model => setDraft(d => d && { ...d, model })} />} />
-                <Row label={t('Default effort', '默认推理强度')} control={<EffortField provider="claude" model={draft.model} value={draft.effortLevel} inheritLabel={follow} onChange={effortLevel => setDraft(d => d && { ...d, effortLevel })} />} />
+                <Row inline={mobile} label={t('Default model', '默认模型')} control={<ModelField provider="claude" value={draft.model} inheritLabel={follow} onChange={model => setDraft(d => d && { ...d, model })} />} />
+                <Row inline={mobile} label={t('Default effort', '默认推理强度')} control={<EffortField provider="claude" model={draft.model} value={draft.effortLevel} inheritLabel={follow} onChange={effortLevel => setDraft(d => d && { ...d, effortLevel })} />} />
               </GroupCard>}
               <p className="mt-2 px-1 text-ui-xs text-foreground-subtlest">
                 {t('Project and organisation policies and launch flags may override these; other Claude settings are kept as they are.', '项目、组织策略及启动参数可能覆盖这些默认值；其它 Claude 配置原样保留。')}

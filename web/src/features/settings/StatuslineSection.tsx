@@ -128,7 +128,7 @@ export function StatuslineSection({ mobile = false }: { mobile?: boolean }) {
       {saved === null ? <p className="px-4 pb-3 text-ui-sm text-foreground-subtle">{t('Upgrade this host to configure the status line.', '请升级此宿主以配置状态栏。')}</p>
         : saved === undefined ? !error && <div className="p-4"><Spinner className="size-4" /></div>
         : <>
-          <Row label={t('Style', '风格')} control={<SimpleSelect value={style} onChange={v => setStyle(v as StatuslineStyle)} disabled={busy} ariaLabel={t('Status line style', '状态栏风格')} options={[
+          <Row inline={mobile} label={t('Style', '风格')} control={<SimpleSelect value={style} onChange={v => setStyle(v as StatuslineStyle)} disabled={busy} ariaLabel={t('Status line style', '状态栏风格')} options={[
             { value: 'compact', label: t('Compact', '简洁') },
             { value: 'color', label: t('Color', '彩色') },
             { value: 'multiline', label: t('Multiline', '多行') },

@@ -26,6 +26,7 @@ test('notification bridge updates unread attention on viewing without another se
     '@/lib/identity': 'export const setTitleAttention=v=>globalThis.__attentionTest.badge(v);',
     '@/store/completionRead': 'export const useCompletionRead=f=>globalThis.__attentionTest.records(f);',
     '@/lib/hosts': 'export const hostKey=id=>"host:"+id;',
+    '@/platform/runtime': 'export const MOBILE=false;',
   };
   const hook = registerHooks({ resolve(specifier, context, next) {
     if (context.parentURL?.endsWith('/notifications.ts') && mocks[specifier]) return { url: data(mocks[specifier]), shortCircuit: true };

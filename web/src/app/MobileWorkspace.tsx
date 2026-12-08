@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, LogOut, Pencil, Plus, Settings, X } from 'lucide-react';
 import { forgetAllHosts, loadHosts, removeHost, shownAddress, shownColor, shownIcon, shownName, switchHost, type HostEntry } from '@/lib/hosts';
 import { residentHosts } from '@/domain/mobileWorkspace';
@@ -10,6 +10,8 @@ import { MobileAppSettings } from '@/features/settings/MobileAppSettings';
 import { HostGlyph } from '@/features/settings/parts';
 import { Button } from '@/components/ui/button';
 import { subscribeMobileUpdates, useMobileUpdate } from '@/platform/mobileUpdate';
+import { dismissMobileNotification, subscribeMobileNotifications } from '@/platform/mobileNotifications';
+import { parseHash, selectionHash } from '@/store/app';
 import { t } from '@/lib/i18n';
 
 export function MobileWorkspace() {
@@ -22,9 +24,29 @@ export function MobileWorkspace() {
   const [removing, setRemoving] = useState<HostEntry | 'all'>();
   const [error, setError] = useState('');
   const frames = useRef(new Map<string, HTMLIFrameElement>());
+  const pendingRoutes = useRef(new Map<string, string>());
+  const visible = useRef({ active, panel, form, removing });
+  const lastViewed = useRef<{ hostId: string; sessionId: string } | undefined>(undefined);
   const signatures = useRef(new Map(list.hosts.map(h => [h.id, JSON.stringify([h.url, h.token, h.lan])])));
   const updateAvailable = useMobileUpdate(state => state.status?.phase === 'available' || state.status?.phase === 'ready');
   const [hidden, setHidden] = useHiddenAddresses();
+  const viewedSession = useCallback(() => {
+    const { active: hostId, panel, form, removing } = visible.current;
+    if (document.hidden || !hostId || panel || form || removing) return;
+    const hash = frames.current.get(hostId)?.contentWindow?.location.hash;
+    const selection = hash && parseHash(hash);
+    if (selection && selection.kind === 'session') return { hostId, sessionId: selection.id };
+  }, []);
+  const dismissViewedNotification = useCallback(() => {
+    const target = viewedSession();
+    const previous = lastViewed.current;
+    lastViewed.current = target;
+    if (target && (target.hostId !== previous?.hostId || target.sessionId !== previous?.sessionId)) dismissMobileNotification(target);
+  }, [viewedSession]);
+  useEffect(() => {
+    visible.current = { active, panel, form, removing };
+    dismissViewedNotification();
+  }, [active, panel, form, removing, dismissViewedNotification]);
   useEffect(() => subscribeMobileUpdates(), []);
   useEffect(() => {
     const sync = () => {
@@ -46,25 +68,57 @@ export function MobileWorkspace() {
       if (id && !loadHosts().hosts.some(h => h.id === id)) return;
       for (const frame of frames.current.values()) frame.contentWindow?.__CC_MOBILE_FLUSH__?.();
       if (reload) setRevisions(r => ({ ...r, [id]: (r[id] || 0) + 1 }));
-      if (hash && frames.current.get(id)?.contentWindow) frames.current.get(id)!.contentWindow!.location.hash = hash;
+      if (hash) {
+        const open = frames.current.get(id)?.contentWindow?.__CC_MOBILE_OPEN_ROUTE__;
+        if (open && !reload) open(hash);
+        else pendingRoutes.current.set(id, hash);
+      }
       setActive(id); setForm(undefined); setPanel(undefined); sync();
     };
     const failure = (event: Event) => setError(String((event as CustomEvent).detail));
     const openServers = () => setPanel('servers');
     const openAppSettings = () => setPanel('settings');
+    const openPendingRoute = (event: Event) => {
+      const id = (event as CustomEvent<string>).detail;
+      const hash = pendingRoutes.current.get(id);
+      const open = frames.current.get(id)?.contentWindow?.__CC_MOBILE_OPEN_ROUTE__;
+      if (hash && open) {
+        pendingRoutes.current.delete(id);
+        open(hash);
+      }
+      dismissViewedNotification();
+    };
     window.addEventListener('mobile-hosts', sync);
     window.addEventListener('mobile-select', select);
     window.addEventListener('mobile-error', failure);
     window.addEventListener('mobile-open-servers', openServers);
     window.addEventListener('mobile-open-app-settings', openAppSettings);
+    window.addEventListener('mobile-host-ready', openPendingRoute);
     return () => {
       window.removeEventListener('mobile-hosts', sync);
       window.removeEventListener('mobile-select', select);
       window.removeEventListener('mobile-error', failure);
       window.removeEventListener('mobile-open-servers', openServers);
       window.removeEventListener('mobile-open-app-settings', openAppSettings);
+      window.removeEventListener('mobile-host-ready', openPendingRoute);
     };
-  }, []);
+  }, [dismissViewedNotification]);
+  useEffect(() => {
+    const unsubscribe = subscribeMobileNotifications(
+      ({ hostId, sessionId }) => switchHost(hostId, selectionHash({ kind: 'session', id: sessionId })),
+      ({ hostId, sessionId }) => {
+        const target = viewedSession();
+        return target?.hostId === hostId && target.sessionId === sessionId;
+      },
+    );
+    window.addEventListener('mobile-host-route', dismissViewedNotification);
+    document.addEventListener('visibilitychange', dismissViewedNotification);
+    return () => {
+      unsubscribe();
+      window.removeEventListener('mobile-host-route', dismissViewedNotification);
+      document.removeEventListener('visibilitychange', dismissViewedNotification);
+    };
+  }, [dismissViewedNotification, viewedSession]);
   useEffect(() => {
     setResident(previous => {
       const next = residentHosts(previous, active, new Set(list.hosts.map(h => h.id)));
@@ -137,7 +191,7 @@ export function MobileWorkspace() {
         <LogOut className="size-4" />{t('Sign out of all servers…', '退出并清除所有服务器…')}
       </Button>
     </SurfaceShell>
-    {panel === 'settings' && <MobileAppSettings open onOpenChange={closePanel} />}
+    {panel === 'settings' && <MobileAppSettings open onOpenChange={closePanel} hosts={list.hosts} />}
     <main className="relative min-h-0 flex-1">
       {!active && <div className="space-y-4 p-8 text-center">
         <p>{t('Connect your first server to start.', '添加服务器后即可开始。')}</p>

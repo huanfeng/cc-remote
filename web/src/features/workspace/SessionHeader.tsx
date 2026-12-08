@@ -2,7 +2,7 @@
 // Phone: server switcher or back, sessions, title + status, and the usage orb.
 import { useState } from 'react';
 import {
-  ChevronLeft, FolderOpen, GitBranch, ListTree, LogOut, Menu, MessageSquare, MoreHorizontal, PanelLeftOpen, PanelRightClose, PanelRightOpen, Search, Server, Square, SquareTerminal,
+  ChevronLeft, FolderOpen, GitBranch, ListTree, LogOut, Menu, MessageSquare, MoreHorizontal, PanelLeftOpen, PanelRightClose, PanelRightOpen, Search, Square, SquareTerminal,
 } from 'lucide-react';
 import { useStore } from 'zustand';
 import { Button } from '@/components/ui/button';
@@ -33,7 +33,7 @@ import { projectShellShortcutLabel } from '@/features/projectShell/projectShellK
 import { projectShellCounts } from '@/features/projectShell/projectShellStatus';
 import { useForkConversation } from '@/features/conversation/useForkConversation';
 import { ConfirmDialog } from '@/features/dialogs/common';
-import { MobileServerManagerButton, openMobileServerManager } from '@/features/standalone/MobileServerManagerButton';
+import { MobileServerManagerButton } from '@/features/standalone/MobileServerManagerButton';
 import { MOBILE_HOST } from '@/platform/runtime';
 
 export function SessionHeader({ session, dockKey, mobile, terminalView, native }: { session: Session; dockKey: string; mobile: boolean; terminalView?: boolean; native?: boolean }) {
@@ -193,7 +193,7 @@ export function SessionHeader({ session, dockKey, mobile, terminalView, native }
             <TooltipContent>{filePanelLabel}</TooltipContent>
           </Tooltip>
 
-          {(!native || branch.enabled || MOBILE_HOST) && (
+          {(!native || branch.enabled) && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="ghost" size={mobile ? 'icon-lg' : 'icon-md'} aria-label={t('More', '更多')}>
@@ -201,7 +201,6 @@ export function SessionHeader({ session, dockKey, mobile, terminalView, native }
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-56">
-                {MOBILE_HOST && <DropdownMenuItem onSelect={openMobileServerManager}><Server />{t('Manage servers', '服务器管理')}</DropdownMenuItem>}
                 {branch.enabled && <DropdownMenuItem disabled={branch.busy || branch.unavailable} onSelect={() => setConfirmBranch(true)}>
                   <GitBranch /> {t('Branch conversation', '分支会话')}
                 </DropdownMenuItem>}

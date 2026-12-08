@@ -1,3 +1,3 @@
 [default]
-description = "Android updates, encrypted connection storage and configuration export for the bundled app"
-permissions = ["allow-status", "allow-check", "allow-download", "allow-install", "allow-authorize", "allow-downloads", "allow-vault-read", "allow-vault-write", "allow-export-host-config"]
+description = "Android updates, session notifications, encrypted connection storage and configuration export for the bundled app"
+permissions = ["allow-status", "allow-check", "allow-download", "allow-install", "allow-authorize", "allow-downloads", "allow-vault-read", "allow-vault-write", "allow-export-host-config", "allow-notification-status", "allow-notification-request", "allow-notification-settings", "allow-notification-show", "allow-notification-dismiss", "allow-notification-take-target"]

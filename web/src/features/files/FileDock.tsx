@@ -138,7 +138,7 @@ function FileDock({ dockKey, projectCwd, mobile, onReference }: {
 
         <Tabs.Content value={projectFilesTab} forceMount className="flex min-h-0 flex-1 flex-col overflow-hidden outline-none data-[state=inactive]:hidden focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset">
           {projectCwd && canBrowse ? (
-            <ProjectFiles sessionId={dockKey} cwd={projectCwd} canBrowseHost={canBrowseHost} visible={!dock.collapsed && active === projectFilesTab}
+            <ProjectFiles sessionId={dockKey} cwd={projectCwd} mobile={mobile} canBrowseHost={canBrowseHost} visible={!dock.collapsed && active === projectFilesTab}
               onOpen={(path, scope) => openTab({ kind: 'file', scope, path })} onQuickOpen={canQuickOpen ? () => useApp.getState().open({ type: 'project-file-search', id: dockKey }) : undefined} />
           ) : (
             <p className="px-4 py-5 text-ui-sm text-foreground-subtle">

@@ -47,6 +47,18 @@ test('a cancelled unsaved-changes confirmation cancels pending navigation', asyn
   assert.equal(navigated, false);
 });
 
+test('Back can return to an overlay parent page while route navigation still closes the overlay', () => {
+  const b = browser(), c = new OverlayHistory(b);
+  const calls = [];
+  const remove = c.add(() => { calls.push('close'); remove(); }, 0, () => calls.push('back'));
+  b.history.back(); b.flush();
+  assert.deepEqual(calls, ['back']);
+  assert.equal(c.hasOpen, true);
+  c.afterClose(() => calls.push('navigate'));
+  b.flush();
+  assert.deepEqual(calls, ['back', 'close', 'navigate']);
+});
+
 test('navigation can be requested again after cancelling a dirty confirmation', async () => {
   const b = browser(), c = new OverlayHistory(b);
   let confirmation, requests = 0;

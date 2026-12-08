@@ -13,6 +13,7 @@ import { GroupCard, Row } from '@/features/dialogs/SurfaceShell';
 import { SimpleSelect } from '@/features/dialogs/common';
 import { GroupTitle, SectionHeader } from './parts';
 import { DESKTOP } from '@/platform/desktop';
+import { MOBILE } from '@/platform/runtime';
 import { projectShellShortcut, projectShellShortcutLabel } from '@/features/projectShell/projectShellKeys';
 import { appPalettes, appPaletteLabels, appThemes, appThemeLabels, terminalPaletteLabels } from './appearanceOptions';
 
@@ -31,34 +32,36 @@ export function BrowserSection({ mobile }: { mobile: boolean }) {
 
       <GroupTitle>{t('Appearance', '外观')}</GroupTitle>
       <GroupCard>
-        <Row label={t('Theme', '主题')} stack>
+        {mobile ? <Row inline label={t('Theme', '主题')} control={<SimpleSelect value={theme} ariaLabel={t('Theme', '主题')}
+          options={appThemes.map(value => ({ value, label: appThemeLabels[value] }))}
+          onChange={value => { const next = appThemes.find(option => option === value); if (next) set({ theme: next }); }} />} /> : <Row label={t('Theme', '主题')} stack>
           <div role="radiogroup" aria-label={t('Theme', '主题')} className="grid grid-cols-3 gap-2 sm:max-w-md">
             {appThemes.map(v => (
               <ThemeCard key={v} value={v} active={theme === v} onClick={() => set({ theme: v })} />
             ))}
           </div>
-        </Row>
-        <Row
+        </Row>}
+        <Row inline={mobile}
           label={t('Colour palette', '配色')}
           control={<SimpleSelect value={palette} onChange={v => set({ palette: v === 'default' ? 'default' : 'graphite' })} ariaLabel={t('Colour palette', '配色')}
             options={appPalettes.map(value => ({ value, label: appPaletteLabels[value] }))} />}
         />
-        <Row
+        <Row inline={mobile}
           label={t('Terminal colours', '终端配色')}
           description={t('Applies to project and session terminals.', '同时应用于项目终端和会话终端。')}
           control={<div className="flex items-center gap-2">
-            <span aria-hidden className="flex h-7 items-center gap-0.5 rounded border border-border bg-terminal-bg px-1.5">
+            <span aria-hidden className="hidden h-7 shrink-0 items-center gap-0.5 rounded border border-border bg-terminal-bg px-1.5 sm:flex">
               <span className="size-1.5 rounded-full bg-terminal-fg" />
               <span className="size-1.5 rounded-full bg-terminal-green" />
               <span className="size-1.5 rounded-full bg-terminal-blue" />
               <span className="size-1.5 rounded-full bg-terminal-red" />
             </span>
-            <SimpleSelect value={terminalPalette} onChange={v => { if (isTerminalPalette(v)) set({ terminalPalette: v }); }}
+            <SimpleSelect className="max-sm:w-auto" value={terminalPalette} onChange={v => { if (isTerminalPalette(v)) set({ terminalPalette: v }); }}
               ariaLabel={t('Terminal colours', '终端配色')}
               options={terminalPalettes.map(value => ({ value, label: terminalPaletteLabels[value] }))} />
           </div>}
         />
-        <Row
+        <Row inline={mobile}
           label={t('Language', '语言')}
           description={t('Changing it reloads the page.', '切换后会重新加载页面。')}
           control={<SimpleSelect value={language} onChange={v => setLang(v === 'zh' || v === 'en' ? v : '')} ariaLabel={t('Language', '语言')}
@@ -72,13 +75,13 @@ export function BrowserSection({ mobile }: { mobile: boolean }) {
 
       <GroupTitle>{t('Input', '输入')}</GroupTitle>
       <GroupCard>
-        <Row
+        <Row inline={mobile}
           label={t('Send with', '发送键')}
           description={sendKey === 'enter' ? t('Shift+Enter starts a new line.', 'Shift+Enter 换行。') : t('Enter starts a new line.', 'Enter 换行。')}
           control={<SimpleSelect value={sendKey} onChange={v => set({ sendKey: v === 'mod-enter' ? 'mod-enter' : 'enter' })} ariaLabel={t('Send with', '发送键')}
             options={[{ value: 'enter', label: 'Enter' }, { value: 'mod-enter', label: 'Ctrl / ⌘ + Enter' }]} />}
         />
-        <Row
+        <Row inline={mobile}
           label={t('Project terminal shortcut', '项目终端快捷键')}
           description={DESKTOP ? undefined : t('Alt+F is reserved by some browsers. Use Ctrl+` or choose another shortcut.', '部分浏览器会保留 Alt+F。请使用 Ctrl+` 或选择其他快捷键。')}
           control={<SimpleSelect value={shellShortcut === 'alt-f' ? projectShellShortcut(shellShortcut, DESKTOP) : shellShortcut} onChange={v => set({ projectShellShortcut: v as ProjectShellShortcut })}
@@ -91,15 +94,17 @@ export function BrowserSection({ mobile }: { mobile: boolean }) {
               { value: 'disabled', label: t('Disabled', '禁用') },
             ] satisfies { value: ProjectShellShortcut; label: string }[])} />}
         />
-        <Row
+        <Row inline={mobile}
           label={t('Copy terminal selection automatically', '终端选中后自动复制')}
           description={t('Copies selected text when you release the mouse in a project or session terminal.', '在项目终端或会话终端用鼠标选中文字后，松开即复制。')}
           control={<Switch checked={copyOnSelect} onCheckedChange={value => set({ terminalCopyOnSelect: value })} aria-label={t('Copy terminal selection automatically', '终端选中后自动复制')} />}
         />
       </GroupCard>
 
-      <GroupTitle>{t('Notifications', '通知')}</GroupTitle>
-      <Notifications />
+      {!MOBILE && <>
+        <GroupTitle>{t('Notifications', '通知')}</GroupTitle>
+        <Notifications mobile={mobile} />
+      </>}
     </div>
   );
 }
@@ -111,7 +116,7 @@ function subscribePermission(cb: () => void) {
 }
 const permissionNow = () => (typeof Notification === 'undefined' ? 'denied' : Notification.permission);
 
-function Notifications() {
+function Notifications({ mobile }: { mobile: boolean }) {
   const set = usePrefs(s => s.set);
   const n = usePrefs(s => s.notify);
   const supported = notifySupported();
@@ -135,7 +140,7 @@ function Notifications() {
 
   return (
     <GroupCard>
-      <Row
+      <Row inline={mobile}
         label={t('System notifications', '系统通知')}
         description={!supported
           ? t('This page cannot show notifications: browsers allow them only over HTTPS (or on localhost).', '此页面无法发送通知：浏览器只允许 HTTPS（或 localhost）页面发通知。')
@@ -145,7 +150,7 @@ function Notifications() {
         control={<Switch checked={n.on && supported && !blocked} disabled={!supported || blocked} onCheckedChange={v => void toggle(v)} aria-label={t('System notifications', '系统通知')} />}
       />
       {items.map(item => (
-        <Row
+        <Row inline={mobile}
           key={item.key}
           label={<span className={cn('font-normal', !n.on && 'text-foreground-subtle')}>{item.label}</span>}
           control={<Switch size="sm" checked={n[item.key]} disabled={!n.on} onCheckedChange={v => set({ notify: { ...n, [item.key]: v } })} aria-label={item.label} />}
