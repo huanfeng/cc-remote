@@ -27,6 +27,8 @@ import { remarkCjkAutolinks } from '@/domain/autolinks';
 import { copyText } from '@/domain/clipboard';
 import { desktopSessionHash, isSessionHash } from '@/domain/conversationLinks';
 import { t } from '@/lib/i18n';
+import { BackendContext } from '@/backend/backend';
+import { openLink, opensThroughHost } from '@/lib/openLink';
 import { useHighlight } from './highlight';
 import { HostImage } from './images';
 import './markdown.css';
@@ -48,6 +50,20 @@ function MarkdownImage({ src, alt }: { src?: unknown; alt?: string }) {
   const file = typeof src === 'string' ? parseFileHref(src) || relativeTarget(src) : undefined;
   if (file) return <HostImage file={file} alt={alt} bases={bases} onOpen={open && !insideLink ? () => open(file, bases) : undefined} />;
   return typeof src === 'string' ? <img src={src} alt={alt || ''} loading="lazy" className="max-w-full rounded-lg" /> : null;
+}
+
+/** A web link. One only the host can reach opens through the host when this page is on another machine. */
+function WebLink({ href, children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) {
+  const backend = useContext(BackendContext);
+  const proxied = !!href && !!backend?.createProxyLink && opensThroughHost(href);
+  return (
+    <a {...props} href={href} target="_blank" rel="noopener noreferrer" className="text-icon-blue underline-offset-2 hover:underline"
+      data-cc-host-link={proxied ? '' : undefined}
+      title={proxied ? t('Opens through the host', '经宿主打开') : props.title}
+      onClick={proxied && backend && href ? e => { e.preventDefault(); void openLink(backend, href, 'auto'); } : undefined}>
+      {children}
+    </a>
+  );
 }
 
 export function FileLink({ file, children, className }: { file: FileRef; children: ReactNode; className?: string }) {
@@ -215,7 +231,7 @@ const components: Components = {
     if (href?.startsWith('#')) {
       return <a {...props} href={href} className="text-icon-blue hover:underline" onClick={e => { e.preventDefault(); scrollToHeading(e.currentTarget, href.slice(1)); }}>{content}</a>;
     }
-    return <a {...props} href={href} target="_blank" rel="noopener noreferrer" className="text-icon-blue underline-offset-2 hover:underline">{content}</a>;
+    return <WebLink {...props} href={href}>{content}</WebLink>;
   },
   img: ({ src, alt }) => <MarkdownImage src={src} alt={alt} />,
   code: ({ children, className, node: _n, ...props }) => {

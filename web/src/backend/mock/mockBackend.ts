@@ -584,6 +584,11 @@ export class MockBackend implements Backend {
     this.editedFiles.set(this.projectTextKey(id, path), { text, revision: nanoid() });
   }
 
+  async createProxyLink(url: string): Promise<{ path: string; expiresAt: string }> {
+    await wait(150);
+    return { path: `/p/demo/${url.replace(/^https?:\/\//, '')}`, expiresAt: new Date(Date.now() + 12 * 3600_000).toISOString() };
+  }
+
   async readFile(id: string, path: string): Promise<FileContent> {
     await wait(250);
     const edited = this.editedFiles.get(this.projectTextKey(id, path));

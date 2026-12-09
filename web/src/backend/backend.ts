@@ -144,6 +144,8 @@ export interface Backend {
   readProjectText(id: string, path: string, signal?: AbortSignal, scope?: FileScope): Promise<ProjectTextFile>;
   saveProjectText(id: string, path: string, revision: string, text: string, scope?: FileScope): Promise<void>;
   readFile(id: string, path: string, base?: string[], scope?: FileScope): Promise<FileContent>;
+  /** A host-served address (`/p/<id>/…`) that shows a host-local `url` to a page elsewhere. */
+  createProxyLink?(url: string, trusted?: boolean): Promise<{ path: string; expiresAt: string }>;
   /** Where the file a path names may actually be (other worktrees, a partial or foreign path). */
   resolveFile?(id: string, path: string, base?: string[]): Promise<ResolvedFile[]>;
   /** A one-time download URL for a file too large to read inline (POST /file/link). */
