@@ -29,3 +29,12 @@ test('terminal compaction labels only the running session', () => {
   assert.equal(sessionStatusLabel({ ...online, status: 'running', live }), 'Compacting context…');
   assert.equal(sessionStatusLabel({ ...online, status: 'interrupted', live }), 'Interrupted');
 });
+
+test('a managed session shows the warm state while its process is alive', () => {
+  assert.equal(statusTone({ mode: 'managed', warm: true, status: 'idle' }), 'terminal-idle');
+  assert.equal(sessionStatusLabel({ mode: 'managed', warm: true, status: 'idle' }), 'Idle, session still warm');
+  assert.equal(statusTone({ mode: 'managed', status: 'idle' }), 'idle');
+  assert.equal(statusTone({ mode: 'managed', warm: true, status: 'idle', activeTasks: 1 }), 'running');
+  // online only describes terminals
+  assert.equal(statusTone({ mode: 'managed', online: true, status: 'idle' }), 'idle');
+});

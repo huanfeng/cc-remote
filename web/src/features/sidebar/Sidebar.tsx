@@ -2,7 +2,7 @@
 // component is the home page (and the drawer over a conversation).
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Activity, Archive, ArchiveRestore, ChevronDown, Copy, Eraser, ExternalLink, Hash, History, Info, Link, LogOut, MoreHorizontal, Palette, PanelLeftClose, Pencil, Pin, PinOff, Plus, Search, Settings, SquareTerminal, Trash2, X,
+  Activity, Archive, ArchiveRestore, ChevronDown, Copy, Eraser, ExternalLink, Hash, History, Info, Link, LogOut, MessageSquare, MoreHorizontal, Palette, PanelLeftClose, Pencil, Pin, PinOff, Plus, Search, Settings, SquareTerminal, Trash2, X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -585,7 +585,9 @@ function SessionRow({ session, active, mobile, showFolder, now }: { session: Ses
           </span>
         </div>
         <div className="flex items-center gap-1.5 text-ui-xs text-foreground-subtlest">
-          {s.mode === 'terminal' && <SquareTerminal className="size-3 shrink-0" aria-label={t('Terminal', '终端')} />}
+          {s.mode === 'terminal'
+            ? <SquareTerminal className="size-3 shrink-0" aria-label={t('Terminal', '终端')} />
+            : <MessageSquare className="size-3 shrink-0" aria-label={t('Managed', '托管')} />}
           <span className="truncate" title={showFolder ? s.cwd : undefined}>{showFolder ? `${folderName(s.cwd)} · ${sessionMeta(s)}` : sessionMeta(s)}</span>
           {s.archived && !showFolder && <span className="shrink-0">· {t('Archived', '已归档')}</span>}
           {(tone === 'waiting' || tone === 'retrying') && <span className="shrink-0 text-warning">· {status}</span>}
