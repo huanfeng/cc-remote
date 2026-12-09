@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cc-remote/internal/engine"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -228,7 +229,7 @@ func TestCodexAccountManagedHistoryLaunch(t *testing.T) {
 	threadID := writeCodexAccountSessionHistory(t, home, t.TempDir())
 
 	started := make(chan claude.Options, 1)
-	f.server.cfg.StartCodexProcess = func(o claude.Options, h claude.ProcessHooks) (claudeProcess, error) {
+	f.server.cfg.StartCodexProcess = func(o claude.Options, h claude.ProcessHooks) (engine.Process, error) {
 		started <- o
 		return runnerStarter(func(_ context.Context, _ claude.Options, emit func(claude.Event) error) error {
 			return emit(claude.Event{Kind: "assistant", Text: "Codex reply"})

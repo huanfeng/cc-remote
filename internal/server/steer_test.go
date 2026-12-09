@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cc-remote/internal/engine"
 	"context"
 	"errors"
 	"strings"
@@ -18,7 +19,7 @@ func TestSteerConfirmationNeverDeliversWhenReceiptIsLost(t *testing.T) {
 			s, ts, _ := setup(t, nil)
 			var p *steeringProc
 			calls := 0
-			s.cfg.StartCodexProcess = func(_ claude.Options, h claude.ProcessHooks) (claudeProcess, error) {
+			s.cfg.StartCodexProcess = func(_ claude.Options, h claude.ProcessHooks) (engine.Process, error) {
 				p = &steeringProc{fakeProc: &fakeProc{hooks: h, done: make(chan struct{})}, steer: func(string) error { calls++; return nil }}
 				return p, nil
 			}
@@ -77,7 +78,7 @@ func TestCodexSteerRecordsOnceAndDoesNotConsumeQueue(t *testing.T) {
 	s, ts, st := setup(t, nil)
 	var p *steeringProc
 	calls := 0
-	s.cfg.StartCodexProcess = func(_ claude.Options, h claude.ProcessHooks) (claudeProcess, error) {
+	s.cfg.StartCodexProcess = func(_ claude.Options, h claude.ProcessHooks) (engine.Process, error) {
 		p = &steeringProc{fakeProc: &fakeProc{hooks: h, done: make(chan struct{})}, steer: func(text string) error {
 			calls++
 			if text != "focus on tests" {
@@ -121,7 +122,7 @@ func TestCodexSteerRejectionAndUnknownDelivery(t *testing.T) {
 			s, ts, st := setup(t, nil)
 			var p *steeringProc
 			calls := 0
-			s.cfg.StartCodexProcess = func(_ claude.Options, h claude.ProcessHooks) (claudeProcess, error) {
+			s.cfg.StartCodexProcess = func(_ claude.Options, h claude.ProcessHooks) (engine.Process, error) {
 				p = &steeringProc{fakeProc: &fakeProc{hooks: h, done: make(chan struct{})}, steer: func(string) error {
 					calls++
 					if uncertain {
@@ -182,7 +183,7 @@ func TestSteerBlocksConcurrentSubmissionsUntilAcknowledged(t *testing.T) {
 	var releaseOnce sync.Once
 	defer releaseOnce.Do(func() { close(release) })
 	var p *steeringProc
-	s.cfg.StartCodexProcess = func(_ claude.Options, h claude.ProcessHooks) (claudeProcess, error) {
+	s.cfg.StartCodexProcess = func(_ claude.Options, h claude.ProcessHooks) (engine.Process, error) {
 		p = &steeringProc{fakeProc: &fakeProc{hooks: h, done: make(chan struct{})}, steer: func(string) error { close(entered); <-release; return nil }}
 		return p, nil
 	}

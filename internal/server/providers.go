@@ -1,18 +1,14 @@
 package server
 
 import (
+	"cc-remote/internal/engine"
 	"net/http"
 
 	"cc-remote/internal/claude"
 	"cc-remote/internal/i18n"
 )
 
-func providerName(provider string) string {
-	if provider == "codex" {
-		return "Codex"
-	}
-	return "Claude Code"
-}
+func providerName(provider string) string { return engine.Name(provider) }
 
 func codexCommandList(l i18n.Lang) []webCommand {
 	menu := commandList(l)
@@ -34,7 +30,7 @@ func requestProvider(w http.ResponseWriter, r *http.Request) (string, bool) {
 	if p == "" {
 		p = "claude"
 	}
-	if p != "claude" && p != "codex" {
+	if !engine.Valid(p) {
 		fail(w, http.StatusBadRequest, "Invalid provider")
 		return "", false
 	}

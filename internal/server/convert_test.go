@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cc-remote/internal/engine"
 	"cc-remote/internal/claude"
 	"encoding/json"
 	"strings"
@@ -62,7 +63,7 @@ func TestConvertSessionRejectsInvalidRequests(t *testing.T) {
 func TestHandoffRidesWithFirstMessageOnly(t *testing.T) {
 	s, ts, st := setup(t, nil)
 	procs := make(chan *fakeProc, 2)
-	s.startProcess = func(o claude.Options, h claude.ProcessHooks) (claudeProcess, error) {
+	s.startProcess = func(o claude.Options, h claude.ProcessHooks) (engine.Process, error) {
 		p := &fakeProc{hooks: h, done: make(chan struct{})}
 		procs <- p
 		return p, nil

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cc-remote/internal/engine"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -67,7 +68,7 @@ func (s *Server) defaultProfileAPI(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	if req.App != "claude" && req.App != "codex" || s.cfg.DataDir == "" {
+	if !engine.Valid(req.App) || s.cfg.DataDir == "" {
 		fail(w, 400, l.T("Unsupported provider", "不支持的提供方"))
 		return
 	}

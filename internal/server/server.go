@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cc-remote/internal/engine"
 	"context"
 	"crypto/subtle"
 	"database/sql"
@@ -416,7 +417,7 @@ func (s *Server) info(w http.ResponseWriter, r *http.Request) {
 	if s.projectShellEnabled() {
 		features = slices.Concat(features, []string{"project-shell", "project-shell-tabs", "project-shell-pane-groups", "project-shell-pane-layout"})
 	}
-	respond(w, 200, map[string]any{"version": s.cfg.Version, "cwd": s.cfg.Cwd, "claudeAvailable": err == nil, "claudeVersion": version, "codexAvailable": codexErr == nil, "providers": []string{"claude", "codex"}, "attachCommand": s.cfg.AttachCommand, "restartPending": s.pendingRestart(), "language": s.language(), "name": name, "color": hex, "icon": id.Icon, "features": features})
+	respond(w, 200, map[string]any{"version": s.cfg.Version, "cwd": s.cfg.Cwd, "claudeAvailable": err == nil, "claudeVersion": version, "codexAvailable": codexErr == nil, "providers": engine.IDs(), "engines": engine.All(), "attachCommand": s.cfg.AttachCommand, "restartPending": s.pendingRestart(), "language": s.language(), "name": name, "color": hex, "icon": id.Icon, "features": features})
 }
 
 // language is the host's language (English when unset, as in tests).
@@ -499,7 +500,7 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 	if req.Provider == "" {
 		req.Provider = "claude"
 	}
-	if req.Provider != "claude" && req.Provider != "codex" {
+	if !engine.Valid(req.Provider) {
 		fail(w, 400, "Invalid session provider")
 		return
 	}

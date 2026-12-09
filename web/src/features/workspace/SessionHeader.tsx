@@ -27,6 +27,7 @@ import { PathMenu } from '@/features/files/PathMenu';
 import { fileDockStore } from '@/features/files/fileDockState';
 import { useCompletionRead } from '@/store/completionRead';
 import { displaySession } from '@/domain/completionRead';
+import { engineSupports } from '@/domain/providers';
 import { hostKey } from '@/lib/hosts';
 import { DESKTOP } from '@/platform/desktop';
 import { useProjectShellWorkspace } from '@/features/projectShell/ProjectShellWorkspace';
@@ -45,6 +46,7 @@ export function SessionHeader({ session, dockKey, mobile, terminalView, native, 
   const open = useApp(s => s.open);
   const canSearch = useApp(s => hasFeature(s.info, 'message-search'));
   const canExit = useApp(s => hasFeature(s.info, 'queueControls'));
+  const info = useApp(s => s.info);
   const [exiting, setExiting] = useState(false);
   const [confirmBranch, setConfirmBranch] = useState(false);
   const setApp = useApp(s => s.set);
@@ -222,7 +224,7 @@ export function SessionHeader({ session, dockKey, mobile, terminalView, native, 
                     <DropdownMenuItem disabled={codexTerminal} onSelect={() => open({ type: 'convert-session', id: session.id })}>
                       <Repeat /> {t('Convert session type…', '转换会话类型…')}
                     </DropdownMenuItem>
-                    {session.provider !== 'codex' && <DropdownMenuItem disabled={running || tasks > 0} onSelect={() => void switchSessionMode(backend, session.id, isTerminal ? 'managed' : 'terminal')}>
+                    {engineSupports(info, session.provider, 'modeSwitch') && <DropdownMenuItem disabled={running || tasks > 0} onSelect={() => void switchSessionMode(backend, session.id, isTerminal ? 'managed' : 'terminal')}>
                       {isTerminal ? <MessageSquare /> : <SquareTerminal />} {isTerminal ? t('Switch to managed mode', '切换为托管模式') : t('Switch to terminal mode', '切换为终端模式')}
                     </DropdownMenuItem>}
                     <DropdownMenuSeparator />

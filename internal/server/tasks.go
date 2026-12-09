@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cc-remote/internal/engine"
 	"encoding/json"
 	"net/http"
 	"slices"
@@ -102,7 +103,7 @@ func (s *Server) fillActiveTasks(xs []store.Session) {
 // sessionTasks folds a session's task events into its tasks. Takes s.mu.
 func (s *Server) sessionTasks(id string) ([]taskInfo, error) {
 	s.mu.Lock()
-	var proc claudeProcess
+	var proc engine.Process
 	if rt := s.procs[id]; rt != nil {
 		proc = rt.proc
 	}
@@ -114,7 +115,7 @@ func (s *Server) sessionTasks(id string) ([]taskInfo, error) {
 	return s.sessionTasksForRuntime(id, proc, terminalStart)
 }
 
-func (s *Server) sessionTasksForRuntime(id string, proc claudeProcess, terminalStart time.Time) ([]taskInfo, error) {
+func (s *Server) sessionTasksForRuntime(id string, proc engine.Process, terminalStart time.Time) ([]taskInfo, error) {
 	events, err := s.store.TaskEvents(id)
 	if err != nil {
 		return nil, err

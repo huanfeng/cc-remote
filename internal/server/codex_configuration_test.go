@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cc-remote/internal/engine"
 	"encoding/json"
 	"sync"
 	"testing"
@@ -25,7 +26,7 @@ func TestCodexRuntimeReportsAndSwitchesConfiguration(t *testing.T) {
 	s, ts, st := setup(t, nil)
 	x := createCodexSession(t, ts)
 	started := make(chan *configurableCodex, 2)
-	s.cfg.StartCodexProcess = func(_ claude.Options, h claude.ProcessHooks) (claudeProcess, error) {
+	s.cfg.StartCodexProcess = func(_ claude.Options, h claude.ProcessHooks) (engine.Process, error) {
 		p := &configurableCodex{fakeProc: &fakeProc{hooks: h, done: make(chan struct{})}}
 		_ = h.Event(claude.Event{Kind: "session", Payload: json.RawMessage(`{"provider":"codex","session_id":"native-thread","model":"reported-model","modelId":"reported-model","effort":"medium","permissionMode":"workspace-write"}`)})
 		started <- p
@@ -75,7 +76,7 @@ func TestCodexConfigurationSavedDuringStartup(t *testing.T) {
 	x := createCodexSession(t, ts)
 	starting, release := make(chan struct{}), make(chan struct{})
 	started := make(chan *configurableCodex, 1)
-	s.cfg.StartCodexProcess = func(_ claude.Options, h claude.ProcessHooks) (claudeProcess, error) {
+	s.cfg.StartCodexProcess = func(_ claude.Options, h claude.ProcessHooks) (engine.Process, error) {
 		close(starting)
 		<-release
 		p := &configurableCodex{fakeProc: &fakeProc{hooks: h, done: make(chan struct{})}}

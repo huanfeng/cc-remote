@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cc-remote/internal/engine"
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
@@ -334,7 +335,7 @@ func (s *Store) CreateTerminal(x Session) (Session, error) {
 }
 
 func (s *Store) createProvider(x Session) (Session, error) {
-	if x.Provider != "claude" && x.Provider != "codex" {
+	if !engine.Valid(x.Provider) {
 		return Session{}, errors.New("invalid session provider")
 	}
 	x.ID, x.Status, x.CreatedAt = ID(), "idle", now()

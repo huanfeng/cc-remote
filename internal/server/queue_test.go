@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cc-remote/internal/engine"
 	"encoding/json"
 	"errors"
 	"os"
@@ -101,7 +102,7 @@ func TestLoneMessageEntersHistoryImmediatelyAndIsNotQueued(t *testing.T) {
 
 func TestProcessStartFailureKeepsRecordedUserMessageOnce(t *testing.T) {
 	s, ts, st := setup(t, nil)
-	s.startProcess = func(claude.Options, claude.ProcessHooks) (claudeProcess, error) {
+	s.startProcess = func(claude.Options, claude.ProcessHooks) (engine.Process, error) {
 		return nil, errors.New("test startup failure")
 	}
 	x := createSession(t, ts)
@@ -158,7 +159,7 @@ func TestQueuedCodexSteerIsIdempotentAndUnknownCanBeDismissed(t *testing.T) {
 			s, ts, _ := setup(t, nil)
 			var p *steeringProc
 			calls := 0
-			s.cfg.StartCodexProcess = func(_ claude.Options, h claude.ProcessHooks) (claudeProcess, error) {
+			s.cfg.StartCodexProcess = func(_ claude.Options, h claude.ProcessHooks) (engine.Process, error) {
 				p = &steeringProc{fakeProc: &fakeProc{hooks: h, done: make(chan struct{})}, steer: func(string) error {
 					calls++
 					if outcome == "rejected" {
@@ -375,7 +376,7 @@ func TestQueuedSteerExitBeforeAcknowledgementRecordsInputOnce(t *testing.T) {
 	s, ts, st := setup(t, nil)
 	entered, release := make(chan struct{}), make(chan struct{})
 	var p *steeringProc
-	s.cfg.StartCodexProcess = func(_ claude.Options, h claude.ProcessHooks) (claudeProcess, error) {
+	s.cfg.StartCodexProcess = func(_ claude.Options, h claude.ProcessHooks) (engine.Process, error) {
 		p = &steeringProc{fakeProc: &fakeProc{hooks: h, done: make(chan struct{})}, steer: func(string) error { close(entered); <-release; return nil }}
 		return p, nil
 	}

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cc-remote/internal/engine"
 	"cc-remote/internal/claude"
 	"cc-remote/internal/store"
 	"context"
@@ -77,7 +78,7 @@ func TestProfileSwitchBusyRequiresConfirmationAndResumes(t *testing.T) {
 	installProfiles(t, s)
 	starts := make(chan claude.Options, 4)
 	processes := make(chan *fakeProc, 4)
-	s.startProcess = func(o claude.Options, h claude.ProcessHooks) (claudeProcess, error) {
+	s.startProcess = func(o claude.Options, h claude.ProcessHooks) (engine.Process, error) {
 		p := &fakeProc{hooks: h, done: make(chan struct{})}
 		starts <- o
 		processes <- p

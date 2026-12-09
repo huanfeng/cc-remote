@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cc-remote/internal/engine"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -118,12 +119,7 @@ func buildHandoff(title, fromProvider, cwd string, events []store.Event, rounds 
 	return out
 }
 
-func engineName(provider string) string {
-	if provider == "codex" {
-		return "Codex"
-	}
-	return "Claude Code"
-}
+func engineName(provider string) string { return engine.Name(provider) }
 
 // toolTarget names what a tool call acted on, from the usual input fields.
 func toolTarget(input json.RawMessage) string {

@@ -157,3 +157,14 @@ test('attachment admission uses the host limit above and below the legacy defaul
   const small = { name: 'small.bin', size: 1024 * 1024 + 1 };
   assert.deepEqual(admitFiles([small], 0, 1024 * 1024).tooLarge, [small]);
 });
+
+test('steering follows the host-declared engine capability, with a legacy fallback', () => {
+  const running = { provider: 'codex', status: 'running' };
+  assert.equal(canSteer(['codexSteer'], running), true); // legacy host: feature flag
+  assert.equal(canSteer([], running), false);
+  const caps = steer => ({ engines: [{ id: 'codex', name: 'Codex', capabilities: { steer } }] });
+  assert.equal(canSteer([], running, caps(true)), true); // declared by the host
+  assert.equal(canSteer(['codexSteer'], running, caps(false)), false);
+  assert.equal(canSteer(['codexSteer'], { provider: 'claude', status: 'running' }, caps(true)), false); // not listed
+  assert.equal(canSteer(['codexSteer'], { ...running, mode: 'terminal' }), false);
+});

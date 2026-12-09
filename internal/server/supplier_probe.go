@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cc-remote/internal/engine"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -32,7 +33,7 @@ func (s *Server) supplierProbeAPI(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &q) {
 		return
 	}
-	if (q.App != "claude" && q.App != "codex") || (q.AuthType != "apiKey" && q.AuthType != "authToken") {
+	if !engine.Valid(q.App) || (q.AuthType != "apiKey" && q.AuthType != "authToken") {
 		fail(w, 400, "Invalid application or authentication type")
 		return
 	}

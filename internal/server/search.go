@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cc-remote/internal/engine"
 	"cmp"
 	"encoding/base64"
 	"encoding/json"
@@ -57,7 +58,7 @@ type rankedHit struct {
 
 func compareHits(a, b rankedHit) int { return comparePositions(a.position, b.position) }
 
-func searchProvider(value string) bool { return value == "" || value == "claude" || value == "codex" }
+func searchProvider(value string) bool { return value == "" || engine.Valid(value) }
 
 func (s *Server) searchMessages(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()

@@ -1,4 +1,4 @@
-import type { HostInfo, NewSessionRequest, SessionMode } from '../backend/types.ts';
+import type { EngineCapabilities, EngineCapability, HostInfo, NewSessionRequest, SessionMode } from '../backend/types.ts';
 
 export type Provider = 'claude' | 'codex';
 // Missing capability fields identify legacy Claude-only hosts. Availability false still
@@ -18,6 +18,20 @@ export function codexTerminalSupport(info?: Pick<HostInfo, 'features' | 'version
 export const providerOf = (value?: { provider?: Provider }): Provider => value?.provider === 'codex' ? 'codex' : 'claude';
 export const providerName = (provider: Provider) => provider === 'codex' ? 'Codex' : 'Claude';
 export const providerQuery = (path: string, provider: Provider) => provider === 'codex' ? `${path}${path.includes('?') ? '&' : '?'}provider=codex` : path;
+
+/** What hosts older than the engine registry (no `engines` in /api/info) are known to support. */
+const LEGACY_CAPABILITIES: Record<Provider, EngineCapabilities> = {
+  claude: { steer: false, liveConfigure: false, sendNow: true, resumeCreate: true, modeSwitch: true, terminal: true, fork: true, revert: true, nativeHistory: true, suppliers: true, accounts: false },
+  codex: { steer: true, liveConfigure: true, sendNow: false, resumeCreate: false, modeSwitch: false, terminal: true, fork: true, revert: true, nativeHistory: true, suppliers: true, accounts: true },
+};
+
+/** Whether `provider` supports `capability` on this host; the host's own declaration wins over the built-in table. */
+export function engineSupports(info: Pick<HostInfo, 'engines'> | undefined, provider: string | undefined, capability: EngineCapability): boolean {
+  const declared = info?.engines?.find(e => e.id === provider);
+  if (declared) return !!declared.capabilities?.[capability];
+  if (info?.engines) return false; // a registry-aware host that does not list the engine lacks it
+  return !!LEGACY_CAPABILITIES[providerOf({ provider: provider as Provider })]?.[capability];
+}
 export const nativeListPath = (provider: Provider) => providerQuery('/api/native/sessions', provider);
 export const providerEfforts = (provider: Provider) => provider === 'codex' ? ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] : ['low', 'medium', 'high', 'xhigh', 'max'];
 export const codexPermissions = ['read-only', 'workspace-write', 'danger-full-access'];

@@ -72,6 +72,14 @@ export interface MessageSearchContext {
   matchSeq: number;
 }
 
+/** Optional features an engine may or may not have; pages branch on these, not on engine names. */
+export interface EngineCapabilities {
+  steer: boolean; liveConfigure: boolean; sendNow: boolean; resumeCreate: boolean; modeSwitch: boolean; terminal: boolean;
+  fork: boolean; revert: boolean; nativeHistory: boolean; suppliers: boolean; accounts: boolean;
+}
+export type EngineCapability = keyof EngineCapabilities;
+export interface EngineInfo { id: string; name: string; capabilities: EngineCapabilities }
+
 export interface HostInfo {
   version: string;
   cwd: string;
@@ -80,6 +88,8 @@ export interface HostInfo {
   codexAvailable?: boolean;
   codexVersion?: string;
   providers?: Provider[];
+  /** Engines this host has and what each can do; absent on hosts older than the engine registry. */
+  engines?: EngineInfo[];
   attachCommand?: string;
   restartPending?: boolean;
   language?: string;
