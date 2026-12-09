@@ -15,6 +15,7 @@ type ID = string
 const (
 	Claude ID = "claude"
 	Codex  ID = "codex"
+	Agy    ID = "agy"
 )
 
 // Capabilities describes optional features. Callers must branch on these
