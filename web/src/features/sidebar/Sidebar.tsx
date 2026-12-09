@@ -133,7 +133,7 @@ function GlobalMenu({ mobile }: { mobile: boolean }) {
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <DropdownMenuItem disabled={!idle.length} onSelect={() => void archiveSessions(backend, idle, true, true)}>
+        <DropdownMenuItem disabled={!idle.length} disabledReason={t('No idle sessions to archive', '没有可归档的空闲会话')} onSelect={() => void archiveSessions(backend, idle, true, true)}>
           <Archive className="size-3.5" /> {t(`Archive all idle sessions (${idle.length})`, `归档全部空闲会话（${idle.length}）`)}
         </DropdownMenuItem>
       </DropdownMenuContent>
@@ -354,7 +354,7 @@ function SessionList({ query, mobile }: { query: string; mobile: boolean }) {
                   {canArchive && (
                     <>
                       <DropdownMenuSeparator />
-                      <DropdownMenuItem disabled={!idle.length} onSelect={() => void archiveSessions(backend, idle, true, true)}>
+                      <DropdownMenuItem disabled={!idle.length} disabledReason={t('No idle sessions to archive', '没有可归档的空闲会话')} onSelect={() => void archiveSessions(backend, idle, true, true)}>
                         <Archive className="size-3.5" /> {t(`Archive idle sessions (${idle.length})`, `归档空闲会话（${idle.length}）`)}
                       </DropdownMenuItem>
                     </>

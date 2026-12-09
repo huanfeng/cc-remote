@@ -2,6 +2,7 @@ import * as React from "react";
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui";
 import { CheckIcon, ChevronRightIcon } from "lucide-react";
 
+import { DisabledReason } from "./disabled-reason.js";
 import { cn } from "../lib/utils.js";
 
 function DropdownMenu({ ...props }: React.ComponentProps<typeof DropdownMenuPrimitive.Root>) {
@@ -68,12 +69,15 @@ function DropdownMenuItem({
   className,
   inset,
   variant = "default",
+  disabledReason,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Item> & {
   inset?: boolean;
   variant?: "default" | "destructive";
+  /** 禁用时悬停显示的原因 */
+  disabledReason?: string;
 }) {
-  return (
+  const item = (
     <DropdownMenuPrimitive.Item
       data-slot="dropdown-menu-item"
       data-inset={inset}
@@ -85,6 +89,7 @@ function DropdownMenuItem({
       {...props}
     />
   );
+  return <DisabledReason disabled={props.disabled} reason={disabledReason}>{item}</DisabledReason>;
 }
 
 function DropdownMenuCheckboxItem({

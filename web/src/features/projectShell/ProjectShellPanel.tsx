@@ -235,7 +235,7 @@ export function ProjectShellPanel({ mobile = false, bindings = projectShellBindi
         {floating && <ContextMenuItem onSelect={reset}><RotateCcw />{t('Reset panel size and position', '重置面板大小和位置')}</ContextMenuItem>}
         <ContextMenuItem onSelect={close}><Minus />{closeLabel}</ContextMenuItem>
         <ContextMenuSeparator />
-        <ContextMenuItem variant="destructive" disabled={busy || !projectShells.some(canStop)} onSelect={() => stop(projectShells)}>
+        <ContextMenuItem variant="destructive" disabled={busy || !projectShells.some(canStop)} disabledReason={busy ? t('Another operation is in progress', '正在处理其他操作') : t('No running terminals to stop', '没有运行中的终端可停止')} onSelect={() => stop(projectShells)}>
           <Square />{t('End all terminals', '结束所有终端')}
         </ContextMenuItem>
       </ContextMenuContent>
@@ -255,7 +255,7 @@ export function ProjectShellPanel({ mobile = false, bindings = projectShellBindi
         })}
         {tabsEnabled && <ContextMenu>
           <ContextMenuTrigger asChild><div className="min-w-0 flex-1" /></ContextMenuTrigger>
-          <ContextMenuContent><ContextMenuItem disabled={!canAdd} onSelect={() => add()}><Plus />{newLabel}
+          <ContextMenuContent><ContextMenuItem disabled={!canAdd} disabledReason={busy ? t('Another operation is in progress', '正在处理其他操作') : t('No working directory is available for a new terminal', '没有可用的工作目录，无法新建终端')} onSelect={() => add()}><Plus />{newLabel}
             <span className="ml-auto text-ui-xs text-foreground-subtle">{projectShellBindingLabel(bindings.newTab)}</span>
           </ContextMenuItem></ContextMenuContent>
         </ContextMenu>}
@@ -354,17 +354,17 @@ function ProjectShellTab({ tab, panes, selected, busy, canEnd, labelFor, onOpen,
           <SquareTerminal />{labelFor(pane)}
         </ContextMenuItem>)}
         {onReorient && <>
-          <ContextMenuItem disabled={busy} onSelect={() => onReorient('columns')}><Columns2 />{t('Arrange current split side by side', '将当前分屏改为左右排列')}</ContextMenuItem>
-          <ContextMenuItem disabled={busy} onSelect={() => onReorient('rows')}><Rows2 />{t('Arrange current split top and bottom', '将当前分屏改为上下排列')}</ContextMenuItem>
+          <ContextMenuItem disabled={busy} disabledReason={t('Another operation is in progress', '正在处理其他操作')} onSelect={() => onReorient('columns')}><Columns2 />{t('Arrange current split side by side', '将当前分屏改为左右排列')}</ContextMenuItem>
+          <ContextMenuItem disabled={busy} disabledReason={t('Another operation is in progress', '正在处理其他操作')} onSelect={() => onReorient('rows')}><Rows2 />{t('Arrange current split top and bottom', '将当前分屏改为上下排列')}</ContextMenuItem>
         </>}
         <ContextMenuSeparator />
       </>}
-      {onRename && <ContextMenuItem disabled={busy} onSelect={() => {
+      {onRename && <ContextMenuItem disabled={busy} disabledReason={t('Another operation is in progress', '正在处理其他操作')} onSelect={() => {
         renameFromMenu.current = true;
         editing.current = true;
         setName(tab.name ?? '');
       }}><Pencil />{t('Rename terminal', '重命名终端')}</ContextMenuItem>}
-      <ContextMenuItem variant="destructive" disabled={busy || !canEnd} onSelect={onEnd}><Square />{t('End terminal', '结束终端')}</ContextMenuItem>
+      <ContextMenuItem variant="destructive" disabled={busy || !canEnd} disabledReason={busy ? t('Another operation is in progress', '正在处理其他操作') : t('This terminal has already ended', '该终端已经结束')} onSelect={onEnd}><Square />{t('End terminal', '结束终端')}</ContextMenuItem>
     </ContextMenuContent>
   </ContextMenu>;
 }
@@ -552,14 +552,14 @@ function ProjectShellPane({ shellId, runId, mobile, visible, active, searching, 
           event.preventDefault();
           element.current?.closest('[data-shell-pane]')?.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
         }}>
-          <ContextMenuItem disabled={!hasSelection} onSelect={() => terminal.current?.copySelection()}><Copy />{t('Copy selection', '复制选中内容')}</ContextMenuItem>
+          <ContextMenuItem disabled={!hasSelection} disabledReason={t('Select some text first', '请先选中要复制的文字')} onSelect={() => terminal.current?.copySelection()}><Copy />{t('Copy selection', '复制选中内容')}</ContextMenuItem>
           <ContextMenuItem onSelect={() => {
             searchFromMenu.current = true;
             onSearch(true);
           }}><Search />{searchLabel()}</ContextMenuItem>
           <ContextMenuItem onSelect={() => terminal.current?.scrollToBottom()}><ArrowDownToLine />{t('Jump to latest output', '回到最新输出')}</ContextMenuItem>
           <ContextMenuSeparator />
-          <ContextMenuItem variant="destructive" disabled={stopping} onSelect={onStop}><Square />{stopLabel}</ContextMenuItem>
+          <ContextMenuItem variant="destructive" disabled={stopping} disabledReason={t('Already stopping…', '正在停止…')} onSelect={onStop}><Square />{stopLabel}</ContextMenuItem>
         </ContextMenuContent>
       </ContextMenu>
       {(status || ui.truncated || mobile) && <div className="flex min-h-8 shrink-0 flex-wrap items-center gap-2 border-t border-border/70 px-2 py-1 text-ui-xs">
