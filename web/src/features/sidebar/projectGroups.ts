@@ -41,6 +41,15 @@ export const busy = (s: Session) => s.status === 'running' || s.status === 'wait
  * Archived matches remain searchable in their original project, outside this group. */
 export const inProgressSessions = (ordered: Session[]) => ordered.filter(s => !s.archived && busy(s));
 
+/** The "Done" section: unread results, plus the session just opened, which is marked
+ * read the moment it is viewed. It stays until another session is opened, so the list
+ * does not jump away from the row that was clicked. */
+export function doneSessions(ordered: Session[], pending: Session[], lingerId: string | null): Session[] {
+  if (!lingerId || pending.some(s => s.id === lingerId)) return pending;
+  const kept = ordered.find(s => s.id === lingerId && !s.archived && !busy(s));
+  return kept ? ordered.filter(s => s === kept || pending.includes(s)) : pending;
+}
+
 /** Bulk archiving preserves open terminals, pinned work and unread results. */
 export const idleSessions = (sessions: Session[], pending: (s: Session) => boolean) =>
   sessions.filter(s => !s.archived && !s.pinned && !busy(s) && !(s.mode === 'terminal' && s.online) && !pending(s));

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FOLD_KEEP, busy, idleSessions, inProgressSessions, projectGroups, projectSessionPage } from '../src/features/sidebar/projectGroups.ts';
+import { FOLD_KEEP, busy, doneSessions, idleSessions, inProgressSessions, projectGroups, projectSessionPage } from '../src/features/sidebar/projectGroups.ts';
 import { isCompletionPending } from '../src/domain/completionRead.ts';
 
 const NOW = Date.UTC(2026, 10, 8);
@@ -143,4 +143,16 @@ test('in-progress shortcuts find work beyond the project page and keep older bac
   const [project] = projectGroups(list, NOW);
   assert.ok(project.shown.includes(older), 'active background work stays visible in its project too');
   assert.equal(list.length, 206, 'building shortcuts does not mutate the source');
+});
+
+test('the session just opened lingers in Done until another is opened', () => {
+  const a = session('a', '/p', 1, { status: 'idle' });
+  const b = session('b', '/p', 2, { status: 'completed', completedAt: 't' });
+  const ordered = [a, b, session('c', '/p', 3, { status: 'idle' })];
+  assert.deepEqual(ids(doneSessions(ordered, [b], null)), ['b']);
+  // a was opened and read: no longer pending, yet it keeps its place in list order
+  assert.deepEqual(ids(doneSessions(ordered, [b], 'a')), ['a', 'b']);
+  assert.deepEqual(ids(doneSessions([{ ...a, status: 'running' }, b], [b], 'a')), ['b']);
+  assert.deepEqual(ids(doneSessions([{ ...a, archived: true }, b], [b], 'a')), ['b']);
+  assert.deepEqual(ids(doneSessions(ordered, [b], 'missing')), ['b']);
 });
