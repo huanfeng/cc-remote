@@ -1,11 +1,14 @@
 import { useState, type MouseEvent, type ReactElement } from 'react';
-import { ArrowDownToLine, Copy, ExternalLink, FileCode, FileSearch, FolderOpen, Link, Quote, Search, TextCursor } from 'lucide-react';
+import { ArrowDownToLine, Copy, ExternalLink, FileCode, FileSearch, FolderOpen, Link, Quote, Search, Server, ShieldCheck, TextCursor } from 'lucide-react';
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu';
 import { toast } from '@/components/ui/toast';
 import { copyText } from '@/domain/clipboard';
 import { conversationLink, markdownLink, type ConversationLink } from '@/domain/conversationLinks';
 import { browserSessionBase, browserSessionUrl } from '@/lib/sessionLinks';
 import { t } from '@/lib/i18n';
+import { useBackend } from '@/backend/backend';
+import { isNetworkLocalHost } from '@/domain/hostLinks';
+import { openLink } from '@/lib/openLink';
 import { hasFeature, parseHash, select, useApp } from '@/store/app';
 import type { FileReference } from '@/features/files/fileReference';
 import { useConversation } from './context';
@@ -47,8 +50,15 @@ interface PromptActions {
   referenceFile?: (file: FileReference) => void;
 }
 
+/** A web link to an address only the host or its network can reach. */
+function hostLocal(link: { kind: string; value: string }): boolean {
+  if (link.kind !== 'web') return false;
+  try { const url = new URL(link.value); return /^https?:$/.test(url.protocol) && isNetworkLocalHost(url.hostname); } catch { return false; }
+}
+
 function LinkContextItems({ anchor, link, quote, referenceFile }: Omit<MenuTarget, 'selection'> & PromptActions) {
   const { session, native } = useConversation();
+  const backend = useBackend();
   const sessionId = native ? undefined : session.id;
   if (!anchor || !link) return null;
   const text = anchor.textContent?.trim() || anchor.querySelector('img')?.alt || '';
@@ -72,9 +82,15 @@ function LinkContextItems({ anchor, link, quote, referenceFile }: Omit<MenuTarge
     {link.kind !== 'unsupported' && <>
       {link.open && <ContextMenuItem onSelect={() => {
         if (link.kind === 'heading') anchor.click();
+        else if (link.kind === 'web') void openLink(backend, link.value, 'auto');
         else window.open(link.value, '_blank', 'noopener,noreferrer');
       }}><ExternalLink />{link.kind === 'heading' ? t('Go to heading', '跳到标题')
         : link.kind === 'session' ? t('Open session in browser', '在浏览器打开会话') : t('Open link', '打开链接')}</ContextMenuItem>}
+      {hostLocal(link) && backend.createProxyLink && <>
+        <ContextMenuItem onSelect={() => void openLink(backend, link.value, 'proxy')}><Server />{t('Open through the host', '经宿主反代打开')}</ContextMenuItem>
+        <ContextMenuItem onSelect={() => void openLink(backend, link.value, 'trusted')}><ShieldCheck />{t('Open through the host (trusted site)', '经宿主反代打开（信任此站点）')}</ContextMenuItem>
+        <ContextMenuItem onSelect={() => void openLink(backend, link.value, 'direct')}><ExternalLink />{t('Open directly', '直接打开')}</ContextMenuItem>
+      </>}
       {link.kind === 'session' && <ContextMenuItem onSelect={() => {
         const target = parseHash(new URL(link.value).hash);
         if (target) select(target);

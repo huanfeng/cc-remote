@@ -702,6 +702,8 @@ export class HttpBackend implements Backend {
     return q.toString();
   }
 
+  createProxyLink(url: string, trusted = false) { return this.call<{ path: string; expiresAt: string }>('POST', '/api/proxy/links', { url, trusted }); }
+
   async resolveFile(id: string, path: string, base?: string[]): Promise<ResolvedFile[]> {
     const reply = await this.client.json<{ matches: ResolvedFile[] }>(`${this.session(id)}/file/resolve?${this.fileQuery(path, base)}`);
     return reply.matches ?? [];

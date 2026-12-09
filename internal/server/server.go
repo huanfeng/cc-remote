@@ -141,6 +141,7 @@ type Server struct {
 	closing           bool
 	restartPending    bool   // a restart waits for busy sessions (update installed)
 	listen            string // bound addresses, guarded by mu; changed by a reload
+	proxies           proxyLinks
 	closedOnce        bool   // Close saved the running terminal sessions
 	channels          map[string]*channelConnection
 	modelCache        modelsCache
@@ -182,6 +183,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET "+hostauth.Path, s.hello)
 	mux.HandleFunc("GET /api/info", s.info)
 	mux.HandleFunc("GET /api/host-directories", s.hostDirectories)
+	mux.HandleFunc("POST /api/proxy/links", s.proxyLinkAPI)
 	mux.HandleFunc("GET /api/profiles", s.profilesAPI)
 	mux.HandleFunc("GET /api/settings/upload-limit", s.uploadLimit)
 	mux.HandleFunc("PUT /api/settings/upload-limit", s.uploadLimit)
@@ -302,6 +304,11 @@ func (s *Server) Handler() http.Handler {
 	served := condensed(mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
+		// A proxy link is its own credential, and the page keeps its own headers.
+		if strings.HasPrefix(r.URL.Path, "/p/") {
+			s.proxyPage(w, r)
+			return
+		}
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'")
 		if strings.HasPrefix(r.URL.Path, "/api/") {

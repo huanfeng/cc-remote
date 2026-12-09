@@ -213,7 +213,8 @@ function installLinks() {
   const followLink = (e: MouseEvent) => {
     if (e.defaultPrevented || (e.type === 'auxclick' ? e.button !== 1 : e.button !== 0)) return;
     const a = (e.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
-    if (!a || a.hasAttribute('download')) return;
+    // A link the app opens itself (through the host's proxy) must not also be sent to the browser as written.
+    if (!a || a.hasAttribute('download') || a.hasAttribute('data-cc-host-link')) return;
     const url = parseLink(a.href);
     if (!url) return;
     if (sameAppOrigin(url)) {
