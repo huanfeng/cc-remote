@@ -29,10 +29,7 @@ func (s *Server) autoTitle(rt *sessionRuntime) {
 	rt.titled = true
 	opts := claude.Options{Executable: s.cfg.ClaudeExecutable, ConfigDir: s.cfg.ClaudeConfigEnv}
 	profileErr := s.profileOptions(x, &opts)
-	gen := s.cfg.TitleGenerator
-	if gen == nil && s.cfg.Runner == nil && s.cfg.StartProcess == nil {
-		gen = claude.GenerateTitle
-	}
+	gen := s.cfg.TitleGenerator // set by the host binary; tests leave it unset
 	s.mu.Unlock()
 	if gen == nil || profileErr != nil {
 		return
