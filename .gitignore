@@ -21,6 +21,7 @@ access-token
 
 # Local verification data and agent runtime state
 /.test-data/
+/web/dist-release-check/
 /.omx/
 *.log
 
