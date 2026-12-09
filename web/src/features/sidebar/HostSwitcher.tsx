@@ -17,6 +17,7 @@ import { useIdentity } from '@/lib/identity';
 import { useIsMobile } from '@/lib/hooks';
 import { t } from '@/lib/i18n';
 import { hostProviders, providerName } from '@/domain/providers';
+import { ProviderIcon } from '@/features/session/ProviderIcon';
 import { HostGlyph } from '@/features/settings/parts';
 import { ConfirmDialog } from '@/features/dialogs/common';
 import { HostFormDialog } from '@/features/standalone/HostForm';
@@ -37,14 +38,22 @@ export function HostSwitcher() {
   const id = useIdentity();
   const hosts = useHosts(s => s.hosts);
   const providers = hostProviders(info).filter(p => (p === 'codex' ? info?.codexAvailable : p === 'agy' ? info?.agyAvailable : info?.claudeAvailable));
-  const meta = [providers.map(providerName).join(' · '), onLan ? t('LAN', '内网') : '', info?.version ? `v${info.version}` : ''].filter(Boolean).join(' · ');
+  const meta = [onLan ? t('LAN', '内网') : '', info?.version ? `v${info.version}` : ''].filter(Boolean).join(' · ');
 
   const identity = (
     <>
       <HostGlyph icon={id.icon || 'logo'} color={id.color} className="size-6 rounded-md [&_svg]:size-3.5 [&_span]:text-ui-xs" />
       <span className="min-w-0">
         <span className="block truncate text-ui-base font-medium leading-tight">{id.name}</span>
-        <span className="block truncate text-ui-xs leading-tight text-foreground-subtlest" title={onLan ? t('On the home network', '走内网') : undefined}>{meta}</span>
+        <span className="flex items-center gap-1.5 text-ui-xs leading-tight text-foreground-subtlest">
+          {/* Engine marks give way (with an ellipsis) before the version does. */}
+          {providers.length > 0 && (
+            <span className="min-w-0 truncate" aria-label={providers.map(providerName).join(', ')}>
+              {providers.map(p => <span key={p} title={providerName(p)} className="mr-1 inline-block align-middle"><ProviderIcon provider={p} /></span>)}
+            </span>
+          )}
+          <span className="shrink-0 whitespace-nowrap" title={onLan ? t('On the home network', '走内网') : undefined}>{meta}</span>
+        </span>
       </span>
     </>
   );

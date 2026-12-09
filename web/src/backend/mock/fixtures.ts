@@ -41,13 +41,14 @@ class Script {
 }
 
 export const hostInfo: HostInfo = {
-  version: '0.25.1',
+  version: '0.47.1',
   cwd: 'D:/Develop/workspace',
   claudeAvailable: true,
   claudeVersion: '2.4.12',
   codexAvailable: true,
   codexVersion: '0.92.0',
-  providers: ['claude', 'codex'],
+  providers: ['claude', 'codex', 'agy'],
+  agyAvailable: true,
   attachCommand: 'ccr session attach',
   language: 'zh',
   name: 'Demo 工作站',
@@ -250,7 +251,24 @@ const older: Session[] = ['修复 Windows 服务安装', '升级 xterm 到 v5', 
   createdAt: ago(60 * 24 * (12 + i * 5)), updatedAt: ago(60 * 24 * (12 + i * 5)), lastConversationAt: ago(60 * 24 * (12 + i * 5)), archived: i === 5,
 }));
 
-export const sessions: Session[] = [s1Session, s2Session, s4Session, s3Session, s5Session, s6Session, s7Session, ...older];
+// Demo of the engine marks, warm (process still alive) managed sessions and the archive dialog.
+const extras: Session[] = [
+  { id: 'warm1', provider: 'claude', title: '检查 CI 失败原因', cwd: 'D:/Develop/workspace/porttool', status: 'idle', mode: 'managed', warm: true, online: false,
+    createdAt: ago(40), updatedAt: ago(6), lastConversationAt: ago(6) },
+  { id: 'agy1', provider: 'agy', title: '梳理 agy 适配器测试', cwd: 'D:/Develop/workspace/cc-remote', status: 'idle', mode: 'managed', warm: true, online: false,
+    createdAt: ago(90), updatedAt: ago(20), lastConversationAt: ago(20) },
+  { id: 'cold1', provider: 'codex', title: '整理 README 链接', cwd: 'D:/Develop/workspace/porttool', status: 'idle', mode: 'managed', warm: false, online: false,
+    createdAt: ago(60 * 5), updatedAt: ago(60 * 4), lastConversationAt: ago(60 * 4) },
+  ...([
+    ['导出会话为 Markdown', 'claude', 'managed', 2], ['终端里的构建脚本', 'claude', 'terminal', 9], ['Codex 沙箱权限说明', 'codex', 'managed', 15],
+    ['agy 额度显示', 'agy', 'managed', 21], ['旧版安装包排查', 'claude', 'managed', 40], ['Codex 终端恢复', 'codex', 'terminal', 62], ['端口扫描并发', 'claude', 'managed', 120],
+  ] as const).map(([title, provider, mode, days], i): Session => ({
+    id: `arch${i}`, provider, title, cwd: i % 2 ? 'D:/Develop/workspace/porttool' : 'D:/Develop/workspace/cc-remote', status: 'idle', mode, online: false, archived: true,
+    createdAt: ago(60 * 24 * (days + 1)), updatedAt: ago(60 * 24 * days), lastConversationAt: ago(60 * 24 * days),
+  })),
+];
+
+export const sessions: Session[] = [s1Session, s2Session, s4Session, s3Session, s5Session, s6Session, s7Session, ...older, ...extras];
 
 export const transcripts: Record<string, SessionEvent[]> = {
   s1: s1.events, s2: s2.events, s3: s3.events, s4: s4.events, s5: s5.events.map(event => ({ ...event, seq: event.seq + 2 })), s6: s6.events, s7: s7.events,
