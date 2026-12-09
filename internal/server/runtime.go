@@ -71,6 +71,7 @@ type sessionRuntime struct {
 	steering  bool                  // a Codex turn/steer acknowledgement is pending
 	early     *outgoing             // recorded on a turn's first output, before its echo (slash commands)
 	approvals int                   // open bridge requests
+	titled    bool                  // a title was already requested for this session
 
 	run     *execution
 	release context.CancelFunc // cancels run.ctx without ending the process
@@ -208,6 +209,10 @@ func (s *Server) runtimeLocked(x store.Session) *sessionRuntime {
 }
 
 func (s *Server) processEvent(rt *sessionRuntime, e claude.Event) error {
+	if e.Kind == "title" {
+		// A title the engine itself chose; a name set by hand is kept.
+		return s.store.SetTitle(rt.id, e.Text)
+	}
 	if rt.provider != engine.Claude && (e.Kind == "session" || e.Kind == "status") {
 		s.mu.Lock()
 		if s.procs[rt.id] != rt || rt.stopping {
@@ -281,6 +286,9 @@ func (s *Server) processEvent(rt *sessionRuntime, e claude.Event) error {
 		}
 	}
 	_, err := s.store.Append(rt.id, e.Kind, e.Text, e.Payload)
+	if err == nil && e.Kind == "result" && e.Parent == "" && rt.provider == engine.Claude {
+		s.autoTitle(rt)
+	}
 	return err
 }
 

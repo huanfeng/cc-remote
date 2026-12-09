@@ -515,6 +515,12 @@ func (s *Store) UpdateSessionSettings(x Session, title *string, archived, pinned
 	return s.sessionSettingsResult(x.ID, r, err)
 }
 
+// TitleEdited reports whether the user named the session by hand.
+func (s *Store) TitleEdited(id string) bool {
+	var source string
+	return s.db.QueryRow(`SELECT title_source FROM sessions WHERE id=?`, id).Scan(&source) != nil || source != ""
+}
+
 // SetTitle syncs the provider title while a session has no manually set title.
 func (s *Store) SetTitle(id, title string) error {
 	_, err := s.db.Exec(`UPDATE sessions SET title=? WHERE id=? AND title_source=''`, title, id)
