@@ -104,6 +104,8 @@ func fakeServer() {
 						return
 					case <-time.After(20 * time.Second):
 					}
+				case "title":
+					update(map[string]any{"sessionUpdate": "session_info_update", "title": "  Fix the login bug "})
 				case "config":
 					b, _ := json.Marshal(set)
 					update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": string(b)}})
@@ -420,5 +422,16 @@ func TestApprovalShowsEveryArgumentTheToolWillUse(t *testing.T) {
 	}
 	if name, _, ok := toolInput("browser_click_element", map[string]any{"x": 1}); !ok || name != "browser_click_element" {
 		t.Fatal("unmapped tools keep their name")
+	}
+}
+
+func TestSessionInfoUpdateReportsTitle(t *testing.T) {
+	p, r, _ := start(t, nil)
+	if err := r.turn(t, p, "title"); err != nil {
+		t.Fatal(err)
+	}
+	titles := r.find("title")
+	if len(titles) != 1 || titles[0].Text != "Fix the login bug" {
+		t.Fatalf("titles %+v", titles)
 	}
 }

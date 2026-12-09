@@ -53,6 +53,7 @@ func (p *Process) update(params json.RawMessage) error {
 		Content json.RawMessage `json:"content"`
 		Used    int             `json:"used"`
 		Size    int             `json:"size"`
+		Title   string          `json:"title"`
 	}
 	if json.Unmarshal(env.Update, &u) != nil {
 		return nil
@@ -71,8 +72,12 @@ func (p *Process) update(params json.RawMessage) error {
 		return p.tool(u.Kind, env.Update)
 	case "usage_update":
 		return p.emit("status", "usage", map[string]any{"subtype": "usage", "tokenUsage": map[string]any{"last": map[string]any{"totalTokens": u.Used}, "modelContextWindow": u.Size}})
+	case "session_info_update":
+		if title := strings.TrimSpace(u.Title); title != "" {
+			return p.emit("title", title, nil)
+		}
 	}
-	return nil // thoughts, plans, titles and command lists are not shown yet
+	return nil // thoughts, plans and command lists are not shown yet
 }
 
 // flushText ends the current assistant message with its complete text, which

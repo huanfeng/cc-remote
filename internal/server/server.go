@@ -53,6 +53,8 @@ type Config struct {
 	Assets   fs.FS
 	// Runner runs one turn per message instead of a long-lived process (tests).
 	Runner Runner
+	// TitleGenerator names managed Claude sessions; nil uses one `claude -p` call.
+	TitleGenerator TitleGenerator
 	// StartProcess launches the long-lived Claude process of a managed session.
 	StartProcess ProcessStarter
 	// Host metadata shared by status, preferences and service management.

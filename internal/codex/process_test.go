@@ -287,6 +287,9 @@ func fakeAppServer() {
 				time.Sleep(75 * time.Millisecond)
 			}
 			notify("turn/started", map[string]any{"threadId": "actual-thread", "turn": map[string]any{"id": fmt.Sprintf("turn-%d", turn), "status": "inProgress", "items": []any{}}})
+			if active == "rename-me" {
+				notify("thread/name/updated", map[string]any{"threadId": "actual-thread", "threadName": " Login fix "})
+			}
 			if msg.Method != "thread/compact/start" {
 				reply(map[string]any{"turn": map[string]any{"id": fmt.Sprintf("turn-%d", turn), "status": "inProgress", "items": []any{}}})
 			}
@@ -842,4 +845,21 @@ func TestAdapterRPCWriteDeadline(t *testing.T) {
 		t.Fatal("blocked pipe write ignored deadline")
 	}
 	receive(t, r.done)
+}
+
+func TestThreadNameUpdateReportsTitle(t *testing.T) {
+	p, l := startFake(t, fakeOptions(t))
+	receive(t, l.events) // session
+	if err := p.Send("rename-me"); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		e := receive(t, l.events)
+		if e.Kind == "title" {
+			if e.Text != "Login fix" {
+				t.Fatalf("title %q", e.Text)
+			}
+			return
+		}
+	}
 }

@@ -354,6 +354,7 @@ func (p *Process) handle(m rpcMessage) error {
 		ThreadID  string          `json:"threadId"`
 		TurnID    string          `json:"turnId"`
 		ItemID    string          `json:"itemId"`
+		ThreadName string         `json:"threadName"`
 		Delta     string          `json:"delta"`
 		RequestID json.RawMessage `json:"requestId"`
 		Item      map[string]any  `json:"item"`
@@ -423,6 +424,10 @@ func (p *Process) handle(m rpcMessage) error {
 		p.result(err)
 		if done != nil {
 			close(done)
+		}
+	case "thread/name/updated":
+		if name := strings.TrimSpace(v.ThreadName); name != "" {
+			return p.emit("title", name, nil)
 		}
 	case "item/agentMessage/delta":
 		return p.emit("assistant_delta", v.Delta, nil)
