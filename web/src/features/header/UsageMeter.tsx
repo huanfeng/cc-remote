@@ -23,7 +23,7 @@ export function UsageMeter({ session, mobile }: { session: Session; mobile: bool
   const usage = useUsage(provider, session.id);
   useNow(60_000);
   if (!usage || !meterVisible(usage, provider)) return null;
-  const windows = quotaWindows(usage, provider).slice(0, 2);
+  const windows = quotaWindows(usage, provider, session.live?.model || session.model).slice(0, 2);
   if (!windows.length) return null;
   const stale = usageStale(usage);
   const title = t(`${providerName(provider)} subscription usage`, `${providerName(provider)} 订阅用量`);

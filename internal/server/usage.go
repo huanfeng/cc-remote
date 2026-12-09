@@ -237,6 +237,10 @@ func (s *Server) usage(w http.ResponseWriter, r *http.Request) {
 		s.codexUsage(w, r)
 		return
 	}
+	if provider == "agy" {
+		s.agyUsage(w, r)
+		return
+	}
 	if id := r.URL.Query().Get("sessionId"); id != "" {
 		x, err := s.store.Get(id)
 		if err != nil || x.Provider == "codex" {

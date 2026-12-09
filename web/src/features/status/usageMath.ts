@@ -114,8 +114,25 @@ export function costText(reading: CostReading): string {
 
 export interface QuotaWindow { key: string; label: string; title: string; window?: UsageWindow }
 
+/**
+ * Antigravity shares one weekly and one 5-hour limit per model group (Gemini, or
+ * Claude and GPT). The group of the session's model comes first, short limits
+ * before long ones.
+ */
+function agyQuotaWindows(windows: UsageWindow[], model = ''): QuotaWindow[] {
+  const preferred = /^(claude|gpt)/i.test(model) ? 'Claude/GPT' : 'Gemini';
+  const rank = (w: UsageWindow) => (w.name === preferred ? 0 : 1) * 1e9 + (w.windowMinutes ?? 0);
+  return [...windows].sort((a, b) => rank(a) - rank(b)).map((w, i) => {
+    const mins = w.windowMinutes;
+    const base = mins === 10080 ? '7d' : mins && mins % 60 === 0 ? `${mins / 60}h` : mins ? `${mins}m` : '';
+    const baseTitle = base === '7d' ? t('Weekly limit', '每周额度') : base === '5h' ? t('5-hour limit', '5 小时额度') : base;
+    const group = w.name ?? '';
+    return { key: `${i}:${group}:${base}`, label: `${group} ${base}`.trim(), title: `${group} · ${baseTitle}`.replace(/^ · /, ''), window: w };
+  });
+}
+
 /** The windows a provider reports, in display order: Claude 5h + 7d; Codex its own windows. */
-export function quotaWindows(usage: UsageReply | undefined, provider: Provider): QuotaWindow[] {
+export function quotaWindows(usage: UsageReply | undefined, provider: Provider, model?: string): QuotaWindow[] {
   if (provider === 'claude') {
     return [
       { key: '5h', label: '5h', title: t('5-hour limit', '5 小时额度'), window: usage?.usage?.fiveHour },
@@ -124,6 +141,7 @@ export function quotaWindows(usage: UsageReply | undefined, provider: Provider):
   }
   const windows = usage?.usage?.windows;
   if (!windows?.length) return [];
+  if (provider === 'agy') return agyQuotaWindows(windows, model);
   return windows.map((w, i) => {
     const mins = w.windowMinutes;
     const label = mins === 10080 ? '7d'
@@ -144,7 +162,7 @@ export function quotaWindows(usage: UsageReply | undefined, provider: Provider):
 export function meterVisible(usage: UsageReply | undefined, provider: Provider): boolean {
   if (!usage) return false;
   if (!usage.available && !usage.error) return false;
-  if (provider === 'codex' && !usage.usage?.windows) return false;
+  if (provider !== 'claude' && !usage.usage?.windows) return false;
   return true;
 }
 

@@ -72,6 +72,7 @@ CC Remote 调用宿主上安装的官方 `claude` CLI，负责把输入交给 CL
 - **Windows 桌面客户端**：通过独立标签页同时连接多台服务器，提供前进、后退、刷新和应用内更新；内置托盘可悬停查看用量。
 - **手机与 PWA**：从手机查看进度、回复消息和处理审批，也可将网页安装为 PWA。
 - **Codex 会话**：支持新建托管会话、读取本机历史并导入继续，具体范围见下方对照表。
+- **Antigravity（agy）会话**：支持托管会话、网页审批与额度显示，见 [agy 指南](docs/agy.md)。
 
 ## 先选适合你的入口
 
@@ -180,6 +181,7 @@ ccr update             # 仅更新命令行与后台
 | 用手机连接、找到令牌、排查连不上 | [连接与排查](docs/getting-started.md#用手机或另一台电脑连接) |
 | 学会会话、审批、附件与文件查看 | [使用说明](docs/usage.md) |
 | 使用 Codex 或继续原生历史 | [Codex 指南](docs/codex.md) |
+| 使用 Antigravity（agy） | [agy 指南](docs/agy.md) |
 | 保留会话切换供应商、配置官方 OAuth Token | [供应商配置](docs/supplier-profiles.md) |
 | 查看多账号额度和历史 | [订阅监控](docs/subscription-monitor.md) |
 | 使用桌面客户端、托盘与本机路径菜单 | [桌面应用](docs/desktop.md) |
