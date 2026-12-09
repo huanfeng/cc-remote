@@ -23,7 +23,7 @@ export type Surface =
   | { type: 'convert-session'; id: string }
   | { type: 'delete-session'; id: string }
   | { type: 'tasks'; id: string }
-  | { type: 'file'; sessionId: string; path: string; base?: string[] }
+  | { type: 'file'; sessionId: string; path: string; base?: string[]; locate?: boolean }
   | { type: 'project-file-search'; id: string }
   | { type: 'palette' }
   | { type: 'session-search'; id: string; native?: Provider }

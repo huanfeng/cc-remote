@@ -267,6 +267,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/sessions/{id}/uploads", s.upload)
 	mux.HandleFunc("GET /api/sessions/{id}/uploads/{uploadID}", s.uploadGet)
 	mux.HandleFunc("GET /api/sessions/{id}/file", s.file)
+	mux.HandleFunc("GET /api/sessions/{id}/file/resolve", s.resolveFileAPI)
 	mux.HandleFunc("POST /api/sessions/{id}/file/link", s.fileLink)
 	mux.HandleFunc("GET /api/sessions/{id}/project-files", s.projectFiles)
 	mux.HandleFunc("GET /api/sessions/{id}/host-files", s.hostFiles)

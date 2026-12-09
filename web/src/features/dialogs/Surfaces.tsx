@@ -65,7 +65,7 @@ export function Surfaces() {
     case 'convert-session': return <ConvertSessionDialog key={key} {...common} id={current.id} />;
     case 'session-details': return <SessionDetails key={key} {...common} id={current.id} />;
     case 'tasks': return <TaskPanel key={key} {...common} id={current.id} />;
-    case 'file': return <FileSurface key={key} {...common} sessionId={current.sessionId} path={current.path} base={current.base} />;
+    case 'file': return <FileSurface key={key} {...common} sessionId={current.sessionId} path={current.path} base={current.base} locate={current.locate} />;
     case 'project-file-search': return <QuickOpenProjectFile key={key} {...common} id={current.id} />;
     case 'palette': return <CommandPalette key={key} {...common} />;
     case 'session-search': return <CommandPalette key={key} {...common} sessionId={current.id} native={current.native} />;

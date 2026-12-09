@@ -7,7 +7,7 @@ import { createContext, useContext, useEffect, useState } from 'react';
 import { BackendError } from './errors';
 import type { SupplierConfigs, SupplierConfigWrite, SupplierProbe, SupplierProbeResult } from './supplierConfig';
 import type {
-  Attachment, UploadLimit, CodexAccount, CodexAccountLogin, CodexAccountLoginStatus, CommandReply, FileContent, FileScope, HistoryEditAnchor, HistoryEditPreview, HistoryEditRequest, HostIdentity, HostInfo, HostStatus, ModelContext, ModelList, NativeSession,
+  Attachment, UploadLimit, CodexAccount, CodexAccountLogin, CodexAccountLoginStatus, CommandReply, FileContent, FileScope, ResolvedFile, HistoryEditAnchor, HistoryEditPreview, HistoryEditRequest, HostIdentity, HostInfo, HostStatus, ModelContext, ModelList, NativeSession,
   NewSessionRequest, PendingRequest, Preferences, ProfileCatalog, ProfileUsageReply, Provider, RequestAnswer, SendRequest, Session,
   HostDirectoryListing, HostFileListing, ProjectFileListing, ProjectTextFile, ProjectGitChanges, ProjectGitDiff, ProjectGitStage, ProjectShell, ProjectShellHandlers, ProjectShellStart, ProjectShellStream,
   SessionEvent, SessionForkReply, SessionForkRequest, SessionPatch, SessionStats, SlashCommand, TaskInfo, TerminalHandlers, TerminalStream,
@@ -144,6 +144,8 @@ export interface Backend {
   readProjectText(id: string, path: string, signal?: AbortSignal, scope?: FileScope): Promise<ProjectTextFile>;
   saveProjectText(id: string, path: string, revision: string, text: string, scope?: FileScope): Promise<void>;
   readFile(id: string, path: string, base?: string[], scope?: FileScope): Promise<FileContent>;
+  /** Where the file a path names may actually be (other worktrees, a partial or foreign path). */
+  resolveFile?(id: string, path: string, base?: string[]): Promise<ResolvedFile[]>;
   /** A one-time download URL for a file too large to read inline (POST /file/link). */
   fileLink(id: string, path: string, base?: string[], scope?: 'project'): Promise<{ url: string; name: string; size: number }>;
 

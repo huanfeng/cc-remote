@@ -235,6 +235,10 @@ func (s *Server) rootsFor(sess store.Session) ([]string, error) {
 	for dir := range r.roots {
 		roots = append(roots, dir)
 	}
+	// Other worktrees of the session's repository are as readable as its own directory.
+	if dir, err := realPath(sess.Cwd); err == nil {
+		roots = append(roots, worktreeDirs(dir)...)
+	}
 	return roots, nil
 }
 

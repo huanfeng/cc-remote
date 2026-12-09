@@ -60,6 +60,7 @@ export function FileLink({ file, children, className }: { file: FileRef; childre
       href="#"
       data-cc-file-path={file.path}
       data-cc-file-line={file.line}
+      data-cc-file-bases={bases.length ? JSON.stringify(bases) : undefined}
       className={cn('cursor-pointer text-icon-blue underline decoration-icon-blue/30 underline-offset-2 hover:decoration-icon-blue', className)}
       title={t(`Open ${label}`, `打开 ${label}`)}
       onClick={e => { e.preventDefault(); open(file, bases); }}

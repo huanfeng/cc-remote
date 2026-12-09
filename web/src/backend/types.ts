@@ -283,6 +283,9 @@ export interface CommandReply {
   session?: Session;
 }
 
+/** A file a message's path may mean; `via` tells where it was found. */
+export interface ResolvedFile { path: string; via: 'session' | 'worktree' | 'named'; depth: number }
+
 export interface TaskInfo {
   id: string;
   toolUseId?: string;
