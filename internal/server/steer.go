@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cc-remote/internal/engine"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -81,7 +82,7 @@ func (s *Server) steer(w http.ResponseWriter, r *http.Request) {
 		steerFailure(w, 409, "rejected", s.lang(r).T("Additional instructions require an active Codex turn without pending messages or approvals", "追加指令需要正在执行的 Codex 轮次，且没有排队消息或待处理审批"))
 		return
 	}
-	proc, ok := rt.proc.(interface{ Steer(string) error })
+	proc, ok := rt.proc.(engine.Steerer)
 	if !ok {
 		s.mu.Unlock()
 		steerFailure(w, 409, "rejected", s.lang(r).T("This process does not support additional instructions", "此进程不支持追加指令"))

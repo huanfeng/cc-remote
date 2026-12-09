@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cc-remote/internal/engine"
 	"context"
 	"encoding/json"
 	"errors"
@@ -106,10 +107,10 @@ func TestCodexRuntimeDispatchResumeAndClear(t *testing.T) {
 	x := createCodexSession(t, ts)
 	const thread = "01900000-0000-7000-8000-000000000001"
 	starts := make(chan claude.Options, 4)
-	s.startProcess = func(claude.Options, claude.ProcessHooks) (claudeProcess, error) {
+	s.startProcess = func(claude.Options, claude.ProcessHooks) (engine.Process, error) {
 		return nil, errors.New("must not launch Claude")
 	}
-	s.cfg.StartCodexProcess = func(o claude.Options, h claude.ProcessHooks) (claudeProcess, error) {
+	s.cfg.StartCodexProcess = func(o claude.Options, h claude.ProcessHooks) (engine.Process, error) {
 		starts <- o
 		return runnerStarter(func(_ctx context.Context, opts claude.Options, emit func(claude.Event) error) error {
 			if err := emit(claude.Event{Kind: "session", Payload: json.RawMessage(`{"session_id":"` + thread + `","provider":"codex"}`)}); err != nil {

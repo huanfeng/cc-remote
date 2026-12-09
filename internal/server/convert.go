@@ -1,16 +1,13 @@
 package server
 
 import (
+	"cc-remote/internal/engine"
 	"fmt"
 	"net/http"
 	"strings"
 
 	"cc-remote/internal/store"
 )
-
-// convertProviders are the engines a session can be converted to. Add new
-// engines here and in buildHandoff's engineName.
-var convertProviders = map[string]bool{"claude": true, "codex": true}
 
 // convertSession starts a new managed session on another engine whose first
 // message hands over the latest context of this one. The source is kept as is.
@@ -24,7 +21,7 @@ func (s *Server) convertSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	l := s.lang(r)
-	if !convertProviders[req.Provider] {
+	if !engine.Valid(req.Provider) {
 		fail(w, 400, l.T("Unsupported target engine", "不支持的目标引擎"))
 		return
 	}

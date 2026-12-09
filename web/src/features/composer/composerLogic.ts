@@ -2,6 +2,9 @@
 // They reproduce the old client's behaviour: slash-command detection, send IDs
 // that survive lost replies, steer availability and the attachment limits.
 
+import type { HostInfo } from '../../backend/types.ts';
+import { engineSupports } from '../../domain/providers.ts';
+
 export const MAX_ATTACHMENTS = 8;
 export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 
@@ -81,9 +84,11 @@ export const needsSteerConfirmation = (held: { content: string } | undefined, te
 export function canSteer(
   features: readonly string[] | undefined,
   session: { provider?: string; mode?: string; status?: string; queued?: readonly unknown[] } | undefined,
+  info?: Pick<HostInfo, 'engines'>,
 ): boolean {
-  return !!features?.includes('codexSteer') && session?.provider === 'codex' && session.mode !== 'terminal'
-    && session.status === 'running' && !session.queued?.length;
+  // A host that declares its engines is trusted; older hosts advertise steering as a feature flag.
+  const supported = info?.engines ? engineSupports(info, session?.provider, 'steer') : !!features?.includes('codexSteer') && session?.provider === 'codex';
+  return supported && !!session && session.mode !== 'terminal' && session.status === 'running' && !session.queued?.length;
 }
 
 /** Splits picked files into the ones that fit the limits and the reasons the rest were refused. */

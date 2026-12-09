@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cc-remote/internal/engine"
 	"cc-remote/internal/i18n"
 	"encoding/json"
 	"errors"
@@ -294,7 +295,7 @@ func (s *Server) sendQueueMessage(w http.ResponseWriter, r *http.Request) {
 		respond(w, 202, map[string]string{"status": "queue-delivered"})
 		return
 	}
-	proc, ok := rt.proc.(interface{ Steer(string) error })
+	proc, ok := rt.proc.(engine.Steerer)
 	if !ok || len(m.Payload) > 0 || strings.HasPrefix(m.Text, "/") {
 		s.mu.Unlock()
 		fail(w, 409, "This message cannot be added to the current task")

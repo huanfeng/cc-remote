@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cc-remote/internal/engine"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -145,7 +146,7 @@ func TestUpdateProviderLeaseWaitsAndDetachesOnlyTarget(t *testing.T) {
 	}
 }
 
-type updateTestIdleProcess struct{ claudeProcess }
+type updateTestIdleProcess struct{ engine.Process }
 
 func (updateTestIdleProcess) BackgroundTasks() int { return 0 }
 

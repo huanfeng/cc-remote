@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cc-remote/internal/engine"
 	"bufio"
 	"context"
 	"encoding/json"
@@ -53,7 +54,7 @@ func TestMergedBlockReplayClearsQueue(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, ts, st := setup(t, nil)
-	s.startProcess = func(o claude.Options, h claude.ProcessHooks) (claudeProcess, error) {
+	s.startProcess = func(o claude.Options, h claude.ProcessHooks) (engine.Process, error) {
 		o.Executable, o.HostExecutable = exe, exe
 		return claude.StartProcess(o, h)
 	}
@@ -113,7 +114,7 @@ func TestIdleProcessIsReaped(t *testing.T) {
 		return emit(claude.Event{Kind: "result", Text: "ok"})
 	}
 	inner := runnerStarter(run)
-	s.startProcess = func(o claude.Options, h claude.ProcessHooks) (claudeProcess, error) {
+	s.startProcess = func(o claude.Options, h claude.ProcessHooks) (engine.Process, error) {
 		starts <- o
 		return inner(o, h)
 	}
@@ -189,7 +190,7 @@ func withFakeProc(t *testing.T) (*Server, *httptest.Server, *store.Store, chan *
 	t.Helper()
 	s, ts, st := setup(t, nil)
 	procs := make(chan *fakeProc, 4)
-	s.startProcess = func(o claude.Options, h claude.ProcessHooks) (claudeProcess, error) {
+	s.startProcess = func(o claude.Options, h claude.ProcessHooks) (engine.Process, error) {
 		p := &fakeProc{hooks: h, done: make(chan struct{})}
 		procs <- p
 		return p, nil

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cc-remote/internal/engine"
 	"errors"
 	"log"
 	"net/http"
@@ -194,7 +195,7 @@ func (s *Server) patchSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if rt := s.procs[id]; hasOverrides && rt != nil && x.Provider == "codex" {
-		if proc, ok := rt.proc.(interface{ Configure(string, string) }); ok {
+		if proc, ok := rt.proc.(engine.Configurer); ok {
 			p := s.effectivePreferences(x)
 			o := claude.Options{Model: p.Model, Effort: p.Effort}
 			if s.profileOptions(x, &o) == nil {

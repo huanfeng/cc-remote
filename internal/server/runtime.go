@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cc-remote/internal/engine"
 	"context"
 	"encoding/json"
 	"errors"
@@ -26,18 +27,8 @@ import (
 // to report a finished background agent), while sent messages wait for their
 // echo, or while an approval request is open.
 
-// claudeProcess is the part of claude.Process the server uses.
-type claudeProcess interface {
-	Send(text string) error
-	Interrupt() error
-	BackgroundTasks() int
-	HasTask(id string) bool
-	Close()
-	Done() <-chan struct{}
-}
-
-// ProcessStarter launches a long-lived Claude process.
-type ProcessStarter func(claude.Options, claude.ProcessHooks) (claudeProcess, error)
+// ProcessStarter launches a long-lived engine process.
+type ProcessStarter = engine.Starter
 
 const (
 	maxQueuedMessages = 5
@@ -68,7 +59,7 @@ type sessionRuntime struct {
 	provider string
 	token    string // bridge credential of this process
 	key      launchKey
-	proc     claudeProcess // nil while starting; set before ready is closed
+	proc     engine.Process // nil while starting; set before ready is closed
 	ready    chan struct{}
 
 	uncertain []store.QueuedMessage // delivery warnings, never scheduled or counted as busy
@@ -97,7 +88,7 @@ func defaultProcessStarter(cfg Config) ProcessStarter {
 	if os.Getenv("CC_REMOTE_ONESHOT") == "1" {
 		return runnerStarter(claude.Run) // one "claude -p" per turn, the pre-0.3 behaviour
 	}
-	return func(o claude.Options, h claude.ProcessHooks) (claudeProcess, error) {
+	return func(o claude.Options, h claude.ProcessHooks) (engine.Process, error) {
 		return claude.StartProcess(o, h)
 	}
 }
@@ -113,14 +104,14 @@ func (s *Server) runtimeLocked(x store.Session) *sessionRuntime {
 		opts.Executable, opts.ConfigDir = s.cfg.CodexExecutable, s.cfg.CodexConfigDir
 		starter = s.cfg.StartCodexProcess
 		if starter == nil {
-			starter = func(o claude.Options, h claude.ProcessHooks) (claudeProcess, error) { return codex.StartProcess(o, h) }
+			starter = func(o claude.Options, h claude.ProcessHooks) (engine.Process, error) { return codex.StartProcess(o, h) }
 		}
 	}
 	p := s.effectivePreferences(x)
 	opts.PermissionMode, opts.Model, opts.Effort = p.PermissionMode, p.Model, p.Effort
 	profileErr := s.profileOptions(x, &opts)
 	if profileErr != nil {
-		starter = func(claude.Options, claude.ProcessHooks) (claudeProcess, error) { return nil, profileErr }
+		starter = func(claude.Options, claude.ProcessHooks) (engine.Process, error) { return nil, profileErr }
 	}
 	// An OAuth snapshot holds no token, so a replaced or removed token must
 	// still change the key or the old process keeps running with the old one.
@@ -136,7 +127,7 @@ func (s *Server) runtimeLocked(x store.Session) *sessionRuntime {
 	}
 	if rt := s.procs[x.ID]; rt != nil {
 		if x.Provider == "codex" && rt.key.claudeID == key.claudeID && rt.key.permissionMode == key.permissionMode && rt.key.profile == key.profile {
-			if proc, ok := rt.proc.(interface{ Configure(string, string) }); ok {
+			if proc, ok := rt.proc.(engine.Configurer); ok {
 				proc.Configure(opts.Model, opts.Effort)
 				rt.key.model, rt.key.effort = key.model, key.effort
 			}
@@ -179,7 +170,7 @@ func (s *Server) runtimeLocked(x store.Session) *sessionRuntime {
 			// Overrides may have been saved while the CLI was still starting.
 			// Apply the latest next-turn settings before draining queued messages.
 			if x.Provider == "codex" {
-				if configurable, ok := proc.(interface{ Configure(string, string) }); ok {
+				if configurable, ok := proc.(engine.Configurer); ok {
 					if latest, getErr := s.store.Get(x.ID); getErr == nil && latest.ProfileJSON == x.ProfileJSON {
 						p := s.effectivePreferences(latest)
 						o := claude.Options{Model: p.Model, Effort: p.Effort}

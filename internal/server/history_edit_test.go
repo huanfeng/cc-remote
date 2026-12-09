@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cc-remote/internal/engine"
 	"context"
 	"encoding/json"
 	"os"
@@ -63,7 +64,7 @@ func TestHistoryEditResendsInOriginalSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	started := make(chan *fakeProc, 1)
-	s.cfg.StartCodexProcess = func(o claude.Options, h claude.ProcessHooks) (claudeProcess, error) {
+	s.cfg.StartCodexProcess = func(o claude.Options, h claude.ProcessHooks) (engine.Process, error) {
 		if o.SessionID != x.ClaudeSessionID || !o.Resume {
 			t.Errorf("replacement did not resume the original thread: %+v", o)
 		}
@@ -217,7 +218,7 @@ func TestClaudeHistoryEditResendsEarlierTurnInOriginalSession(t *testing.T) {
 	}
 
 	started := make(chan *fakeProc, 1)
-	s.startProcess = func(o claude.Options, h claude.ProcessHooks) (claudeProcess, error) {
+	s.startProcess = func(o claude.Options, h claude.ProcessHooks) (engine.Process, error) {
 		if o.SessionID != x.ClaudeSessionID || !o.Resume {
 			t.Errorf("replacement did not resume the original Claude session: %+v", o)
 		}

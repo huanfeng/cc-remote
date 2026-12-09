@@ -1,6 +1,7 @@
 package terminal
 
 import (
+	"cc-remote/internal/engine"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -47,7 +48,7 @@ type supplierOptions struct {
 }
 
 func validProfileApp(app string) error {
-	if app != "claude" && app != "codex" {
+	if !engine.Valid(app) {
 		return i18n.Errorf("invalid app %q: use claude or codex", "应用 %q 无效：请选择 claude 或 codex", app)
 	}
 	return nil

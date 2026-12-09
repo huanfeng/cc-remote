@@ -13,25 +13,11 @@ import (
 	"sync"
 	"time"
 
+	"cc-remote/internal/engine"
 	"cc-remote/internal/i18n"
 )
 
-// ProcessHooks receive what a long-lived Claude process reports. Callbacks run
-// on the process reader goroutine, one at a time and in stream order.
-type ProcessHooks struct {
-	// Event receives every parsed event; an error stops the process.
-	Event func(Event) error
-	// Replay receives the user message a turn starts with, as Claude echoes it
-	// (--replay-user-messages). Messages that queued up while a turn ran are
-	// merged into one turn and echoed together, joined by newlines. Slash
-	// commands are echoed after their output.
-	Replay func(content string)
-	// Result reports the end of a turn: err is nil on success, origin is set
-	// for turns Claude started itself (e.g. reporting a background agent).
-	Result func(err error, origin bool)
-	// Exit reports that the process ended.
-	Exit func(error)
-}
+type ProcessHooks = engine.ProcessHooks
 
 // Process is a Claude Code session kept running between turns
 // ("claude -p --input-format stream-json"). Messages written while a turn runs

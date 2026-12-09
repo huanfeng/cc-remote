@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cc-remote/internal/engine"
 	"context"
 	"errors"
 	"sync"
@@ -24,7 +25,7 @@ type runnerProcess struct {
 }
 
 func runnerStarter(run Runner) ProcessStarter {
-	return func(o claude.Options, h claude.ProcessHooks) (claudeProcess, error) {
+	return func(o claude.Options, h claude.ProcessHooks) (engine.Process, error) {
 		p := &runnerProcess{run: run, opts: o, hooks: h, queue: make(chan string, maxQueuedMessages+1), stop: make(chan struct{}), done: make(chan struct{})}
 		go p.loop()
 		return p, nil

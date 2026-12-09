@@ -93,7 +93,7 @@ export function Composer({ session, transcript, mobile, referenceTarget, quoteTa
   const trimmed = text.trim();
   const steerKey = `steer:${id}`;
   const steerConfirming = needsSteerConfirmation(sendIds.get(steerKey), text);
-  const steerable = canSteer(features, session) && !transcript.requests.length;
+  const steerable = canSteer(features, session, info) && !transcript.requests.length;
   const empty = !trimmed && !attachments.length;
   const showStop = running && empty && !attaching;
 

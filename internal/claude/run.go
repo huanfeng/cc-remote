@@ -16,37 +16,13 @@ import (
 	"slices"
 	"strings"
 
+	"cc-remote/internal/engine"
 	"cc-remote/internal/i18n"
 )
 
-type Event struct {
-	CreatedAt string          `json:"createdAt,omitempty"`
-	Kind      string          `json:"kind"`
-	Text      string          `json:"text,omitempty"`
-	Payload   json.RawMessage `json:"payload,omitempty"`
-	// Parent is the Agent tool call whose subagent produced this event; the
-	// payload carries it too (parent_tool_use_id) for the web to nest it.
-	Parent string `json:"-"`
-	// NativeAnchor is a provider's inclusive history boundary. The parent is
-	// the boundary to use before the message, with an empty known parent at
-	// the beginning of the conversation.
-	NativeAnchor       string `json:"-"`
-	NativeParentAnchor string `json:"-"`
-	NativeParentKnown  bool   `json:"-"`
-}
+type Event = engine.Event
 
-type Options struct {
-	ProfileName                                                                            string
-	ProfileEnv                                                                             map[string]string
-	ConfigOverrides                                                                        map[string]any
-	ModelProvider                                                                          string
-	CodexAccount                                                                           bool
-	Provider                                                                               string
-	Executable, SessionID, Cwd, Message, BridgeURL, BridgeToken, HostExecutable, ConfigDir string
-	Resume                                                                                 bool
-	// Empty values pass nothing, leaving Claude's own settings in charge.
-	PermissionMode, Model, Effort string
-}
+type Options = engine.Options
 
 var uuidPattern = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
