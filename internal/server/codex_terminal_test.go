@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -122,6 +123,9 @@ func TestCodexTerminalLaunchDetachAndResume(t *testing.T) {
 	}
 	attach()
 	attach()
+	if code, b := call(t, server.URL, http.MethodPost, "/api/terminals/"+fresh.ID+"/ticket", nil); code != 200 {
+		t.Fatalf("online Codex terminal ticket: %d %s", code, b)
+	}
 	if busy := s.busySessions(); !slices.Contains(busy, fresh.Title) {
 		t.Fatalf("host update would interrupt the Codex terminal: %v", busy)
 	}
@@ -142,6 +146,9 @@ func TestCodexTerminalLaunchDetachAndResume(t *testing.T) {
 		defer s.mu.Unlock()
 		return s.terminals[fresh.ID] == nil
 	})
+	if code, b := call(t, server.URL, http.MethodPost, "/api/terminals/"+fresh.ID+"/ticket", nil); code != 409 || !strings.Contains(string(b), "resume it from native history") {
+		t.Fatalf("offline Codex terminal ticket: %d %s", code, b)
+	}
 	ws := "ws" + strings.TrimPrefix(server.URL, "http") + "/api/terminals/" + fresh.ID + "/stream?attach=1"
 	if c, resp, err := websocket.Dial(ctx, ws, &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + testToken}}}); err == nil {
 		c.CloseNow()
@@ -149,7 +156,7 @@ func TestCodexTerminalLaunchDetachAndResume(t *testing.T) {
 	} else if resp == nil || resp.StatusCode != 409 {
 		t.Fatalf("offline attach: %v", err)
 	}
-	code, raw = post(map[string]any{"resume": strings.ToUpper(id)})
+	code, raw = post(map[string]any{"resume": strings.ToUpper(id), "codexArgs": []string{"-m", "my model"}})
 	var resumed store.Session
 	if code != 201 || json.Unmarshal(raw, &resumed) != nil || !resumed.Online || resumed.ClaudeSessionID != "" {
 		t.Fatalf("resume Codex terminal: %d %s", code, raw)
@@ -157,13 +164,63 @@ func TestCodexTerminalLaunchDetachAndResume(t *testing.T) {
 	if stored, err := st.Get(resumed.ID); err != nil || stored.ClaudeSessionID != id {
 		t.Fatalf("Codex launch identity was not stored: %+v %v", stored, err)
 	}
-	launch([]string{"resume", "--no-daemon", "--", id})
+	resumedPID := launch([]string{"resume", "--no-daemon", "-m=my model", "--", id})
 	if code, b := post(map[string]any{"resume": id}); code != 409 || !strings.Contains(string(b), "ccr session attach "+resumed.ID) {
 		t.Fatalf("resume while a known TUI runs: %d %s", code, b)
 	}
 	if code, b := call(t, server.URL, http.MethodPost, "/api/native/sessions/"+id+"/import?provider=codex", map[string]bool{"confirmStopped": true}); code != 409 {
 		t.Fatalf("import silently crossed terminal mode: %d %s", code, b)
 	}
+	ticketPath := "/api/terminals/" + resumed.ID + "/ticket"
+	connectWeb := func(host *httptest.Server) *websocket.Conn {
+		t.Helper()
+		code, raw := call(t, host.URL, http.MethodPost, ticketPath, nil)
+		var ticket struct{ Ticket string }
+		if code != 200 || json.Unmarshal(raw, &ticket) != nil || ticket.Ticket == "" {
+			t.Fatalf("Codex terminal ticket: %d %s", code, raw)
+		}
+		url := "ws" + strings.TrimPrefix(host.URL, "http") + "/api/terminals/" + resumed.ID + "/stream?ticket=" + ticket.Ticket
+		c, _, err := websocket.Dial(ctx, url, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	beforeRestart := connectWeb(server)
+	defer beforeRestart.CloseNow()
+	if err := s.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		if _, _, err := beforeRestart.Read(ctx); err != nil {
+			if websocket.CloseStatus(err) != websocket.StatusGoingAway {
+				t.Fatalf("Codex web stream did not signal restart: %v", err)
+			}
+			break
+		}
+	}
+	restarted := New(st, s.cfg)
+	t.Cleanup(func() {
+		closeCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := restarted.Close(closeCtx); err != nil {
+			t.Error(err)
+		}
+	})
+	server = httptest.NewServer(restarted.Handler())
+	defer server.Close()
+	if code, b := call(t, server.URL, http.MethodPost, ticketPath, nil); code != 503 {
+		t.Fatalf("pending Codex terminal restore: %d %s", code, b)
+	}
+	if err := os.Remove(filepath.Join(s.cfg.CodexConfigDir, "launch.json")); err != nil {
+		t.Fatal(err)
+	}
+	restarted.RestoreTerminals()
+	if pid := launch([]string{"resume", "--no-daemon", "-m=my model", "--", id}); pid == resumedPID {
+		t.Fatalf("expected a new Codex process after restart, got %d", pid)
+	}
+	afterRestart := connectWeb(server)
+	afterRestart.CloseNow()
 	if code, b := call(t, server.URL, http.MethodDelete, "/api/sessions/"+resumed.ID, nil); code != 200 {
 		t.Fatalf("delete Codex terminal: %d %s", code, b)
 	}

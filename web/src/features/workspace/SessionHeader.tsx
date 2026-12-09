@@ -2,7 +2,7 @@
 // Phone: server switcher or back, sessions, title + status, and the usage orb.
 import { useState } from 'react';
 import {
-  ChevronLeft, FolderOpen, GitBranch, ListTree, LogOut, Menu, MessageSquare, MoreHorizontal, PanelLeftOpen, PanelRightClose, PanelRightOpen, Search, Square, SquareTerminal,
+  ChevronLeft, FolderOpen, GitBranch, ListTree, LogOut, Menu, MessageSquare, MoreHorizontal, Repeat, PanelLeftOpen, PanelRightClose, PanelRightOpen, Search, Square, SquareTerminal,
 } from 'lucide-react';
 import { useStore } from 'zustand';
 import { Button } from '@/components/ui/button';
@@ -19,6 +19,7 @@ import { setTerminalView, usePrefs } from '@/lib/prefs';
 import { t } from '@/lib/i18n';
 import { shortPath, sessionStatusLabel, statusTone, tonePill } from '@/features/session/status';
 import { exitSession } from '@/features/session/exitSession';
+import { switchSessionMode } from '@/features/session/switchMode';
 import { SessionStatusPopover } from '@/features/header/SessionStatusPopover';
 import { Chip, ModelChips } from '@/features/header/ModelChips';
 import { UsageMeter } from '@/features/header/UsageMeter';
@@ -36,7 +37,7 @@ import { ConfirmDialog } from '@/features/dialogs/common';
 import { MobileServerManagerButton } from '@/features/standalone/MobileServerManagerButton';
 import { MOBILE_HOST } from '@/platform/runtime';
 
-export function SessionHeader({ session, dockKey, mobile, terminalView, native }: { session: Session; dockKey: string; mobile: boolean; terminalView?: boolean; native?: boolean }) {
+export function SessionHeader({ session, dockKey, mobile, terminalView, native, onToggleCodexHistory }: { session: Session; dockKey: string; mobile: boolean; terminalView?: boolean; native?: boolean; onToggleCodexHistory?: () => void }) {
   const backend = useBackend();
   const files = fileDockStore(backend);
   const filesOpen = useStore(files, s => s.docks.get(dockKey)?.collapsed === false);
@@ -62,10 +63,12 @@ export function SessionHeader({ session, dockKey, mobile, terminalView, native }
   const running = session.status === 'running';
   const tasks = session.activeTasks ?? 0;
   const isTerminal = session.mode === 'terminal';
-  const terminalOnly = isTerminal && session.provider === 'codex';
+  const codexTerminal = isTerminal && session.provider === 'codex';
+  const canToggleView = isTerminal && (!codexTerminal || !!onToggleCodexHistory);
+  const chatLabel = codexTerminal ? t('Conversation history', '对话历史') : t('Chat', '对话');
   const branch = useForkConversation(session, native ? session.provider ?? 'claude' : undefined);
 
-  const toggleView = () => setTerminalView(session.id, !terminalView);
+  const toggleView = onToggleCodexHistory ?? (() => setTerminalView(session.id, !terminalView));
   const exit = async () => {
     setExiting(true);
     try {
@@ -114,12 +117,12 @@ export function SessionHeader({ session, dockKey, mobile, terminalView, native }
             <SessionStatusPopover session={session}>{status}</SessionStatusPopover>
           </div>
         )}
-        {!mobile && !native && !terminalOnly && <ModelChips session={session} />}
+        {!mobile && !native && !codexTerminal && <ModelChips session={session} />}
         {!mobile && session.cwd && <PathChip cwd={session.cwd} />}
       </div>
 
       <div className={mobile ? 'contents' : 'ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1'}>
-        {!native && !terminalOnly && <UsageMeter session={session} mobile={mobile} />}
+        {!native && !codexTerminal && <UsageMeter session={session} mobile={mobile} />}
 
         {canSearch && (
           <Tooltip>
@@ -163,9 +166,9 @@ export function SessionHeader({ session, dockKey, mobile, terminalView, native }
           </Tooltip>
         )}
 
-        {!native && isTerminal && !terminalOnly && !mobile && (
+        {!native && canToggleView && !mobile && (
           <div role="tablist" className="flex h-7 items-center rounded-lg bg-surface p-0.5">
-            <ViewTab active={!terminalView} onClick={toggleView} icon={<MessageSquare className="size-3.5" />} label={t('Chat', '对话')} />
+            <ViewTab active={!terminalView} onClick={toggleView} icon={<MessageSquare className="size-3.5" />} label={chatLabel} />
             <ViewTab active={!!terminalView} onClick={toggleView} icon={<SquareTerminal className="size-3.5" />} label={t('Terminal', '终端')} />
           </div>
         )}
@@ -206,15 +209,21 @@ export function SessionHeader({ session, dockKey, mobile, terminalView, native }
                 </DropdownMenuItem>}
                 {!native && (
                   <>
-                    {mobile && isTerminal && !terminalOnly && (
+                    {mobile && canToggleView && (
                       <DropdownMenuItem onSelect={toggleView}>
-                        {terminalView ? <MessageSquare /> : <SquareTerminal />} {terminalView ? t('Show chat', '显示对话') : t('Show terminal', '显示终端')}
+                        {terminalView ? <MessageSquare /> : <SquareTerminal />} {terminalView ? chatLabel : t('Show terminal', '显示终端')}
                       </DropdownMenuItem>
                     )}
                     {mobile && <DropdownMenuItem onSelect={() => open({ type: 'tasks', id: session.id })}><ListTree /> {t('Tasks', '任务')}</DropdownMenuItem>}
                     <DropdownMenuItem onSelect={() => open({ type: 'session-details', id: session.id })}>{t('Session details', '会话详情')}</DropdownMenuItem>
                     {canExit && <DropdownMenuItem disabled={exiting} onSelect={() => void exit()}>
                       <LogOut /> {t('Exit session', '退出会话')}
+                    </DropdownMenuItem>}
+                    <DropdownMenuItem disabled={codexTerminal} onSelect={() => open({ type: 'convert-session', id: session.id })}>
+                      <Repeat /> {t('Convert session type…', '转换会话类型…')}
+                    </DropdownMenuItem>
+                    {session.provider !== 'codex' && <DropdownMenuItem disabled={running || tasks > 0} onSelect={() => void switchSessionMode(backend, session.id, isTerminal ? 'managed' : 'terminal')}>
+                      {isTerminal ? <MessageSquare /> : <SquareTerminal />} {isTerminal ? t('Switch to managed mode', '切换为托管模式') : t('Switch to terminal mode', '切换为终端模式')}
                     </DropdownMenuItem>}
                     <DropdownMenuSeparator />
                     <DropdownMenuCheckboxItem checked={toolsExpanded} onCheckedChange={v => setPrefs({ toolsExpanded: !!v })}>

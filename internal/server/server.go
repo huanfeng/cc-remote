@@ -202,6 +202,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PATCH /api/profiles/oauth/{id}", s.oauthAPI)
 	mux.HandleFunc("DELETE /api/profiles/oauth/{id}", s.oauthAPI)
 	mux.HandleFunc("POST /api/sessions/{id}/profile", s.switchProfile)
+	mux.HandleFunc("POST /api/sessions/{id}/mode", s.switchMode)
+	mux.HandleFunc("POST /api/sessions/{id}/convert", s.convertSession)
 	mux.HandleFunc("GET /api/identity", s.identityAPI)
 	mux.HandleFunc("PUT /api/identity", s.identityAPI)
 	mux.HandleFunc("GET /api/status", s.status)
@@ -981,6 +983,14 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, e.Error())
 		return
 	}
+	// Context handed over from another engine goes ahead of the first real
+	// message; the conversation still shows only what the user wrote.
+	handoff := ""
+	if !strings.HasPrefix(req.Text, "/") {
+		if handoff = s.store.Handoff(id); handoff != "" {
+			prompt = handoff + "\n\n---\n以上是背景。我的第一条消息是：\n\n" + prompt
+		}
+	}
 	if rt := s.procs[id]; rt != nil && rt.steering {
 		s.mu.Unlock()
 		fail(w, 409, s.lang(r).T("Wait for the additional instruction to finish sending", "请等待追加指令发送完成"))
@@ -1001,6 +1011,9 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		status = "queued"
 	}
 	s.sent.remember(id, req.SendID, status)
+	if handoff != "" {
+		_ = s.store.ClearHandoff(id)
+	}
 	s.mu.Unlock()
 	respond(w, 202, map[string]string{"status": status})
 }

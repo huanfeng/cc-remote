@@ -12,6 +12,7 @@ import { TaskPanel } from '@/features/status/TaskPanel';
 import { NewSessionDialog } from './NewSessionDialog';
 import { DeleteSessionSurface } from './DeleteSessionDialog';
 import { RenameSessionDialog } from './RenameSessionDialog';
+import { ConvertSessionDialog } from './ConvertSessionDialog';
 import { FileSurface } from './FileSurface';
 import { QuickOpenProjectFile } from '@/features/files/QuickOpenProjectFile';
 import { RunningTerminals } from '@/features/terminal/RunningTerminals';
@@ -21,7 +22,7 @@ const EXIT_MS = 220;
 
 const surfaceKey = (s: NonNullable<Surface>) => {
   switch (s.type) {
-    case 'session-details': case 'rename-session': case 'delete-session': case 'tasks': case 'project-file-search': return `${s.type}:${s.id}`;
+    case 'session-details': case 'rename-session': case 'convert-session': case 'delete-session': case 'tasks': case 'project-file-search': return `${s.type}:${s.id}`;
     case 'session-search': return `session-search:${s.native ?? ''}:${s.id}`;
     // Same key for another file of the session: FileViewer keeps its back stack.
     case 'file': return `file:${s.sessionId}`;
@@ -59,6 +60,7 @@ export function Surfaces() {
     case 'running-terminals': return <RunningTerminals key={key} {...common} />;
     case 'delete-session': return <DeleteSessionSurface key={key} open={open} onOpenChange={onOpenChange} id={current.id} />;
     case 'rename-session': return <RenameSessionDialog key={key} {...common} id={current.id} />;
+    case 'convert-session': return <ConvertSessionDialog key={key} {...common} id={current.id} />;
     case 'session-details': return <SessionDetails key={key} {...common} id={current.id} />;
     case 'tasks': return <TaskPanel key={key} {...common} id={current.id} />;
     case 'file': return <FileSurface key={key} {...common} sessionId={current.sessionId} path={current.path} base={current.base} />;

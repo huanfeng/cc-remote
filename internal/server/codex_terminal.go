@@ -108,12 +108,7 @@ func (s *Server) createCodexTerminal(w http.ResponseWriter, r *http.Request, req
 		fail(w, 400, err.Error())
 		return
 	}
-	options := claude.Options{ConfigDir: s.cfg.CodexConfigDir}
-	if err := s.profileOptions(x, &options); err != nil {
-		fail(w, 400, err.Error())
-		return
-	}
-	configArgs, err := codexTerminalConfigArgs(options, args, x.ProfileID)
+	launch, err := s.codexTerminalLaunchOptions(x, args)
 	if err != nil {
 		fail(w, 400, err.Error())
 		return
@@ -136,13 +131,7 @@ func (s *Server) createCodexTerminal(w http.ResponseWriter, r *http.Request, req
 			return
 		}
 	}
-	env := claude.ProfileEnvironment(codex.Environment(options.ConfigDir), options.ProfileEnv)
-	accountID := ""
-	if options.CodexAccount {
-		env = codex.AccountEnvironment(options.ConfigDir)
-		accountID = x.ProfileID
-	}
-	if err := s.startCodexTerminalLocked(x.ID, cwd, req.Resume, req.Prompt, accountID, append(configArgs, args...), env); err != nil {
+	if err := s.startCodexTerminalLocked(x.ID, cwd, req.Resume, req.Prompt, launch.accountID, launch.args, launch.env); err != nil {
 		if created {
 			if deleteErr := s.store.Delete(x.ID); deleteErr != nil {
 				log.Printf("remove failed Codex terminal %s: %v", x.ID, deleteErr)
@@ -151,12 +140,39 @@ func (s *Server) createCodexTerminal(w http.ResponseWriter, r *http.Request, req
 		fail(w, 500, l.T("Could not start Codex: ", "无法启动 Codex：")+err.Error())
 		return
 	}
+	if err := s.store.SetClaudeArgs(x.ID, args); err != nil {
+		log.Printf("save Codex terminal launch options for %s: %v", x.ID, err)
+	}
 	s.decorate(&x)
 	status := http.StatusOK
 	if created {
 		status = http.StatusCreated
 	}
 	respond(w, status, x)
+}
+
+type codexTerminalOptions struct {
+	args, env []string
+	accountID string
+}
+
+func (s *Server) codexTerminalLaunchOptions(x store.Session, args []string) (codexTerminalOptions, error) {
+	options := claude.Options{ConfigDir: s.cfg.CodexConfigDir}
+	if err := s.profileOptions(x, &options); err != nil {
+		return codexTerminalOptions{}, err
+	}
+	configArgs, err := codexTerminalConfigArgs(options, args, x.ProfileID)
+	if err != nil {
+		return codexTerminalOptions{}, err
+	}
+	launch := codexTerminalOptions{args: append(configArgs, args...)}
+	if options.CodexAccount {
+		launch.env = codex.AccountEnvironment(options.ConfigDir)
+		launch.accountID = x.ProfileID
+	} else {
+		launch.env = claude.ProfileEnvironment(codex.Environment(options.ConfigDir), options.ProfileEnv)
+	}
+	return launch, nil
 }
 
 const codexTerminalSupplierPrefix = "ccr_supplier_"
@@ -341,8 +357,11 @@ func (s *Server) startCodexTerminalLocked(id, cwd, nativeID, prompt, accountID s
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		delete(s.terminals, id)
-		if !ts.closing && runner.Err() != nil {
-			_, _ = s.store.Append(id, "error", i18n.F("Codex exited: %v", "Codex 已退出：%v", runner.Err()), nil)
+		if !ts.closing {
+			log.Printf("Codex terminal %s exited (process error: %v)", id, runner.Err())
+			if err := runner.Err(); err != nil {
+				_, _ = s.store.Append(id, "error", i18n.F("Codex exited: %v", "Codex 已退出：%v", err), nil)
+			}
 		}
 	}()
 	return nil

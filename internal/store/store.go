@@ -23,6 +23,7 @@ type Session struct {
 	Title                     string `json:"title"`
 	Cwd                       string `json:"cwd"`
 	ClaudeSessionID           string `json:"claudeSessionId"`
+	CodexLaunchThreadID       string `json:"codexLaunchThreadId,omitempty"`
 	Status                    string `json:"status"`
 	CreatedAt                 string `json:"createdAt"`
 	UpdatedAt                 string `json:"updatedAt"`
@@ -152,6 +153,11 @@ func now() string { return time.Now().UTC().Format(time.RFC3339Nano) }
 
 const sessionSchema = `id TEXT PRIMARY KEY,title TEXT NOT NULL,cwd TEXT NOT NULL,claude_id TEXT NOT NULL,status TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,resume INTEGER NOT NULL DEFAULT 0,mode TEXT NOT NULL DEFAULT 'managed',permission_mode TEXT NOT NULL DEFAULT '',model TEXT NOT NULL DEFAULT '',effort TEXT NOT NULL DEFAULT '',claude_args TEXT NOT NULL DEFAULT '[]',provider TEXT NOT NULL DEFAULT 'claude',profile_id TEXT NOT NULL DEFAULT '',profile_json TEXT NOT NULL DEFAULT '',archived_at TEXT NOT NULL DEFAULT '',forked_from_id TEXT NOT NULL DEFAULT '',title_source TEXT NOT NULL DEFAULT '',pinned INTEGER NOT NULL DEFAULT 0,UNIQUE(provider,claude_id)`
 
+const taskStopCandidates = `(kind='tool' AND instr(payload, '"TaskStop"')>0) OR (kind='tool_result' AND instr(text, 'Successfully stopped task: ')>0)`
+
+const taskEventsQuery = `SELECT seq,session_id,kind,text,payload,created_at FROM events WHERE session_id=? AND kind='status' AND text LIKE 'task_%'
+UNION ALL SELECT seq,session_id,kind,text,payload,created_at FROM events WHERE session_id=? AND (` + taskStopCandidates + `) ORDER BY seq`
+
 func Open(path string) (*Store, error) {
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
@@ -165,6 +171,7 @@ CREATE TABLE IF NOT EXISTS host_preferences(key TEXT PRIMARY KEY,value INTEGER N
 CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT,session_id TEXT NOT NULL REFERENCES sessions(id),kind TEXT NOT NULL,text TEXT NOT NULL,payload TEXT NOT NULL,created_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS events_session ON events(session_id,seq);
 CREATE INDEX IF NOT EXISTS events_tasks ON events(session_id,seq) WHERE kind='status' AND text LIKE 'task_%';
+CREATE INDEX IF NOT EXISTS events_task_stops ON events(session_id,seq) WHERE ` + taskStopCandidates + `;
 CREATE TABLE IF NOT EXISTS interactions(id TEXT PRIMARY KEY,session_id TEXT NOT NULL REFERENCES sessions(id),kind TEXT NOT NULL,tool_name TEXT NOT NULL,input TEXT NOT NULL,status TEXT NOT NULL,created_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS interactions_session ON interactions(session_id,status);`)
 	if err != nil {
@@ -201,6 +208,10 @@ CREATE INDEX IF NOT EXISTS interactions_session ON interactions(session_id,statu
 		return nil, err
 	}
 	if _, err = db.Exec(`CREATE TABLE IF NOT EXISTS channel_transcript(session_id TEXT NOT NULL REFERENCES sessions(id),event_key TEXT NOT NULL,PRIMARY KEY(session_id,event_key))`); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if _, err = db.Exec(`CREATE TABLE IF NOT EXISTS session_handoff(session_id TEXT PRIMARY KEY REFERENCES sessions(id),text TEXT NOT NULL)`); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -517,7 +528,7 @@ func (s *Store) Delete(id string) error {
 		return err
 	}
 	defer tx.Rollback()
-	for _, table := range []string{"events", "interactions", "channel_transcript", "session_activity"} {
+	for _, table := range []string{"events", "interactions", "channel_transcript", "session_activity", "session_handoff"} {
 		if _, err = tx.Exec(`DELETE FROM `+table+` WHERE session_id=?`, id); err != nil {
 			return err
 		}
@@ -655,10 +666,10 @@ func (s *Store) LatestPayload(id, kind, marker string) (json.RawMessage, bool, e
 	return json.RawMessage(raw), true, nil
 }
 
-// TaskEvents returns a session's task_* system events (subtype in text),
-// oldest first. The condition matches the events_tasks partial index.
+// TaskEvents returns task system events and candidate TaskStop call/results in
+// chronological order. Partial indexes avoid scanning the entire conversation.
 func (s *Store) TaskEvents(id string) ([]Event, error) {
-	r, err := s.db.Query(`SELECT seq,session_id,kind,text,payload,created_at FROM events WHERE session_id=? AND kind='status' AND text LIKE 'task_%' ORDER BY seq`, id)
+	r, err := s.db.Query(taskEventsQuery, id, id)
 	if err != nil {
 		return nil, err
 	}

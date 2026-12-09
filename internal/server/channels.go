@@ -49,6 +49,9 @@ func (s *Server) decorate(x *store.Session) {
 		x.Queued = rt.queuedMessages()
 	}
 	if x.Mode == "terminal" {
+		if x.Provider == "codex" && x.Resume && channelUUID.MatchString(x.ClaudeSessionID) {
+			x.CodexLaunchThreadID = x.ClaudeSessionID
+		}
 		s.decorateTerminalLocked(x)
 	}
 }

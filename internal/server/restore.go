@@ -1,14 +1,20 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
+	"time"
+
+	"cc-remote/internal/i18n"
+	"cc-remote/internal/store"
 )
 
-// restoreFile lists the terminal sessions whose Claude Code ran when the host
+// restoreFile lists the terminal sessions that ran when the host
 // stopped (an update, a restart): the next host starts them again, resumed.
 const restoreFile = "restore.json"
 
@@ -19,9 +25,16 @@ func (s *Server) saveRunningTerminalsLocked() {
 	}
 	ids := []string{}
 	for id, ts := range s.terminals {
-		if !ts.closing && !ts.codex {
-			ids = append(ids, id)
+		if terminalOffline(ts) {
+			continue
 		}
+		if ts.codex {
+			x, err := s.store.Get(id)
+			if err != nil || !x.Resume || x.Archived {
+				continue
+			}
+		}
+		ids = append(ids, id)
 	}
 	path := filepath.Join(s.cfg.DataDir, restoreFile)
 	if len(ids) == 0 {
@@ -45,7 +58,15 @@ func (s *Server) RestoreTerminals() {
 	if errors.Is(err, os.ErrNotExist) {
 		return
 	}
-	_ = os.Remove(path) // once: a session that fails to start is not retried forever
+	// Retain the list during startup so reconnects can wait. A concurrent
+	// shutdown owns the next restore list and must not lose it here.
+	defer func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if !s.closing {
+			_ = os.Remove(path)
+		}
+	}()
 	var ids []string
 	if err != nil || json.Unmarshal(data, &ids) != nil {
 		log.Printf("restore list unreadable: %v", err)
@@ -53,7 +74,16 @@ func (s *Server) RestoreTerminals() {
 	}
 	for _, id := range ids {
 		x, err := s.store.Get(id)
-		if err != nil || x.Mode != "terminal" || x.Provider == "codex" {
+		if err != nil || x.Mode != "terminal" || x.Archived {
+			continue
+		}
+		if x.Provider == "codex" {
+			err = s.restoreCodexTerminal(x)
+			if err != nil {
+				log.Printf("restore Codex terminal session %s: %v", id, err)
+				continue
+			}
+			log.Printf("Restored Codex terminal session %s (%s)", id, x.Title)
 			continue
 		}
 		s.mu.Lock()
@@ -69,4 +99,57 @@ func (s *Server) RestoreTerminals() {
 		}
 		log.Printf("Restored terminal session %s (%s)", id, x.Title)
 	}
+}
+
+func (s *Server) restoringTerminal(id string) bool {
+	if s.cfg.DataDir == "" {
+		return false
+	}
+	data, err := os.ReadFile(filepath.Join(s.cfg.DataDir, restoreFile))
+	var ids []string
+	return err == nil && json.Unmarshal(data, &ids) == nil && slices.Contains(ids, id)
+}
+
+func (s *Server) restoreCodexTerminal(x store.Session) error {
+	if !x.Resume || !channelUUID.MatchString(x.ClaudeSessionID) {
+		return errors.New("Codex terminal has no verified launch thread")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	native, _, err := s.codexNativeHistory(ctx, x.ClaudeSessionID)
+	if err != nil {
+		return err
+	}
+	cwd, err := validateCwd(i18n.Current(), native.Cwd)
+	if err != nil {
+		return err
+	}
+	args, err := codexTerminalArgs(x.ClaudeArgs)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closing {
+		return errors.New("host is shutting down")
+	}
+	if s.terminals[x.ID] != nil {
+		return nil // a manual attach or resume already started it
+	}
+	current, err := s.store.Get(x.ID)
+	if err != nil {
+		return err
+	}
+	if current.Archived || current.ClaudeSessionID != x.ClaudeSessionID {
+		return errors.New("saved terminal changed during restore")
+	}
+	x, err = s.codexTerminalProfile(current, codexTerminalRequest{Resume: x.ClaudeSessionID}, native, args)
+	if err != nil {
+		return err
+	}
+	launch, err := s.codexTerminalLaunchOptions(x, args)
+	if err != nil {
+		return err
+	}
+	return s.startCodexTerminalLocked(x.ID, cwd, x.ClaudeSessionID, "", launch.accountID, launch.args, launch.env)
 }

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"cc-remote/internal/store"
@@ -119,8 +120,26 @@ func (s *Server) sessionTasksForRuntime(id string, proc claudeProcess, terminalS
 		return nil, err
 	}
 	byID := map[string]*taskInfo{}
+	stopCalls := map[string]string{}
 	var order []*taskInfo
 	for _, e := range events {
+		switch e.Kind {
+		case "tool":
+			var call struct {
+				ID    string `json:"id"`
+				Name  string `json:"name"`
+				Input struct {
+					TaskID string `json:"task_id"`
+				} `json:"input"`
+			}
+			if json.Unmarshal(e.Payload, &call) == nil && call.Name == "TaskStop" && call.ID != "" && call.Input.TaskID != "" {
+				stopCalls[call.ID] = call.Input.TaskID
+			}
+			continue
+		case "tool_result":
+			applyTaskStop(e, stopCalls, byID)
+			continue
+		}
 		if !slices.Contains(taskSubtypes, e.Text) {
 			continue
 		}
@@ -201,4 +220,37 @@ func (s *Server) sessionTasksForRuntime(id string, proc claudeProcess, terminalS
 		out = append(out, *t)
 	}
 	return out, nil
+}
+
+// Some Claude versions report an explicit stop only as a TaskStop result.
+// Match the originating call so unrelated tool output cannot stop a task.
+func applyTaskStop(e store.Event, calls map[string]string, tasks map[string]*taskInfo) {
+	var result struct {
+		ToolUseID string `json:"tool_use_id"`
+		IsError   bool   `json:"is_error"`
+	}
+	if json.Unmarshal(e.Payload, &result) != nil || result.IsError {
+		return
+	}
+	id := calls[result.ToolUseID]
+	task := tasks[id]
+	if task == nil || task.Status != "running" && task.Status != "idle" {
+		return
+	}
+	message := e.Text
+	var structured struct {
+		Message string `json:"message"`
+		TaskID  string `json:"task_id"`
+	}
+	if json.Unmarshal([]byte(message), &structured) == nil {
+		if structured.TaskID != id {
+			return
+		}
+		message = structured.Message
+	}
+	rest, ok := strings.CutPrefix(message, "Successfully stopped task: "+id)
+	if !ok || rest != "" && !strings.HasPrefix(rest, " (") {
+		return
+	}
+	task.Status, task.EndedAt, task.lastAt = "stopped", e.CreatedAt, e.CreatedAt
 }

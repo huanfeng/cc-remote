@@ -89,9 +89,16 @@ export function acquireTranscript(backend: Backend, key: string, id: string, nat
           hasMore: reset ? u.hasMore : cur.hasMore,
           ...(reset ? { generation: ++generation, loadingOlder: false } : {}),
           loaded: true,
+          ...(native ? { error: undefined } : {}),
         };
       });
-    }, { native, isViewing: () => current.viewers > 0 });
+    }, {
+      native,
+      isViewing: () => current.viewers > 0,
+      onError: native ? error => {
+        if (entries.get(key) === current) patch(key, { error: error instanceof Error ? error.message : String(error) });
+      } : undefined,
+    });
   } else {
     entry.viewers++;
   }

@@ -8,9 +8,37 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"cc-remote/internal/claude"
 	"cc-remote/internal/store"
 )
+
+func TestTerminalMergedPasteAcknowledgesOnlyDispatchedMessage(t *testing.T) {
+	dispatchedAt := time.Date(2026, 12, 8, 5, 0, 0, 0, time.UTC)
+	ts := terminalSession{queued: []terminalQueued{
+		{text: "still awaiting confirmation", dispatchedAt: dispatchedAt},
+		{text: "web\tmessage", dispatchedAt: dispatchedAt},
+		{text: "held message", held: true},
+	}}
+	for _, event := range []claude.Event{
+		{Kind: "user", Text: "native draft\n\nweb    message", CreatedAt: dispatchedAt.Add(-time.Second).Format(time.RFC3339Nano)},
+		{Kind: "user", Text: "native draft\n\nweb    message"},
+		{Kind: "user", Text: "native draft web    message", CreatedAt: dispatchedAt.Format(time.RFC3339Nano)},
+		{Kind: "user", Text: "native draft\n\nheld message", CreatedAt: dispatchedAt.Format(time.RFC3339Nano)},
+	} {
+		ts.matchTerminalTranscriptLocked([]claude.Event{event}, 0)
+		if len(ts.queued) != 3 {
+			t.Fatal("unconfirmed transcript record removed a queued message")
+		}
+	}
+	ts.matchTerminalTranscriptLocked([]claude.Event{{
+		Kind: "user", Text: "native draft\n\nweb    message", CreatedAt: dispatchedAt.Add(time.Second).Format(time.RFC3339Nano),
+	}}, 0)
+	if len(ts.queued) != 2 || ts.queued[0].text != "still awaiting confirmation" || !ts.queued[1].held {
+		t.Fatalf("merged paste should remove only the matching item: %+v", ts.queued)
+	}
+}
 
 func TestTerminalIncrementalSyncAcknowledgesNormalizedPastes(t *testing.T) {
 	s, base, st, _ := setupTerminal(t)
@@ -34,11 +62,13 @@ func TestTerminalIncrementalSyncAcknowledgesNormalizedPastes(t *testing.T) {
 	}{
 		{"expanded-tabs", prompt, echo},
 		{"filtered-backspace", prompt + " before\bafter", echo + " beforeafter"},
+		{"merged-paste", prompt, "existing terminal draft\n\n" + echo},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s.mu.Lock()
 			runtime.queued = append(runtime.queued, terminalQueued{
 				text: tc.original, message: store.QueuedMessage{ID: tc.name, Text: tc.original, Sending: true},
+				dispatchedAt: time.Now(),
 			})
 			s.mu.Unlock()
 
@@ -52,7 +82,8 @@ func TestTerminalIncrementalSyncAcknowledgesNormalizedPastes(t *testing.T) {
 
 			eventsBefore := len(eventTexts(st, session.ID))
 			appendTranscript(t, path, map[string]any{
-				"type": "user", "message": map[string]string{"content": "<pasted_content id=\"3dad\">\n" + tc.transcript + "\n</pasted_content id=\"3dad\">"},
+				"type": "user", "timestamp": time.Now().Format(time.RFC3339Nano),
+				"message": map[string]string{"content": "<pasted_content id=\"3dad\">\n" + tc.transcript + "\n</pasted_content id=\"3dad\">"},
 			})
 			s.syncTerminal(runtime)
 			current := terminalErrorSession(t, base, session.ID)

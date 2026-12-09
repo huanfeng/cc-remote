@@ -1,9 +1,9 @@
 // The main pane for a selected session: header, conversation or terminal, and
 // the composer. Shared by the desktop and mobile shells.
-import { useCallback, useRef } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useBackend } from '@/backend/backend';
 import type { Provider, Session } from '@/backend/types';
-import { selectionKey, useApp, useSelectedSession } from '@/store/app';
+import { hasFeature, selectionKey, useApp, useSelectedSession } from '@/store/app';
 import { useTranscript } from '@/store/transcripts';
 import { usePrefs } from '@/lib/prefs';
 import { useUnclaimedEscape } from '@/lib/hooks';
@@ -16,6 +16,7 @@ import { FileDockLayout } from '@/features/files/FileDock';
 import type { FileReference } from '@/features/files/fileReference';
 import { NativeFooter } from './NativeFooter';
 import { TerminalView } from '@/features/terminal/TerminalView';
+import { CodexTerminalHistory } from './CodexTerminalHistory';
 
 export function SessionWorkspace({ mobile }: { mobile: boolean }) {
   const selection = useApp(s => s.selection);
@@ -36,28 +37,38 @@ export function SessionWorkspace({ mobile }: { mobile: boolean }) {
 function ManagedWorkspace({ session, mobile }: { session: Session; mobile: boolean }) {
   const backend = useBackend();
   const key = selectionKey({ kind: 'session', id: session.id });
+  const codexTerminal = session.mode === 'terminal' && session.provider === 'codex';
+  const supportsCodexHistory = useApp(s => hasFeature(s.info, 'codex-terminal'));
+  const [showCodexHistory, setShowCodexHistory] = useState(false);
+  const [historyThread, setHistoryThread] = useState<string>();
+  const codexHistory = codexTerminal && supportsCodexHistory && showCodexHistory;
   const transcript = useTranscript(key, session.id);
   const preferTerminal = usePrefs(s => !!s.terminalView[session.id]);
-  const terminalView = session.mode === 'terminal' && (session.provider === 'codex' || preferTerminal);
+  const terminalView = session.mode === 'terminal' && (codexTerminal ? !codexHistory : preferTerminal);
+  const composerVisible = !terminalView && !codexTerminal;
   const referenceTarget = useRef<((reference: FileReference) => void) | null>(null);
   const quoteTarget = useRef<((text: string) => void) | null>(null);
   const referenceFile = useCallback((reference: FileReference) => referenceTarget.current?.(reference), []);
   const quote = useCallback((text: string) => quoteTarget.current?.(text), []);
   const running = session.status === 'running';
   const stop = useCallback(() => { void backend.stop(session.id); }, [backend, session.id]);
-  useUnclaimedEscape(running && !terminalView ? stop : undefined);
+  useUnclaimedEscape(running && composerVisible ? stop : undefined);
 
   return (
     <HistoryEditProvider>
       <div className="flex h-full min-h-0 flex-col">
-        <SessionHeader session={session} dockKey={session.id} mobile={mobile} terminalView={terminalView} />
-        <FileDockLayout dockKey={session.id} projectCwd={session.cwd} mobile={mobile} onReference={terminalView ? undefined : referenceFile} footer={!terminalView && (
+        <SessionHeader session={session} dockKey={session.id} mobile={mobile} terminalView={terminalView}
+          onToggleCodexHistory={codexTerminal && supportsCodexHistory ? () => setShowCodexHistory(show => !show) : undefined} />
+        <FileDockLayout dockKey={session.id} projectCwd={session.cwd} mobile={mobile} onReference={composerVisible ? referenceFile : undefined} footer={composerVisible && (
           <HistoryComposer session={session} mobile={mobile} referenceTarget={referenceTarget}>
             <Composer session={session} transcript={transcript} mobile={mobile} referenceTarget={referenceTarget} quoteTarget={quoteTarget} />
           </HistoryComposer>
         )}>
           {terminalView ? (
             <TerminalView session={session} mobile={mobile} />
+          ) : codexHistory ? (
+            <CodexTerminalHistory session={session} mobile={mobile} thread={historyThread} onSelectThread={setHistoryThread}
+              onResume={() => setShowCodexHistory(false)} />
           ) : (
             <ConversationView tkey={key} session={session} transcript={transcript} mobile={mobile} quote={quote} referenceFile={referenceFile} />
           )}

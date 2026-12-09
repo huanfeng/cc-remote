@@ -364,12 +364,24 @@ export class HttpBackend implements Backend {
     return s;
   }
 
+  async switchMode(id: string, mode: 'managed' | 'terminal'): Promise<Session> {
+    const s = await this.call<Session>('POST', `${this.session(id)}/mode`, { mode });
+    this.refresh(id);
+    return s;
+  }
+
+  async convertSession(id: string, body: { provider: Provider; rounds?: number }): Promise<Session> {
+    const s = await this.call<Session>('POST', `${this.session(id)}/convert`, body);
+    this.refresh();
+    return s;
+  }
+
   // ---------- transcript ----------
   private transcriptBase(id: string, native: Native) {
     return native ? `/api/native/sessions/${enc(id)}` : this.session(id);
   }
 
-  watchTranscript(id: string, onUpdate: (u: TranscriptUpdate) => void, opts?: { native?: Provider; isViewing?: () => boolean }): Unsubscribe {
+  watchTranscript(id: string, onUpdate: (u: TranscriptUpdate) => void, opts?: { native?: Provider; isViewing?: () => boolean; onError?: (error: unknown) => void }): Unsubscribe {
     const native = opts?.native;
     const base = this.transcriptBase(id, native);
     const q = (path: string) => providerQuery(path, native);
@@ -386,6 +398,7 @@ export class HttpBackend implements Backend {
     let supersededList: Session | undefined;
     let backgroundRevision = 0;
     let settledRevision = -1;
+    let transcriptFailed = false;
 
     const listed = () => (native ? undefined : this.list?.find(s => s.id === id));
     const active = (s?: Session) => s?.status === 'running' || s?.status === 'waiting';
@@ -458,7 +471,7 @@ export class HttpBackend implements Backend {
       // The session record (status, queue, live) comes with the list: when the
       // transcript moves, poll the list now instead of up to 3 s later.
       if (!native && (fresh.length || requestsChanged)) this.listPoller?.now();
-      if (fresh.length || requestsChanged || nextSession !== session) {
+      if (fresh.length || requestsChanged || nextSession !== session || transcriptFailed) {
         setSession(nextSession);
         if (requestsChanged) requests = pending;
         onUpdate({ session: nextSession, events: fresh, hasMore, requests });
@@ -483,7 +496,16 @@ export class HttpBackend implements Backend {
     if (!native) this.listFollowers.add(follow);
 
     if (!native) { this.ensureList(); this.listPoller?.now(); }
-    const poller = poll(tick, this.intervals.transcript, { pauseHidden: true });
+    const poller = poll(async () => {
+      await tick();
+      transcriptFailed = false;
+    }, this.intervals.transcript, {
+      pauseHidden: true,
+      onError: opts?.onError && (error => {
+        transcriptFailed = true;
+        opts.onError?.(error);
+      }),
+    });
     let set = this.transcriptPollers.get(id);
     if (!set) this.transcriptPollers.set(id, (set = new Set()));
     set.add(poller);
