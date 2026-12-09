@@ -206,7 +206,7 @@ export function SessionHeader({ session, dockKey, mobile, terminalView, native, 
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-56">
-                {branch.enabled && <DropdownMenuItem disabled={branch.busy || branch.unavailable} onSelect={() => setConfirmBranch(true)}>
+                {branch.enabled && <DropdownMenuItem disabled={branch.busy || branch.unavailable} disabledReason={branch.busy ? t('Creating the branch…', '正在创建分支…') : t('Wait until the session is idle (no running turn, queued messages or background tasks) before branching', '会话空闲后才能分支（需无运行中的回合、排队消息和后台任务）')} onSelect={() => setConfirmBranch(true)}>
                   <GitBranch /> {t('Branch conversation', '分支会话')}
                 </DropdownMenuItem>}
                 {!native && (
@@ -218,13 +218,15 @@ export function SessionHeader({ session, dockKey, mobile, terminalView, native, 
                     )}
                     {mobile && <DropdownMenuItem onSelect={() => open({ type: 'tasks', id: session.id })}><ListTree /> {t('Tasks', '任务')}</DropdownMenuItem>}
                     <DropdownMenuItem onSelect={() => open({ type: 'session-details', id: session.id })}>{t('Session details', '会话详情')}</DropdownMenuItem>
-                    {canExit && <DropdownMenuItem disabled={exiting} onSelect={() => void exit()}>
+                    {canExit && <DropdownMenuItem disabled={exiting} disabledReason={t('Exiting…', '正在退出…')} onSelect={() => void exit()}>
                       <LogOut /> {t('Exit session', '退出会话')}
                     </DropdownMenuItem>}
-                    <DropdownMenuItem disabled={codexTerminal} onSelect={() => open({ type: 'convert-session', id: session.id })}>
+                    <DropdownMenuItem disabled={codexTerminal} disabledReason={t('Codex terminal sessions cannot be converted', 'Codex 终端会话暂不支持转换类型')} onSelect={() => open({ type: 'convert-session', id: session.id })}>
                       <Repeat /> {t('Convert session type…', '转换会话类型…')}
                     </DropdownMenuItem>
-                    {engineSupports(info, session.provider, 'modeSwitch') && <DropdownMenuItem disabled={running || tasks > 0} onSelect={() => void switchSessionMode(backend, session.id, isTerminal ? 'managed' : 'terminal')}>
+                    {engineSupports(info, session.provider, 'modeSwitch') && <DropdownMenuItem disabled={running || tasks > 0}
+                      disabledReason={running ? t('The session is running. Switch mode after the current turn finishes or stop it', '会话正在运行，请等当前回合结束或先停止后再切换模式') : t('Background tasks are still running. Switch mode after they finish or stop them', '仍有后台任务在运行，请等任务结束或先停止后再切换模式')}
+                      onSelect={() => void switchSessionMode(backend, session.id, isTerminal ? 'managed' : 'terminal')}>
                       {isTerminal ? <MessageSquare /> : <SquareTerminal />} {isTerminal ? t('Switch to managed mode', '切换为托管模式') : t('Switch to terminal mode', '切换为终端模式')}
                     </DropdownMenuItem>}
                     <DropdownMenuSeparator />

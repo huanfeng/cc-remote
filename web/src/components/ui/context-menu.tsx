@@ -2,6 +2,7 @@ import * as React from "react";
 import { ContextMenu as ContextMenuPrimitive } from "radix-ui";
 import { ChevronRightIcon } from "lucide-react";
 
+import { DisabledReason } from "./disabled-reason.js";
 import { cn } from "../lib/utils.js";
 
 function ContextMenu({ ...props }: React.ComponentProps<typeof ContextMenuPrimitive.Root>) {
@@ -38,12 +39,15 @@ function ContextMenuItem({
   className,
   inset,
   variant = "default",
+  disabledReason,
   ...props
 }: React.ComponentProps<typeof ContextMenuPrimitive.Item> & {
   inset?: boolean;
   variant?: "default" | "destructive";
+  /** 禁用时悬停显示的原因 */
+  disabledReason?: string;
 }) {
-  return (
+  const item = (
     <ContextMenuPrimitive.Item
       data-slot="context-menu-item"
       data-inset={inset}
@@ -55,6 +59,7 @@ function ContextMenuItem({
       {...props}
     />
   );
+  return <DisabledReason disabled={props.disabled} reason={disabledReason}>{item}</DisabledReason>;
 }
 
 function ContextMenuSeparator({

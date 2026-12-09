@@ -44,6 +44,7 @@ export function MessageActions({ event, nested, streaming, children, ...props }:
   const seq = event.actionSeq ?? event.seq;
   const editDisabled = unavailable || busy || loading || editor?.busy;
   const branchDisabled = unavailable || busy || editor?.busy;
+  const busyReason = loading ? t('Reading the message…', '正在读取消息…') : busy ? t('Creating the branch…', '正在创建分支…') : editor?.busy ? t('Another edit is in progress', '正在处理另一项编辑') : t('Wait until the session is idle (no running turn, queued messages or background tasks)', '会话空闲后才可用（需无运行中的回合、排队消息和后台任务）');
 
   async function perform(action: 'copy' | 'edit' | 'quote') {
     if (loading) return;
@@ -94,10 +95,10 @@ export function MessageActions({ event, nested, streaming, children, ...props }:
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align={event.kind === 'user' ? 'end' : 'start'}>
-            {canCopy && activeQuote && <DropdownMenuItem disabled={loading} onSelect={() => void perform('quote')}>
+            {canCopy && activeQuote && <DropdownMenuItem disabled={loading} disabledReason={busyReason} onSelect={() => void perform('quote')}>
               <Quote />{t('Quote message in prompt', '在输入框中引用消息')}
             </DropdownMenuItem>}
-            {canFork && <DropdownMenuItem disabled={branchDisabled} onSelect={() => void fork(seq, event.branchAnchor)}>
+            {canFork && <DropdownMenuItem disabled={branchDisabled} disabledReason={busyReason} onSelect={() => void fork(seq, event.branchAnchor)}>
               <GitBranch />{t('Branch from here', '从这里分支')}
             </DropdownMenuItem>}
           </DropdownMenuContent>
@@ -118,10 +119,10 @@ export function MessageActions({ event, nested, streaming, children, ...props }:
     </ContextMenuTrigger>
     <ContextMenuContent className="max-h-(--radix-context-menu-content-available-height) overflow-y-auto">
       <TranscriptTargetItems target={target} quote={activeQuote} referenceFile={activeReference} />
-      {canCopy && <ContextMenuItem disabled={loading} onSelect={() => void perform('copy')}><Copy />{t('Copy message', '复制消息')}</ContextMenuItem>}
-      {canCopy && activeQuote && !target.selection && <ContextMenuItem disabled={loading} onSelect={() => void perform('quote')}><Quote />{t('Quote message in prompt', '在输入框中引用消息')}</ContextMenuItem>}
-      {canEdit && <ContextMenuItem disabled={editDisabled} onSelect={() => void perform('edit')}><Pencil />{editLabel}</ContextMenuItem>}
-      {canFork && <ContextMenuItem disabled={branchDisabled} onSelect={() => void fork(seq, event.branchAnchor)}><GitBranch />{t('Branch from here', '从这里分支')}</ContextMenuItem>}
+      {canCopy && <ContextMenuItem disabled={loading} disabledReason={busyReason} onSelect={() => void perform('copy')}><Copy />{t('Copy message', '复制消息')}</ContextMenuItem>}
+      {canCopy && activeQuote && !target.selection && <ContextMenuItem disabled={loading} disabledReason={busyReason} onSelect={() => void perform('quote')}><Quote />{t('Quote message in prompt', '在输入框中引用消息')}</ContextMenuItem>}
+      {canEdit && <ContextMenuItem disabled={editDisabled} disabledReason={busyReason} onSelect={() => void perform('edit')}><Pencil />{editLabel}</ContextMenuItem>}
+      {canFork && <ContextMenuItem disabled={branchDisabled} disabledReason={busyReason} onSelect={() => void fork(seq, event.branchAnchor)}><GitBranch />{t('Branch from here', '从这里分支')}</ContextMenuItem>}
     </ContextMenuContent>
   </ContextMenu>;
 }
