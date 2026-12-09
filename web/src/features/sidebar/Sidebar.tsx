@@ -25,7 +25,8 @@ import { t, lang } from '@/lib/i18n';
 import { useNow } from '@/lib/hooks';
 import { conversationOrder, conversationTime } from '@/domain/conversationTime';
 import { copyText } from '@/domain/clipboard';
-import { hostProviders, providerName } from '@/domain/providers';
+import { hostProviders, providerName, providerOf } from '@/domain/providers';
+import { ProviderIcon } from '@/features/session/ProviderIcon';
 import { folderName, sessionMeta, shortPath, sessionStatusLabel, statusTone, toneDot } from '@/features/session/status';
 import { closeSessionPage } from '@/features/session/closeSessionPage';
 import { exitSession } from '@/features/session/exitSession';
@@ -604,10 +605,14 @@ function SessionRow({ session, active, mobile, showFolder, now }: { session: Ses
           </span>
         </div>
         <div className="flex items-center gap-1.5 text-ui-xs text-foreground-subtlest">
-          {s.mode === 'terminal'
-            ? <SquareTerminal className="size-3 shrink-0" aria-label={t('Terminal', '终端')} />
-            : <MessageSquare className="size-3 shrink-0" aria-label={t('Managed', '托管')} />}
-          <span className="truncate" title={showFolder ? s.cwd : undefined}>{showFolder ? `${folderName(s.cwd)} · ${sessionMeta(s)}` : sessionMeta(s)}</span>
+          {/* Engine and form as two marks of one size and stroke, so they read as a pair. */}
+          <span className="flex shrink-0 items-center gap-1" title={sessionMeta(s)}>
+            <ProviderIcon provider={providerOf(s)} className="size-3" />
+            {s.mode === 'terminal'
+              ? <SquareTerminal className="size-3" aria-label={t('Terminal', '终端')} />
+              : <MessageSquare className="size-3" aria-label={t('Managed', '托管')} />}
+          </span>
+          {showFolder && <span className="truncate" title={s.cwd}>{folderName(s.cwd)}</span>}
           {s.archived && !showFolder && <span className="shrink-0">· {t('Archived', '已归档')}</span>}
           {(tone === 'waiting' || tone === 'retrying') && <span className="shrink-0 text-warning">· {status}</span>}
           {queued > 0 && <span className="shrink-0">· {t(`${queued} queued`, `${queued} 条排队`)}</span>}

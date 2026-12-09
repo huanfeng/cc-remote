@@ -28,3 +28,8 @@ This directory (`web/`) contains code derived from third-party projects.
   Project Authors (https://github.com/rsms/inter).
 - Noto Sans SC (via `@fontsource-variable/noto-sans-sc`) — SIL Open Font License 1.1,
   Copyright Google Inc. The license texts ship in each package's `LICENSE`.
+
+## Engine icons
+- `src/assets/engines/*.svg` are single-path silhouettes derived from https://github.com/farion1231/cc-switch (`src/icons/extracted`) —
+  MIT License. The marks themselves are trademarks of their owners (Anthropic, OpenAI, Google) and
+  are used only to identify the engines.
