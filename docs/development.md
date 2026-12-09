@@ -18,6 +18,10 @@ Windows 使用 `go build -o cc-remote.exe ./cmd/cc-remote`。修改前端后必�
 
 注入版本号：`go build -ldflags "-X main.version=1.2.3" ./cmd/cc-remote`（默认 `dev`）。
 
+## 提交前的隐私检查
+
+仓库是公开的，示例、夹具和文档里不要出现真实的用户名、主机名、邮箱或本机路径，改用 `demo`、`/home/me/…`、`user@example.com` 这类占位。检查命令和泄漏后的处理步骤见仓库根目录的 `AGENTS.md`。
+
 ## 本地运行
 
 为避免影响正在使用的服务，开发时建议用独立的端口和数据目录：

@@ -27,9 +27,8 @@ Package manager: pnpm. Imports use the `@/` alias (→ `src/`).
   toast, alert-dialog, hover-card, kbd, spinner) and `src/components/mobile-ui/bottom-sheet`.
   `src/components/ai-elements/*` (conversation, prompt-input, confirmation, queue, plan, shimmer,
   task, chain-of-thought, terminal) are available as building blocks — adapt freely.
-- Reference implementation for visuals: ZCode at
-  `C:/Users/Demo/AppData/Local/Temp/claude/e362857efae56196/8a2ab5f7-3c54-4c84-92ee-e07944f1f111/scratchpad/ref/zcode/packages/ui/src`
-  (read-only; Apache-2.0). You may copy and adapt code from it: add a header comment
+- Reference implementation for visuals: `packages/ui/src` of a local checkout of ZCode
+  (read-only; Apache-2.0). Never write a machine-specific path to it into the repository. You may copy and adapt code from it: add a header comment
   `// Derived from ZCode (Apache-2.0) <path>; modified by cc-remote.` Never copy ZCode/Z.ai/GLM
   logos, provider/payment/channel icons or sounds.
 - Do **not** look at or reuse anything from the old frontend's styles (`web/src/*.css`) — the
