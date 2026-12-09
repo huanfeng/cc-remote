@@ -41,6 +41,13 @@ export const busy = (s: Session) => s.status === 'running' || s.status === 'wait
  * Archived matches remain searchable in their original project, outside this group. */
 export const inProgressSessions = (ordered: Session[]) => ordered.filter(s => !s.archived && busy(s));
 
+/** Archive-by-age choices, in days; 0 means every idle session. */
+export const ARCHIVE_AGES = [0, 1, 2, 7, 30] as const;
+
+/** Sessions whose last conversation is at least `days` old (0: any age). */
+export const olderThanDays = (sessions: Session[], days: number, now: number) =>
+  days <= 0 ? sessions : sessions.filter(s => lastAt(s) <= now - days * 86_400_000);
+
 /** The "Done" section: unread results, plus the session just opened, which is marked
  * read the moment it is viewed. It stays until another session is opened, so the list
  * does not jump away from the row that was clicked. */

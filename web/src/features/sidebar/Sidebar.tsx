@@ -10,7 +10,7 @@ import {
 } from '@/components/ui/context-menu';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { cn } from '@/components/lib/utils';
 import { useBackend, type Backend } from '@/backend/backend';
@@ -31,7 +31,7 @@ import { closeSessionPage } from '@/features/session/closeSessionPage';
 import { exitSession } from '@/features/session/exitSession';
 import { HostSwitcher } from './HostSwitcher';
 import { useNativeSessions } from './useNativeSessions';
-import { busy, doneSessions, idleSessions, inProgressSessions, projectGroups, projectSessionPage, type ProjectGroup } from './projectGroups';
+import { ARCHIVE_AGES, busy, doneSessions, idleSessions, olderThanDays, inProgressSessions, projectGroups, projectSessionPage, type ProjectGroup } from './projectGroups';
 import { useCompletionRead } from '@/store/completionRead';
 import { displaySession, isCompletionPending } from '@/domain/completionRead';
 import { useProjectShellWorkspace } from '@/features/projectShell/ProjectShellWorkspace';
@@ -119,9 +119,33 @@ export function Sidebar({ variant = 'desktop', onClose }: { variant?: 'desktop' 
   );
 }
 
+/** Archive idle sessions, all or only those untouched for a number of days. */
+function ArchiveIdleMenu({ idle }: { idle: Session[] }) {
+  const backend = useBackend();
+  const now = useNow(60_000);
+  const label = (days: number) => days === 0 ? t('All idle sessions', '全部空闲会话') : t(`Idle for ${days}+ days`, `${days} 天前的空闲会话`);
+  return (
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger disabled={!idle.length}>
+        <Archive className="size-3.5" /> {t('Archive idle sessions', '归档空闲会话')}
+      </DropdownMenuSubTrigger>
+      <DropdownMenuSubContent>
+        {ARCHIVE_AGES.map(days => {
+          const list = olderThanDays(idle, days, now);
+          return (
+            <DropdownMenuItem key={days} disabled={!list.length} disabledReason={t('No matching idle sessions', '没有符合条件的空闲会话')}
+              onSelect={() => void archiveSessions(backend, list, true, true)}>
+              {label(days)}（{list.length}）
+            </DropdownMenuItem>
+          );
+        })}
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
+  );
+}
+
 /** Host-wide archive actions, next to the tabs. */
 function GlobalMenu({ mobile }: { mobile: boolean }) {
-  const backend = useBackend();
   const sessions = useApp(s => s.sessions);
   const records = useCompletionRead(s => s.records);
   const idle = useMemo(() => idleSessions(sessions, s => isCompletionPending(s, records[hostKey(s.id)])), [sessions, records]);
@@ -133,9 +157,7 @@ function GlobalMenu({ mobile }: { mobile: boolean }) {
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <DropdownMenuItem disabled={!idle.length} disabledReason={t('No idle sessions to archive', '没有可归档的空闲会话')} onSelect={() => void archiveSessions(backend, idle, true, true)}>
-          <Archive className="size-3.5" /> {t(`Archive all idle sessions (${idle.length})`, `归档全部空闲会话（${idle.length}）`)}
-        </DropdownMenuItem>
+        <ArchiveIdleMenu idle={idle} />
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -193,7 +215,6 @@ function matches(q: string, ...fields: (string | undefined)[]) {
 
 /** Sessions grouped by project folder, like Codex/ZCode's project sections. */
 function SessionList({ query, mobile }: { query: string; mobile: boolean }) {
-  const backend = useBackend();
   const terminal = useProjectShellWorkspace();
   const sessions = useApp(s => s.sessions);
   const records = useCompletionRead(s => s.records);
@@ -366,9 +387,7 @@ function SessionList({ query, mobile }: { query: string; mobile: boolean }) {
                   {canArchive && (
                     <>
                       <DropdownMenuSeparator />
-                      <DropdownMenuItem disabled={!idle.length} disabledReason={t('No idle sessions to archive', '没有可归档的空闲会话')} onSelect={() => void archiveSessions(backend, idle, true, true)}>
-                        <Archive className="size-3.5" /> {t(`Archive idle sessions (${idle.length})`, `归档空闲会话（${idle.length}）`)}
-                      </DropdownMenuItem>
+                      <ArchiveIdleMenu idle={idle} />
                     </>
                   )}
                 </DropdownMenuContent>
