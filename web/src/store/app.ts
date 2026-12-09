@@ -17,6 +17,7 @@ export type Surface =
   | { type: 'settings'; section?: SettingsSection }
   | { type: 'status' }
   | { type: 'running-terminals' }
+  | { type: 'archive' }
   | { type: 'session-details'; id: string }
   | { type: 'rename-session'; id: string }
   | { type: 'convert-session'; id: string }

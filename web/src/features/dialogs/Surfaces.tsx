@@ -15,6 +15,7 @@ import { RenameSessionDialog } from './RenameSessionDialog';
 import { ConvertSessionDialog } from './ConvertSessionDialog';
 import { FileSurface } from './FileSurface';
 import { QuickOpenProjectFile } from '@/features/files/QuickOpenProjectFile';
+import { ArchiveDialog } from '@/features/archive/ArchiveDialog';
 import { RunningTerminals } from '@/features/terminal/RunningTerminals';
 import { useNotifications } from './notifications';
 
@@ -58,6 +59,7 @@ export function Surfaces() {
     case 'settings': return <SettingsPage key={key} {...common} section={current.section} />;
     case 'status': return <StatusPanel key={key} {...common} />;
     case 'running-terminals': return <RunningTerminals key={key} {...common} />;
+    case 'archive': return <ArchiveDialog key={key} {...common} />;
     case 'delete-session': return <DeleteSessionSurface key={key} open={open} onOpenChange={onOpenChange} id={current.id} />;
     case 'rename-session': return <RenameSessionDialog key={key} {...common} id={current.id} />;
     case 'convert-session': return <ConvertSessionDialog key={key} {...common} id={current.id} />;

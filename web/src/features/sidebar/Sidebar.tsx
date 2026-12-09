@@ -2,7 +2,7 @@
 // component is the home page (and the drawer over a conversation).
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Activity, Archive, ArchiveRestore, ChevronDown, Copy, Eraser, ExternalLink, Hash, History, Info, Link, LogOut, MessageSquare, MoreHorizontal, Palette, PanelLeftClose, Pencil, Pin, PinOff, Plus, Search, Settings, SquareTerminal, Trash2, X,
+  Activity, Archive, ArchiveRestore, ChevronDown, ChevronRight, Copy, Eraser, ExternalLink, Hash, History, Info, Link, LogOut, MessageSquare, MoreHorizontal, Palette, PanelLeftClose, Pencil, Pin, PinOff, Plus, Search, Settings, SquareTerminal, Trash2, X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -230,7 +230,6 @@ function SessionList({ query, mobile }: { query: string; mobile: boolean }) {
   const [limit, setLimit] = useState(PAGE);
   // Groups whose older sessions are unfolded; per visit, like Codex's "show more".
   const [unfolded, setUnfolded] = useState<Record<string, boolean>>({});
-  const [archiveOpen, setArchiveOpen] = useState(false);
   // A virtual section has no project path and must not write project preferences.
   const [progressCollapsed, setProgressCollapsed] = useState(false);
   const [doneCollapsed, setDoneCollapsed] = useState(false);
@@ -431,14 +430,13 @@ function SessionList({ query, mobile }: { query: string; mobile: boolean }) {
         <section className={cn(ordered.length > 0 && 'border-t border-border pt-2')}>
           <button
             type="button"
-            onClick={() => setArchiveOpen(o => !o)}
-            aria-expanded={archiveOpen}
-            className={cn('flex w-full items-center gap-1 rounded-md px-2 text-left text-ui-xs font-medium text-foreground-subtlest hover:text-foreground-subtle', mobile ? 'h-8' : 'h-6')}
+            onClick={() => openSurface({ type: 'archive' })}
+            className={cn('flex w-full items-center gap-1.5 rounded-md px-2 text-left text-ui-xs font-medium text-foreground-subtlest hover:text-foreground-subtle', mobile ? 'h-8' : 'h-6')}
           >
-            <ChevronDown className={cn('size-3 shrink-0 transition-transform', !archiveOpen && '-rotate-90')} />
+            <Archive className="size-3 shrink-0" />
             <span>{t(`Archived (${archived.length})`, `已归档（${archived.length}）`)}</span>
+            <ChevronRight className="ml-auto size-3 shrink-0" />
           </button>
-          {archiveOpen && <div className="flex flex-col gap-px">{archived.map(s => row(s, true))}</div>}
         </section>
       )}
     </div>
@@ -451,7 +449,7 @@ function newSessionIn(open: (s: Surface) => void, g: ProjectGroup) {
 }
 
 /** Archives (or brings back) sessions; archiving offers an undo. */
-async function archiveSessions(backend: Backend, list: Session[], on: boolean, skipRunningTerminal = false) {
+export async function archiveSessions(backend: Backend, list: Session[], on: boolean, skipRunningTerminal = false) {
   if (!list.length) return;
   const results = await Promise.allSettled(list.map(s => backend.patchSession(s.id, { archived: on, skipRunningTerminal })));
   const archived = on ? list.filter((_, index) => {
