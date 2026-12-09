@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FOLD_KEEP, busy, doneSessions, idleSessions, inProgressSessions, projectGroups, projectSessionPage } from '../src/features/sidebar/projectGroups.ts';
+import { FOLD_KEEP, busy, olderThanDays, doneSessions, idleSessions, inProgressSessions, projectGroups, projectSessionPage } from '../src/features/sidebar/projectGroups.ts';
 import { isCompletionPending } from '../src/domain/completionRead.ts';
 
 const NOW = Date.UTC(2026, 10, 8);
@@ -155,4 +155,12 @@ test('the session just opened lingers in Done until another is opened', () => {
   assert.deepEqual(ids(doneSessions([{ ...a, status: 'running' }, b], [b], 'a')), ['b']);
   assert.deepEqual(ids(doneSessions([{ ...a, archived: true }, b], [b], 'a')), ['b']);
   assert.deepEqual(ids(doneSessions(ordered, [b], 'missing')), ['b']);
+});
+
+test('archive by age keeps sessions touched within the cutoff', () => {
+  const list = [session('today', '/p', 0), session('d1', '/p', 1), session('d3', '/p', 3), session('d40', '/p', 40)];
+  assert.deepEqual(ids(olderThanDays(list, 0, NOW)), ['today', 'd1', 'd3', 'd40']);
+  assert.deepEqual(ids(olderThanDays(list, 2, NOW)), ['d3', 'd40']);
+  assert.deepEqual(ids(olderThanDays(list, 30, NOW)), ['d40']);
+  assert.deepEqual(ids(olderThanDays(list, 1, NOW)), ['d1', 'd3', 'd40']);
 });
