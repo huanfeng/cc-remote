@@ -1,6 +1,6 @@
 // The session navigator. On desktop it is the left column; on phones the same
 // component is the home page (and the drawer over a conversation).
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity, Archive, ArchiveRestore, ChevronDown, Copy, Eraser, ExternalLink, Hash, History, Info, Link, LogOut, MoreHorizontal, Palette, PanelLeftClose, Pencil, Pin, PinOff, Plus, Search, Settings, SquareTerminal, Trash2, X,
 } from 'lucide-react';
@@ -31,7 +31,7 @@ import { closeSessionPage } from '@/features/session/closeSessionPage';
 import { exitSession } from '@/features/session/exitSession';
 import { HostSwitcher } from './HostSwitcher';
 import { useNativeSessions } from './useNativeSessions';
-import { busy, idleSessions, inProgressSessions, projectGroups, projectSessionPage, type ProjectGroup } from './projectGroups';
+import { busy, doneSessions, idleSessions, inProgressSessions, projectGroups, projectSessionPage, type ProjectGroup } from './projectGroups';
 import { useCompletionRead } from '@/store/completionRead';
 import { displaySession, isCompletionPending } from '@/domain/completionRead';
 import { useProjectShellWorkspace } from '@/features/projectShell/ProjectShellWorkspace';
@@ -223,7 +223,19 @@ function SessionList({ query, mobile }: { query: string; mobile: boolean }) {
   );
   const archived = useMemo(() => (query ? [] : conversationOrder(matched.filter(s => s.archived))), [matched, query]);
   const inProgress = useMemo(() => inProgressSessions(ordered), [ordered]);
-  const done = useMemo(() => ordered.filter(s => !s.archived && isCompletionPending(s, records[hostKey(s.id)])), [ordered, records]);
+  const pendingDone = useMemo(() => ordered.filter(s => !s.archived && isCompletionPending(s, records[hostKey(s.id)])), [ordered, records]);
+  // Opening a finished session marks it read and would drop it from "Done" at once,
+  // jumping the list. It stays there, still highlighted, until another session is opened.
+  const [lingerId, setLingerId] = useState<string | null>(null);
+  const selectedId = currentKey.startsWith('session:') ? currentKey.slice('session:'.length) : null;
+  useEffect(() => {
+    setLingerId(prev => {
+      if (!selectedId) return null;
+      if (pendingDone.some(s => s.id === selectedId)) return selectedId;
+      return prev === selectedId ? prev : null;
+    });
+  }, [selectedId, pendingDone]);
+  const done = useMemo(() => doneSessions(ordered, pendingDone, lingerId), [ordered, pendingDone, lingerId]);
   const isProgressCollapsed = !query && progressCollapsed;
   const hostScope = hostKey('');
   const page = useMemo(

@@ -161,6 +161,7 @@ function TaskDetails({ task, open, onClose, onRestoreFocus, onLocate, mobile }: 
     [t('Summary', '摘要'), task.summary],
   ];
   const toolUseId = task.toolUseId;
+  const isCommand = kindOf(task) === 'command';
   return (
     <Dialog open={open} onOpenChange={next => { if (!next) onClose(); }}>
       <DialogContent
@@ -171,7 +172,11 @@ function TaskDetails({ task, open, onClose, onRestoreFocus, onLocate, mobile }: 
         }}
         className={cn('flex max-h-[85dvh] flex-col overflow-hidden sm:max-w-lg', mobile && TOUCH)}
       >
-        <DialogTitle className="break-words pr-10 text-ui-lg font-semibold">{taskTitle(task)}</DialogTitle>
+        {/* A command line is not a name: keep it out of the bold title, in a bounded code block. */}
+        <DialogTitle className="break-words pr-10 text-ui-lg font-semibold">{isCommand ? t('Background command', '后台命令') : taskTitle(task)}</DialogTitle>
+        {isCommand && task.description?.trim() && (
+          <pre className="max-h-32 shrink-0 overflow-auto whitespace-pre-wrap break-all rounded-md bg-surface px-2.5 py-2 font-mono text-ui-xs text-foreground-subtle">{task.description.trim()}</pre>
+        )}
         <dl className="min-h-0 space-y-3 overflow-y-auto overscroll-contain">
           {fields.map(([label, value]) => value && (
             <div key={label} className="grid gap-1">
