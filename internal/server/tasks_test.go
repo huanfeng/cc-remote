@@ -45,6 +45,37 @@ func TestTasksFoldClaudeTaskEvents(t *testing.T) {
 	}
 }
 
+func TestTaskStopResultsUpdateTerminalTasks(t *testing.T) {
+	s, ts, st := setup(t, noRun)
+	x := createSession(t, ts)
+	add := func(kind, text, payload string) {
+		t.Helper()
+		if _, err := st.Append(x.ID, kind, text, json.RawMessage(payload)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("status", "task_started", `{"task_id":"b1","tool_use_id":"start1","task_type":"local_bash"}`)
+	add("status", "task_started", `{"task_id":"b2","tool_use_id":"start2","task_type":"local_bash"}`)
+	add("tool", "", `{"id":"wrong","name":"Bash","input":{"command":"echo TaskStop"}}`)
+	add("tool_result", "Successfully stopped task: b2", `{"tool_use_id":"wrong"}`)
+	add("tool", "", `{"id":"failed","name":"TaskStop","input":{"task_id":"b2"}}`)
+	add("tool_result", "Successfully stopped task: b2", `{"tool_use_id":"failed","is_error":true}`)
+	add("tool", "", `{"id":"mismatch","name":"TaskStop","input":{"task_id":"b2"}}`)
+	add("tool_result", "Successfully stopped task: b1", `{"tool_use_id":"mismatch"}`)
+	add("tool", "", `{"id":"confirmed","name":"TaskStop","input":{"task_id":"b1"}}`)
+	add("tool_result", `{"message":"Successfully stopped task: b1 (private command)","task_id":"b1","task_type":"local_bash","command":"private command"}`, `{"tool_use_id":"confirmed","type":"tool_result"}`)
+	tasks, err := s.sessionTasksForRuntime(x.ID, nil, time.Now().Add(-time.Hour))
+	if err != nil || len(tasks) != 2 {
+		t.Fatalf("tasks: %+v, %v", tasks, err)
+	}
+	if stopped := tasks[0]; stopped.Status != "stopped" || stopped.EndedAt == "" || stopped.ToolUseID != "start1" || stopped.Description != "" {
+		t.Fatalf("stopped task: %+v", stopped)
+	}
+	if running := tasks[1]; running.Status != "running" || running.EndedAt != "" {
+		t.Fatalf("running task: %+v", running)
+	}
+}
+
 // A terminal session's tasks come from its transcript. The first sync after an
 // upgrade does not append the old history's task events, and tasks an earlier
 // Claude Code left running end once the terminal runs a new one.

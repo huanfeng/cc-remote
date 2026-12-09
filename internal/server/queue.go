@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"cc-remote/internal/claude"
 	"cc-remote/internal/codex"
@@ -175,9 +176,11 @@ func (s *Server) drainTerminalQueueLocked(ts *terminalSession) {
 		if !q.held {
 			return
 		} // a preceding paste is still awaiting consumption
+		dispatchedAt := time.Now()
 		select {
 		case ts.send <- terminalSubmission{text: q.text}:
 			q.held = false
+			q.dispatchedAt = dispatchedAt
 			q.message.Editable, q.message.CanSendNow = false, false
 		default:
 		}
@@ -249,9 +252,11 @@ func (s *Server) sendQueueMessage(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+		dispatchedAt := time.Now()
 		select {
 		case ts.send <- terminalSubmission{text: q.text, now: true}:
 			q.held = false
+			q.dispatchedAt = dispatchedAt
 			q.message.Editable, q.message.CanSendNow = false, false
 			s.sent.remember(id, operation, "queue-delivered")
 			s.mu.Unlock()

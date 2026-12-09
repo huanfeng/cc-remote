@@ -1,10 +1,8 @@
 // Subagents, background commands and teammates of one session. Desktop: a
-// sheet from the right; phones: a bottom sheet. Choosing a task closes the
-// panel and asks the conversation to scroll to its tool call
-// (window event 'cc-locate-call' with { toolUseId }).
-import { useEffect, useState } from 'react';
+// sheet from the right; phones: a bottom sheet. A task opens its own dialog.
+import { useEffect, useRef, useState } from 'react';
 import { Dialog as DialogPrimitive } from 'radix-ui';
-import { Dialog } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogFooter, DialogTitle } from '@/components/ui/dialog';
 import { Activity, Bot, ChevronRight, SquareTerminal, Users, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
@@ -14,7 +12,7 @@ import { useBackend } from '@/backend/backend';
 import type { TaskInfo } from '@/backend/types';
 import { useApp } from '@/store/app';
 import { useNow } from '@/lib/hooks';
-import { t } from '@/lib/i18n';
+import { locale, t } from '@/lib/i18n';
 import { compactNumber, durationText } from './usageMath';
 import { ErrorText, errorMessage } from '@/features/dialogs/common';
 import { TOUCH } from '@/features/dialogs/SurfaceShell';
@@ -27,6 +25,16 @@ const KINDS = {
   teammate: { label: () => t('Teammates', '队友'), icon: Users },
 };
 
+function taskTitle(task: TaskInfo) {
+  const description = task.description?.trim();
+  if (description) return description;
+  switch (kindOf(task)) {
+    case 'command': return t('Background command', '后台命令');
+    case 'teammate': return t('Teammate', '队友');
+    case 'agent': return t('Subagent', '子代理');
+  }
+}
+
 function statusText(s: string) {
   switch (s) {
     case 'running': case 'in_progress': return t('Running', '运行中');
@@ -34,6 +42,8 @@ function statusText(s: string) {
     case 'completed': return t('Done', '已完成');
     case 'failed': case 'error': return t('Failed', '失败');
     case 'killed': case 'stopped': case 'cancelled': return t('Stopped', '已停止');
+    case 'interrupted': return t('Interrupted', '已中断');
+    case 'idle': return t('Idle', '空闲');
     default: return s;
   }
 }
@@ -46,6 +56,8 @@ export function TaskPanel({ open, onOpenChange, mobile, id }: { open: boolean; o
   const session = useApp(s => s.sessions.find(x => x.id === id));
   const [tasks, setTasks] = useState<TaskInfo[]>();
   const [error, setError] = useState('');
+  const [selected, setSelected] = useState<TaskInfo>();
+  const taskButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     let live = true;
     const load = () => backend.tasks(id).then(l => { if (live) { setTasks(l); setError(''); } }, e => { if (live) setError(errorMessage(e)); });
@@ -54,22 +66,41 @@ export function TaskPanel({ open, onOpenChange, mobile, id }: { open: boolean; o
     return () => { live = false; window.clearInterval(timer); };
   }, [backend, id]);
 
-  const locate = (task: TaskInfo) => {
-    onOpenChange(false);
-    if (task.toolUseId) {
-      const toolUseId = task.toolUseId;
-      // After the panel has closed, so focus returns to the conversation first.
-      window.setTimeout(() => window.dispatchEvent(new CustomEvent('cc-locate-call', { detail: { toolUseId } })), 60);
+  const closePanel = (next: boolean) => {
+    if (!next) {
+      taskButton.current = null;
+      setSelected(undefined);
     }
+    onOpenChange(next);
+  };
+
+  const locate = (toolUseId: string) => {
+    closePanel(false);
+    // After the panel has closed, so focus returns to the conversation first.
+    window.setTimeout(() => window.dispatchEvent(new CustomEvent('cc-locate-call', { detail: { toolUseId } })), 60);
   };
 
   const count = tasks?.filter(x => running(x.status)).length ?? 0;
   const title = t('Tasks', '任务');
-  const body = <TaskList tasks={tasks} error={error} onPick={locate} mobile={mobile} />;
+  const task = tasks?.find(candidate => candidate.id === selected?.id) ?? selected;
+  const body = <>
+    <TaskList tasks={tasks} error={error} onPick={(item, button) => {
+      taskButton.current = button;
+      setSelected(item);
+    }} mobile={mobile} />
+    <TaskDetails
+      task={task}
+      open={open && !!task}
+      onClose={() => setSelected(undefined)}
+      onRestoreFocus={() => taskButton.current?.focus()}
+      onLocate={locate}
+      mobile={mobile}
+    />
+  </>;
 
   if (mobile) {
     return (
-      <BottomSheet open={open} onOpenChange={onOpenChange}>
+      <BottomSheet open={open} onOpenChange={closePanel}>
         <BottomSheetContent aria-describedby={undefined} className="max-w-none">
           <div className="flex items-center gap-2 px-4 pb-2 pt-3">
             <BottomSheetTitle>{title}</BottomSheetTitle>
@@ -82,7 +113,7 @@ export function TaskPanel({ open, onOpenChange, mobile, id }: { open: boolean; o
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={closePanel}>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/20 duration-150 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0" />
         <DialogPrimitive.Content
@@ -104,7 +135,62 @@ export function TaskPanel({ open, onOpenChange, mobile, id }: { open: boolean; o
   );
 }
 
-export function TaskList({ tasks, error, onPick, mobile }: { tasks?: TaskInfo[]; error: string; onPick: (task: TaskInfo) => void; mobile: boolean }) {
+type PickTask = (task: TaskInfo, button: HTMLButtonElement) => void;
+
+function TaskDetails({ task, open, onClose, onRestoreFocus, onLocate, mobile }: {
+  task?: TaskInfo;
+  open: boolean;
+  onClose: () => void;
+  onRestoreFocus: () => void;
+  onLocate: (toolUseId: string) => void;
+  mobile: boolean;
+}) {
+  if (!task) return null;
+  const timestamp = (value?: string) => value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString(locale) : undefined;
+  const fields = [
+    [t('Status', '状态'), statusText(task.status)],
+    [t('Task ID', '任务 ID'), task.id],
+    [t('Subagent type', '子代理类型'), task.subagentType],
+    [t('Started', '开始时间'), timestamp(task.startedAt)],
+    [t('Ended', '结束时间'), timestamp(task.endedAt)],
+    [t('Duration', '耗时'), task.durationMs == null ? undefined : durationText(task.durationMs / 1000)],
+    [t('Tool calls', '工具调用次数'), task.toolUses?.toLocaleString(locale)],
+    [t('Tokens', 'Token 数'), task.tokens?.toLocaleString(locale)],
+    [t('Last tool', '最近工具'), task.lastTool],
+    [t('Progress', '进度'), task.progress],
+    [t('Summary', '摘要'), task.summary],
+  ];
+  const toolUseId = task.toolUseId;
+  return (
+    <Dialog open={open} onOpenChange={next => { if (!next) onClose(); }}>
+      <DialogContent
+        aria-describedby={undefined}
+        onCloseAutoFocus={event => {
+          event.preventDefault();
+          onRestoreFocus();
+        }}
+        className={cn('flex max-h-[85dvh] flex-col overflow-hidden sm:max-w-lg', mobile && TOUCH)}
+      >
+        <DialogTitle className="break-words pr-10 text-ui-lg font-semibold">{taskTitle(task)}</DialogTitle>
+        <dl className="min-h-0 space-y-3 overflow-y-auto overscroll-contain">
+          {fields.map(([label, value]) => value && (
+            <div key={label} className="grid gap-1">
+              <dt className="text-ui-xs font-medium text-foreground-subtle">{label}</dt>
+              <dd className="whitespace-pre-wrap break-words text-ui-sm">{value}</dd>
+            </div>
+          ))}
+        </dl>
+        {toolUseId && (
+          <DialogFooter>
+            <Button variant="outline" onClick={() => onLocate(toolUseId)}>{t('Locate in conversation', '定位到会话')}</Button>
+          </DialogFooter>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function TaskList({ tasks, error, onPick, mobile }: { tasks?: TaskInfo[]; error: string; onPick: PickTask; mobile: boolean }) {
   useNow(1000);
   if (error && !tasks) return <div className="p-2"><ErrorText>{error}</ErrorText></div>;
   if (!tasks) return <div className="flex h-32 items-center justify-center"><Spinner className="size-5 text-foreground-subtle" /></div>;
@@ -136,7 +222,7 @@ export function TaskList({ tasks, error, onPick, mobile }: { tasks?: TaskInfo[];
   );
 }
 
-function TaskRow({ task, onPick, mobile, showKind }: { task: TaskInfo; onPick: (task: TaskInfo) => void; mobile: boolean; showKind: boolean }) {
+function TaskRow({ task, onPick, mobile, showKind }: { task: TaskInfo; onPick: PickTask; mobile: boolean; showKind: boolean }) {
   const live = running(task.status);
   const started = Date.parse(task.startedAt);
   const elapsed = task.durationMs ?? (Number.isFinite(started) ? (task.endedAt ? Date.parse(task.endedAt) : Date.now()) - started : NaN);
@@ -149,23 +235,20 @@ function TaskRow({ task, onPick, mobile, showKind }: { task: TaskInfo; onPick: (
     task.tokens ? `${compactNumber(task.tokens)} tokens` : '',
   ].filter(Boolean);
   const detail = live ? task.progress || task.lastTool : task.summary || task.progress;
-  const clickable = !!task.toolUseId;
   return (
     <button
       type="button"
-      disabled={!clickable}
-      onClick={() => onPick(task)}
-      title={clickable ? t('Show in conversation', '在对话中定位') : undefined}
+      aria-haspopup="dialog"
+      onClick={event => onPick(task, event.currentTarget)}
       className={cn(
-        'group flex w-full items-start gap-2.5 rounded-lg px-2 py-2 text-left transition-colors disabled:cursor-default',
-        clickable && 'hover:bg-surface-hover',
+        'flex w-full items-start gap-2.5 rounded-lg px-2 py-2 text-left transition-colors hover:bg-surface-hover',
         mobile && 'min-h-12 py-2.5',
       )}
     >
       <span className="mt-[7px] flex size-2 shrink-0 items-center justify-center"><span className={cn('size-[7px] rounded-full', statusDot(task.status))} /></span>
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-2">
-          <span className="min-w-0 flex-1 truncate text-ui-base text-foreground">{task.description}</span>
+          <span className="min-w-0 flex-1 truncate text-ui-base text-foreground">{taskTitle(task)}</span>
           <span className={cn('shrink-0 text-ui-xs', live ? 'text-icon-blue' : 'text-foreground-subtlest')}>{statusText(task.status)}</span>
         </span>
         {meta.length > 0 && <span className="block truncate text-ui-xs text-foreground-subtlest">{meta.join(' · ')}</span>}
@@ -173,7 +256,7 @@ function TaskRow({ task, onPick, mobile, showKind }: { task: TaskInfo; onPick: (
           <span className={cn('mt-1 block truncate rounded-md bg-surface px-2 py-1 text-ui-xs text-foreground-subtle', kindOf(task) === 'command' && 'font-mono')}>{detail}</span>
         )}
       </span>
-      {clickable && <ChevronRight className="mt-1 size-3.5 shrink-0 text-foreground-subtlest opacity-0 group-hover:opacity-100 max-md:opacity-100" />}
+      <ChevronRight className="mt-1 size-3.5 shrink-0 text-foreground-subtlest" />
     </button>
   );
 }

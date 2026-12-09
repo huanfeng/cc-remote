@@ -19,6 +19,7 @@ export type Surface =
   | { type: 'running-terminals' }
   | { type: 'session-details'; id: string }
   | { type: 'rename-session'; id: string }
+  | { type: 'convert-session'; id: string }
   | { type: 'delete-session'; id: string }
   | { type: 'tasks'; id: string }
   | { type: 'file'; sessionId: string; path: string; base?: string[] }

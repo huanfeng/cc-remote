@@ -103,8 +103,8 @@ export class HttpTerminalStream implements TerminalStream {
       if (ev.code === STATUS_EXITED) { this.end('exited', ev.reason); return; }
       this.end('failed', this.opened
         ? ev.reason || t(`Connection lost (${ev.code})`, `连接已断开（${ev.code}）`)
-        : t(`The WebSocket to ${host} did not open (${ev.code}); a reverse proxy or tunnel in between may not forward WebSocket`,
-          `到 ${host} 的 WebSocket 没能建立（${ev.code}），中间的反向代理或隧道可能没有转发 WebSocket`));
+        : t(`The terminal WebSocket to ${host} did not open (${ev.code})`,
+          `到 ${host} 的终端 WebSocket 未能建立（${ev.code}）`));
     };
   }
 

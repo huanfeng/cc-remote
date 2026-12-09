@@ -241,6 +241,21 @@ export class MockBackend implements Backend {
     this.emitList(); return clone(s);
   }
 
+  async switchMode(id: string, mode: 'managed' | 'terminal') {
+    await latency();
+    const s = this.session(id);
+    if (s.status === 'running') throw new BackendError('会话正在运行，请先停止。', 409);
+    s.mode = mode;
+    this.emitList(); return clone(s);
+  }
+
+  async convertSession(id: string, body: { provider: Provider; rounds?: number }) {
+    await latency();
+    const src = this.session(id);
+    if (src.provider === body.provider) throw new BackendError('会话已经是该引擎。', 400);
+    return this.createSession({ title: `${src.title}（转自 ${src.provider ?? 'claude'}）`, cwd: src.cwd ?? '', provider: body.provider });
+  }
+
   watchTranscript(id: string, onUpdate: Watcher, opts?: { native?: Provider }): Unsubscribe {
     if (opts?.native) {
       const native = [...fx.nativeClaude, ...fx.nativeCodex].find(n => n.id === id);

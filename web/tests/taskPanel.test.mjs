@@ -9,7 +9,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 test('desktop and mobile task lists render active work before historical categories without duplicates', async () => {
   const data = source => 'data:text/javascript,' + encodeURIComponent(source);
   const mocks = {
-    '@/components/ui/dialog': 'export const Dialog=()=>null;',
+    '@/components/ui/dialog': 'export const Dialog=()=>null, DialogContent=()=>null, DialogFooter=()=>null, DialogTitle=()=>null;',
     '@/components/ui/button': 'export const Button=()=>null;',
     '@/components/ui/spinner': 'export const Spinner=()=>null;',
     '@/components/mobile-ui/bottom-sheet': 'export const BottomSheet=()=>null, BottomSheetContent=()=>null, BottomSheetTitle=()=>null;',
@@ -17,7 +17,7 @@ test('desktop and mobile task lists render active work before historical categor
     '@/backend/backend': 'export const useBackend=()=>null;',
     '@/store/app': 'export const useApp=()=>null;',
     '@/lib/hooks': 'export const useNow=()=>{};',
-    '@/lib/i18n': 'export const t=(_en,zh)=>zh;',
+    '@/lib/i18n': 'export const t=(_en,zh)=>zh, locale="zh-CN";',
     '@/features/dialogs/common': 'export const ErrorText=()=>null, errorMessage=String;',
     '@/features/dialogs/SurfaceShell': 'export const TOUCH="";',
   };
@@ -45,6 +45,10 @@ test('desktop and mobile task lists render active work before historical categor
       assert.ok(html.indexOf('active-agent') < html.indexOf('historical-agent'));
       assert.equal(html.match(/>active-shell</g)?.length, 1);
       assert.match(html, /后台命令/);
+      const untitled = render([{ ...tasks[1], toolUseId: undefined, description: '  ' }]);
+      assert.match(untitled, /aria-haspopup="dialog"/);
+      assert.match(untitled, />后台命令</);
+      assert.doesNotMatch(untitled, /disabled=/);
       const finished = render(tasks.map(task => ({ ...task, status: 'completed' })));
       assert.doesNotMatch(finished, /运行中/);
       assert.ok(finished.indexOf('historical-agent') < finished.indexOf('active-shell'));

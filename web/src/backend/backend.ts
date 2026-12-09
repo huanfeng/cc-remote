@@ -98,9 +98,12 @@ export interface Backend {
   stop(id: string): Promise<void>;
   exit(id: string): Promise<void>;
   switchProfile(id: string, profileId: string, force?: boolean): Promise<Session>;
+  switchMode(id: string, mode: 'managed' | 'terminal'): Promise<Session>;
+  /** Starts a new session on another engine whose first message carries the latest context of this one. */
+  convertSession(id: string, body: { provider: Provider; rounds?: number }): Promise<Session>;
 
   // Transcript
-  watchTranscript(id: string, onUpdate: (u: TranscriptUpdate) => void, opts?: { native?: Provider; isViewing?: () => boolean }): Unsubscribe;
+  watchTranscript(id: string, onUpdate: (u: TranscriptUpdate) => void, opts?: { native?: Provider; isViewing?: () => boolean; onError?: (error: unknown) => void }): Unsubscribe;
   loadOlder(id: string, beforeSeq: number, opts?: { native?: Provider }): Promise<{ events: SessionEvent[]; hasMore: boolean }>;
   fullEvent(id: string, seq: number, opts?: { native?: Provider }): Promise<SessionEvent>;
   searchMessages(query: MessageSearchQuery, signal?: AbortSignal): Promise<MessageSearchPage>;

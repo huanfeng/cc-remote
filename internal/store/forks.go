@@ -66,3 +66,22 @@ func (s *Store) CreateFork(x Session, history []Event, transcriptKeys []string, 
 	}
 	return tx.Commit()
 }
+
+// SwitchMode changes a session's mode and registers transcript keys for
+// events the new mode must not import again, in one transaction.
+func (s *Store) SwitchMode(id, mode string, transcriptKeys []string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, key := range transcriptKeys {
+		if _, err = tx.Exec(`INSERT OR IGNORE INTO channel_transcript(session_id,event_key) VALUES(?,?)`, id, key); err != nil {
+			return err
+		}
+	}
+	if _, err = tx.Exec(`UPDATE sessions SET mode=?,updated_at=? WHERE id=?`, mode, now(), id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}

@@ -178,6 +178,8 @@ export interface Session {
   online?: boolean;
   attached?: number;
   claudeSessionId?: string;
+  /** The saved launch thread. The native terminal can change threads independently. */
+  codexLaunchThreadId?: string;
   permissionMode?: string;
   model?: string;
   effort?: string;

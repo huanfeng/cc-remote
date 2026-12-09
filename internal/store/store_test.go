@@ -396,7 +396,7 @@ func TestTaskEventsUsePartialIndex(t *testing.T) {
 	if err != nil || len(events) != 1 || events[0].Text != "task_started" {
 		t.Fatal(events, err)
 	}
-	rows, err := s.db.Query(`EXPLAIN QUERY PLAN SELECT seq,session_id,kind,text,payload,created_at FROM events WHERE session_id=? AND kind='status' AND text LIKE 'task_%' ORDER BY seq`, x.ID)
+	rows, err := s.db.Query(`EXPLAIN QUERY PLAN `+taskEventsQuery, x.ID, x.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -408,8 +408,8 @@ func TestTaskEventsUsePartialIndex(t *testing.T) {
 		_ = rows.Scan(&id, &parent, &unused, &detail)
 		plan += detail + "; "
 	}
-	if !strings.Contains(plan, "events_tasks") {
-		t.Fatalf("plan does not use the partial index: %s", plan)
+	if !strings.Contains(plan, "events_tasks") || !strings.Contains(plan, "events_task_stops") {
+		t.Fatalf("plan does not use both partial indexes: %s", plan)
 	}
 }
 

@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -102,9 +103,10 @@ type terminalSubmission struct {
 }
 
 type terminalQueued struct {
-	text    string // as written to the terminal
-	message store.QueuedMessage
-	held    bool // not pasted yet, editable in the host queue
+	text         string // as written to the terminal
+	message      store.QueuedMessage
+	held         bool      // not pasted yet, editable in the host queue
+	dispatchedAt time.Time // when handed to the terminal writer
 }
 
 // terminalConfig is read by `cc-remote terminal-hook` (CC_REMOTE_TERMINAL_FILE).
@@ -729,6 +731,8 @@ func (ts *terminalSession) matchTerminalTranscriptLocked(events []claude.Event, 
 			continue
 		}
 		want := normalizePrompt(event.Text)
+		recordedAt, _ := time.Parse(time.RFC3339Nano, event.CreatedAt)
+		merged := -1
 		for j, q := range ts.queued {
 			if q.held {
 				continue
@@ -736,7 +740,8 @@ func (ts *terminalSession) matchTerminalTranscriptLocked(events []claude.Event, 
 			// Match the text written to the terminal, including the removal of
 			// control characters during paste. Claude may then expand tabs.
 			prompt := normalizePrompt(terminal.CleanText(q.text))
-			if want == prompt || want == strings.ReplaceAll(prompt, "\t", "    ") {
+			expanded := strings.ReplaceAll(prompt, "\t", "    ")
+			if want == prompt || want == expanded {
 				remaining := make([]terminalQueued, 0, len(ts.queued))
 				for _, before := range ts.queued[:j] {
 					if before.held {
@@ -744,8 +749,20 @@ func (ts *terminalSession) matchTerminalTranscriptLocked(events []claude.Event, 
 					}
 				}
 				ts.queued = append(remaining, ts.queued[j+1:]...)
+				merged = -1
 				break
 			}
+			// Claude can submit existing terminal input and a web paste as
+			// one prompt, separated by a blank line. Require a fresh native
+			// timestamp and remove only the paste the record identifies.
+			if merged < 0 && prompt != "" && !q.dispatchedAt.IsZero() &&
+				!recordedAt.Before(q.dispatchedAt.Truncate(time.Millisecond)) &&
+				(strings.HasSuffix(want, "\n\n"+prompt) || strings.HasSuffix(want, "\n\n"+expanded)) {
+				merged = j
+			}
+		}
+		if merged >= 0 {
+			ts.queued = slices.Delete(ts.queued, merged, merged+1)
 		}
 	}
 }
@@ -884,6 +901,7 @@ func (s *Server) terminalMessageLocked(w http.ResponseWriter, r *http.Request, x
 		respond(w, 202, map[string]string{"status": status})
 		return status, true
 	}
+	dispatchedAt := time.Now()
 	select {
 	case ts.send <- terminalSubmission{text: prompt}:
 	default:
@@ -894,7 +912,7 @@ func (s *Server) terminalMessageLocked(w http.ResponseWriter, r *http.Request, x
 	if !strings.HasPrefix(prompt, "/") {
 		// status "running" here means nothing was ahead of it (see above).
 		message.Sending = status == "running"
-		ts.queued = append(ts.queued, terminalQueued{text: prompt, message: message})
+		ts.queued = append(ts.queued, terminalQueued{text: prompt, message: message, dispatchedAt: dispatchedAt})
 	}
 	respond(w, 202, map[string]string{"status": status})
 	return status, true
@@ -1191,6 +1209,14 @@ const streamPing = 30 * time.Second
 // streamTicketTTL is how long the web has to open the stream it asked a ticket for.
 const streamTicketTTL = 30 * time.Second
 
+func terminalOffline(ts *terminalSession) bool {
+	return ts == nil || ts.closing || isDone(ts.runner.Done())
+}
+
+func (s *Server) failTerminalOffline(w http.ResponseWriter, r *http.Request) {
+	fail(w, http.StatusConflict, s.lang(r).T("The terminal is offline; resume it from native history", "终端已离线，请从原生历史恢复"))
+}
+
 // streamTicket reports whether r opens a terminal stream with a ticket, which
 // terminalStream checks in place of the token.
 func streamTicket(r *http.Request) bool {
@@ -1206,6 +1232,20 @@ func (s *Server) terminalTicket(w http.ResponseWriter, r *http.Request) {
 	if err != nil || x.Mode != "terminal" {
 		fail(w, 404, s.lang(r).T("Terminal session not found", "终端会话不存在"))
 		return
+	}
+	if x.Provider == "codex" {
+		s.mu.Lock()
+		offline := terminalOffline(s.terminals[x.ID])
+		restoring := offline && s.restoringTerminal(x.ID)
+		s.mu.Unlock()
+		if restoring {
+			fail(w, http.StatusServiceUnavailable, s.lang(r).T("The host is restoring this terminal", "宿主正在恢复此终端"))
+			return
+		}
+		if offline {
+			s.failTerminalOffline(w, r)
+			return
+		}
 	}
 	ticket := s.streamTickets.add(downloadTicket{session: x.ID, expires: time.Now().Add(streamTicketTTL)})
 	respond(w, 200, map[string]string{"ticket": ticket})
@@ -1241,9 +1281,9 @@ func (s *Server) terminalStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if x.Provider == "codex" || r.URL.Query().Get("attach") == "1" {
-		if ts == nil || ts.closing || isDone(ts.runner.Done()) {
+		if terminalOffline(ts) {
 			s.mu.Unlock()
-			fail(w, 409, s.lang(r).T("The terminal is offline; resume it from native history", "终端已离线，请从原生历史恢复"))
+			s.failTerminalOffline(w, r)
 			return
 		}
 	} else {
@@ -1347,7 +1387,7 @@ func (s *Server) terminalStream(w http.ResponseWriter, r *http.Request) {
 				s.mu.Lock()
 				closing := s.closing
 				s.mu.Unlock()
-				if closing && !ts.codex { // Claude restores on host restart
+				if closing && (!ts.codex || s.restoringTerminal(ts.id)) {
 					_ = c.Close(websocket.StatusGoingAway, "host restarting")
 					return
 				}
