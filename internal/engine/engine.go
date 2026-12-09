@@ -47,27 +47,76 @@ type Capabilities struct {
 	Accounts bool `json:"accounts"`
 }
 
+// Form is how a session runs: driven by the host over the engine's own
+// interface, or as the CLI's interactive terminal.
+type Form string
+
+const (
+	Managed  Form = "managed"
+	Terminal Form = "terminal"
+)
+
+// Channel is how the host reaches the engine, from most to least direct:
+// the engine's own local interface (structured events and requests), or the
+// interactive terminal (keystrokes in, screen and hooks out). Reading the
+// engine's session files alone is not a channel; it only gives native history.
+type Channel string
+
+const (
+	// Native is the engine's own local interface: stream-json, app-server, ACP.
+	Native Channel = "native"
+	// PTY is the interactive CLI in a pseudo-terminal.
+	PTY Channel = "pty"
+)
+
+// FormInfo says how one form of an engine works and whether it has been
+// checked against the real CLI (not only a fake one).
+type FormInfo struct {
+	Form     Form    `json:"form"`
+	Channel  Channel `json:"channel"`
+	Verified bool    `json:"verified"`
+}
+
 // Info is the static description of one engine.
 type Info struct {
-	ID   ID           `json:"id"`
-	Name string       `json:"name"`
-	Caps Capabilities `json:"capabilities"`
+	ID    ID           `json:"id"`
+	Name  string       `json:"name"`
+	Forms []FormInfo   `json:"forms"`
+	Caps  Capabilities `json:"capabilities"`
 }
 
 var engines = []Info{
-	{ID: Claude, Name: "Claude Code", Caps: Capabilities{
+	{ID: Claude, Name: "Claude Code", Forms: []FormInfo{{Managed, Native, true}, {Terminal, PTY, true}}, Caps: Capabilities{
 		SendNow: true, ResumeCreate: true, ModeSwitch: true, Terminal: true,
 		Fork: true, Revert: true, NativeHistory: true, Suppliers: true,
 	}},
-	{ID: Codex, Name: "Codex", Caps: Capabilities{
+	{ID: Codex, Name: "Codex", Forms: []FormInfo{{Managed, Native, true}, {Terminal, PTY, true}}, Caps: Capabilities{
 		Steer: true, LiveConfigure: true, Terminal: true,
 		Fork: true, Revert: true, NativeHistory: true, Suppliers: true, Accounts: true,
 	}},
-	{ID: Agy, Name: "Antigravity", Caps: Capabilities{LiveConfigure: true}},
+	{ID: Agy, Name: "Antigravity", Forms: []FormInfo{{Managed, Native, true}}, Caps: Capabilities{LiveConfigure: true}},
 }
 
 // All returns every registered engine in display order.
-func All() []Info { return append([]Info(nil), engines...) }
+func All() []Info {
+	out := make([]Info, len(engines))
+	for i, e := range engines {
+		e.Forms = append([]FormInfo(nil), e.Forms...)
+		out[i] = e
+	}
+	return out
+}
+
+// HasForm reports whether the engine can run a session in the given form.
+func HasForm(id ID, f Form) bool {
+	e, _ := Lookup(id)
+	for _, x := range e.Forms {
+		if x.Form == f {
+			return true
+		}
+	}
+	return false
+}
 
 // IDs returns the engine IDs in display order.
 func IDs() []ID {
