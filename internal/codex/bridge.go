@@ -4,59 +4,18 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
-	"io"
-	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
-	"time"
+
+	"cc-remote/internal/engine"
 )
 
-func validateBridge(endpoint, token string) error {
-	u, err := url.Parse(endpoint)
-	if err != nil || u.Scheme != "http" || u.User != nil || (u.Hostname() != "localhost" && u.Hostname() != "127.0.0.1" && u.Hostname() != "::1") || token == "" {
-		return errors.New("invalid local Codex permission bridge configuration")
-	}
-	return nil
-}
+func validateBridge(endpoint, token string) error { return engine.ValidateBridge(endpoint, token) }
 
-type bridgeAnswer struct {
-	Decision string            `json:"decision"`
-	Answers  map[string]string `json:"answers"`
-	Message  string            `json:"message"`
-}
+type bridgeAnswer = engine.BridgeAnswer
 
 func (p *Process) askBridge(ctx context.Context, kind, name string, input any) (bridgeAnswer, error) {
-	var answer bridgeAnswer
-	b, err := json.Marshal(map[string]any{"kind": kind, "toolName": name, "input": input})
-	if err != nil {
-		return answer, err
-	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.options.BridgeURL, bytes.NewReader(b))
-	if err != nil {
-		return answer, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+p.options.BridgeToken)
-	client := &http.Client{Transport: &http.Transport{Proxy: nil}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	defer client.CloseIdleConnections()
-	resp, err := client.Do(req)
-	if err != nil {
-		return answer, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return answer, fmt.Errorf("Codex bridge returned HTTP %d", resp.StatusCode)
-	}
-	err = json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&answer)
-	if err == nil && answer.Decision != "allow" && answer.Decision != "deny" {
-		err = errors.New("invalid permission decision")
-	}
-	return answer, err
+	return engine.AskBridge(ctx, p.options, kind, name, input)
 }
 
 func (p *Process) handleRequest(m rpcMessage) error {

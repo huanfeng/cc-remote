@@ -1,0 +1,218 @@
+package agy
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"cc-remote/internal/engine"
+)
+
+// handle receives everything agy sends unprompted. Notifications are applied
+// in order; permission requests wait for the user, so they run on their own.
+func (p *Process) handle(m message) {
+	if len(m.ID) > 0 {
+		if m.Method == "session/request_permission" {
+			go p.handlePermission(m)
+			return
+		}
+		_ = p.rpc.reject(m.ID)
+		return
+	}
+	if m.Method != "session/update" {
+		return
+	}
+	if err := p.update(m.Params); err != nil {
+		p.rpc.close() // an event that cannot be stored must not be silently dropped
+	}
+}
+
+type block struct {
+	Type string `json:"type"`
+	Text string `json:"text"`
+}
+
+func (p *Process) update(params json.RawMessage) error {
+	var env struct {
+		SessionID string          `json:"sessionId"`
+		Update    json.RawMessage `json:"update"`
+	}
+	if json.Unmarshal(params, &env) != nil {
+		return nil
+	}
+	p.mu.Lock()
+	skip := p.loading || (p.sessionID != "" && env.SessionID != "" && env.SessionID != p.sessionID)
+	p.mu.Unlock()
+	if skip {
+		return nil
+	}
+	var u struct {
+		Kind    string          `json:"sessionUpdate"`
+		Content json.RawMessage `json:"content"`
+		Used    int             `json:"used"`
+		Size    int             `json:"size"`
+	}
+	if json.Unmarshal(env.Update, &u) != nil {
+		return nil
+	}
+	switch u.Kind {
+	case "agent_message_chunk":
+		var b block
+		if json.Unmarshal(u.Content, &b) != nil || b.Text == "" {
+			return nil
+		}
+		p.mu.Lock()
+		p.text.WriteString(b.Text)
+		p.mu.Unlock()
+		return p.emit("assistant_delta", b.Text, nil)
+	case "tool_call", "tool_call_update":
+		return p.tool(u.Kind, env.Update)
+	case "usage_update":
+		return p.emit("status", "usage", map[string]any{"subtype": "usage", "tokenUsage": map[string]any{"last": map[string]any{"totalTokens": u.Used}, "modelContextWindow": u.Size}})
+	}
+	return nil // thoughts, plans, titles and command lists are not shown yet
+}
+
+// flushText ends the current assistant message with its complete text, which
+// the page uses to finalize the streamed bubble.
+func (p *Process) flushText() error {
+	p.mu.Lock()
+	text := p.text.String()
+	p.text.Reset()
+	if text != "" {
+		p.messages++
+	}
+	id := fmt.Sprintf("agy-msg-%d", p.messages)
+	p.mu.Unlock()
+	if text == "" {
+		return nil
+	}
+	return p.emit("assistant", text, map[string]any{"id": id, "type": "agentMessage", "text": text})
+}
+
+type toolUpdate struct {
+	ToolCallID string         `json:"toolCallId"`
+	Name       string         `json:"name"`
+	Status     string         `json:"status"`
+	Kind       string         `json:"kind"`
+	Title      string         `json:"title"`
+	Args       map[string]any `json:"args"`
+	RawOutput  map[string]any `json:"rawOutput"`
+	Content    []struct {
+		Content struct {
+			Text string `json:"text"`
+		} `json:"content"`
+	} `json:"content"`
+}
+
+func (p *Process) tool(kind string, raw json.RawMessage) error {
+	var t toolUpdate
+	if json.Unmarshal(raw, &t) != nil || t.ToolCallID == "" {
+		return nil
+	}
+	name, input := toolInput(t.Name, t.Args)
+	p.mu.Lock()
+	started, finished := p.started[t.ToolCallID], p.finished[t.ToolCallID]
+	p.mu.Unlock()
+	if !started && !finished {
+		// Text before a tool call is its own message.
+		if err := p.flushText(); err != nil {
+			return err
+		}
+		p.mu.Lock()
+		p.started[t.ToolCallID] = true
+		p.mu.Unlock()
+		if err := p.emit("tool", "", map[string]any{"id": t.ToolCallID, "name": name, "input": input}); err != nil {
+			return err
+		}
+	}
+	if (t.Status != "completed" && t.Status != "failed") || finished {
+		return nil
+	}
+	p.mu.Lock()
+	p.finished[t.ToolCallID] = true
+	p.mu.Unlock()
+	var parts []string
+	for _, c := range t.Content {
+		if c.Content.Text != "" {
+			parts = append(parts, c.Content.Text)
+		}
+	}
+	text := strings.Join(parts, "\n")
+	if text == "" {
+		if out, ok := t.RawOutput["output"].(string); ok {
+			text = out
+		}
+	}
+	return p.emit("tool_result", text, map[string]any{"tool_use_id": t.ToolCallID, "content": text, "is_error": t.Status == "failed"})
+}
+
+// toolInput maps agy's tools onto the names and inputs the page already knows
+// from the other engines. Tools it has no mapping for keep their own name.
+func toolInput(name string, args map[string]any) (string, map[string]any) {
+	str := func(k string) any { return args[k] }
+	switch name {
+	case "run_command":
+		in := map[string]any{"command": str("CommandLine")}
+		if cwd := str("Cwd"); cwd != nil {
+			in["cwd"] = cwd
+		}
+		return "Bash", in
+	case "write_file":
+		return "Write", map[string]any{"file_path": str("Path"), "content": str("Content")}
+	case "read_file":
+		return "Read", map[string]any{"file_path": str("Path")}
+	}
+	if args == nil {
+		args = map[string]any{}
+	}
+	return name, args
+}
+
+// handlePermission asks the web user and answers agy. Anything but an explicit
+// allow, including a failed bridge or an interrupted turn, refuses.
+func (p *Process) handlePermission(m message) {
+	var req struct {
+		ToolCall toolUpdate `json:"toolCall"`
+		Options  []struct {
+			ID   string `json:"optionId"`
+			Kind string `json:"kind"`
+		} `json:"options"`
+	}
+	if json.Unmarshal(m.Params, &req) != nil {
+		_ = p.rpc.reject(m.ID)
+		return
+	}
+	pick := func(kind string) string {
+		for _, o := range req.Options {
+			if o.Kind == kind {
+				return o.ID
+			}
+		}
+		return ""
+	}
+	ctx, cancel := context.WithCancel(p.rpc.ctx)
+	defer cancel()
+	key := string(m.ID)
+	p.mu.Lock()
+	p.requests[key] = cancel
+	p.mu.Unlock()
+	name, input := toolInput(req.ToolCall.Name, req.ToolCall.Args)
+	answer, err := engine.AskBridge(ctx, p.options, "approval", name, input)
+	p.mu.Lock()
+	_, pending := p.requests[key]
+	delete(p.requests, key)
+	p.mu.Unlock()
+	outcome := map[string]any{"outcome": "cancelled"}
+	if pending { // not cancelled by an interrupt or shutdown
+		want := "reject_once"
+		if err == nil && answer.Decision == "allow" {
+			want = "allow_once"
+		}
+		if id := pick(want); id != "" {
+			outcome = map[string]any{"outcome": "selected", "optionId": id}
+		}
+	}
+	_ = p.rpc.respond(m.ID, map[string]any{"outcome": outcome})
+}
