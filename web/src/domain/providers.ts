@@ -1,10 +1,18 @@
 import type { EngineCapabilities, EngineCapability, HostInfo, NewSessionRequest, SessionMode } from '../backend/types.ts';
 
-export type Provider = 'claude' | 'codex';
+export type Provider = 'claude' | 'codex' | 'agy';
 // Missing capability fields identify legacy Claude-only hosts. Availability false still
 // means a modern host understands Codex routing (history/defaults remain useful).
-export const hostProviders = (info?: { providers?: Provider[]; codexAvailable?: boolean }): Provider[] =>
-  info?.providers?.includes('codex') || typeof info?.codexAvailable === 'boolean' ? ['claude', 'codex'] : ['claude'];
+export const hostProviders = (info?: { providers?: Provider[]; codexAvailable?: boolean }): Provider[] => {
+  const list: Provider[] = ['claude'];
+  if (info?.providers?.includes('codex') || typeof info?.codexAvailable === 'boolean') list.push('codex');
+  if (info?.providers?.includes('agy')) list.push('agy');
+  return list;
+};
+
+/** Whether the host has the engine's CLI installed. Hosts that do not report it are assumed to. */
+export const providerAvailable = (info: Pick<HostInfo, 'claudeAvailable' | 'codexAvailable' | 'agyAvailable'> | undefined, provider: Provider): boolean =>
+  (provider === 'codex' ? info?.codexAvailable : provider === 'agy' ? info?.agyAvailable : info?.claudeAvailable) !== false;
 
 export function codexTerminalSupport(info?: Pick<HostInfo, 'features' | 'version'>): 'native' | 'suppliers' | undefined {
   if (info?.features?.includes('codex-terminal')) return 'suppliers';
@@ -15,13 +23,14 @@ export function codexTerminalSupport(info?: Pick<HostInfo, 'features' | 'version
   if (minor >= 43 && minor <= 45) return 'suppliers';
 }
 
-export const providerOf = (value?: { provider?: Provider }): Provider => value?.provider === 'codex' ? 'codex' : 'claude';
-export const providerName = (provider: Provider) => provider === 'codex' ? 'Codex' : 'Claude';
-export const providerQuery = (path: string, provider: Provider) => provider === 'codex' ? `${path}${path.includes('?') ? '&' : '?'}provider=codex` : path;
+export const providerOf = (value?: { provider?: Provider }): Provider => value?.provider === 'codex' || value?.provider === 'agy' ? value.provider : 'claude';
+export const providerName = (provider: Provider) => provider === 'codex' ? 'Codex' : provider === 'agy' ? 'Antigravity' : 'Claude';
+export const providerQuery = (path: string, provider: Provider) => provider !== 'claude' ? `${path}${path.includes('?') ? '&' : '?'}provider=${provider}` : path;
 
 /** What hosts older than the engine registry (no `engines` in /api/info) are known to support. */
 const LEGACY_CAPABILITIES: Record<Provider, EngineCapabilities> = {
   claude: { steer: false, liveConfigure: false, sendNow: true, resumeCreate: true, modeSwitch: true, terminal: true, fork: true, revert: true, nativeHistory: true, suppliers: true, accounts: false },
+  agy: { steer: false, liveConfigure: true, sendNow: false, resumeCreate: false, modeSwitch: false, terminal: false, fork: false, revert: false, nativeHistory: false, suppliers: false, accounts: false },
   codex: { steer: true, liveConfigure: true, sendNow: false, resumeCreate: false, modeSwitch: false, terminal: true, fork: true, revert: true, nativeHistory: true, suppliers: true, accounts: true },
 };
 
@@ -33,9 +42,10 @@ export function engineSupports(info: Pick<HostInfo, 'engines'> | undefined, prov
   return !!LEGACY_CAPABILITIES[providerOf({ provider: provider as Provider })]?.[capability];
 }
 export const nativeListPath = (provider: Provider) => providerQuery('/api/native/sessions', provider);
-export const providerEfforts = (provider: Provider) => provider === 'codex' ? ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] : ['low', 'medium', 'high', 'xhigh', 'max'];
+export const providerEfforts = (provider: Provider) => provider === 'codex' ? ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] : provider === 'agy' ? ['low', 'medium', 'high', 'xhigh'] : ['low', 'medium', 'high', 'xhigh', 'max'];
+export const agyModes = ['default', 'accept-edits', 'auto', 'plan'];
 export const codexPermissions = ['read-only', 'workspace-write', 'danger-full-access'];
-export const dangerousPermission = (mode: string, provider: Provider = 'claude') => provider === 'codex' ? mode === 'danger-full-access' : ['bypassPermissions', 'dontAsk', 'auto'].includes(mode);
+export const dangerousPermission = (mode: string, provider: Provider = 'claude') => provider === 'codex' ? mode === 'danger-full-access' : provider === 'agy' ? mode === 'auto' : ['bypassPermissions', 'dontAsk', 'auto'].includes(mode);
 export const sessionKey = (id: string, native: boolean, provider: Provider = 'claude') => `${native ? provider === 'codex' ? 'native-codex' : 'native' : 'session'}:${id}`;
 
 export function newSessionBody(provider: Provider, title: string, cwd: string, overrides: { permissionMode: string; model: string; effort: string }, mode: SessionMode, trustFolder: boolean, profileId = ''): NewSessionRequest {
@@ -44,6 +54,6 @@ export function newSessionBody(provider: Provider, title: string, cwd: string, o
   return {
     ...session, ...overrides, model: overrides.model.trim(),
     confirmDangerous: dangerousPermission(overrides.permissionMode, provider),
-    ...(provider === 'codex' ? { provider, mode } : mode === 'terminal' ? { mode, trustFolder } : {}),
+    ...(provider !== 'claude' ? { provider, mode } : mode === 'terminal' ? { mode, trustFolder } : {}),
   };
 }

@@ -56,19 +56,30 @@ agy 的模型列表和额度来自它自己的账号体系（`agy models`、`agy
 
 MVP 累计约 9–15 日。首期不做：终端模式、搜索、revert、历史导入（`session/load` 回放已可覆盖多数恢复需求）。
 
-## 阶段 1 进度
+## 实施进度
 
-已完成（均不改变现有行为）：
+### 已完成
 
-- 新增 `internal/engine`：引擎注册表与能力声明（`Capabilities`），无外部依赖。store、server、terminal 中 8 处 `"claude"/"codex"` 字面量校验和两处显示名函数改为查注册表。
-- `Event`、`Options`、`ProcessHooks` 迁入 `engine`，`claude` 包保留类型别名；`engine.Process`、`Starter`、`Steerer`、`Configurer` 取代 server 里的 `claudeProcess` 与匿名接口断言。
-- `/api/info` 新增 `engines`（含 `capabilities`），保留 `providers`；前端新增 `engineSupports()`，宿主声明优先，旧宿主回退到内置表。`canSteer` 与会话模式切换已改为按能力判断。
+- **引擎注册表**：`internal/engine` 记录引擎 ID、名称与能力；store、server、terminal、prefs 按能力判断，不再写死引擎名。`Event`、`Options`、`ProcessHooks` 迁入 `engine`，`claude` 包保留别名；`engine.Process`、`Starter`、`Steerer`、`Configurer` 取代 server 里的本地接口。
+- **agy 适配器**（`internal/agy`）：`agy acp` 的 JSON-RPC 客户端与会话进程。流式文本、工具调用与结果映射为现有事件；审批走宿主桥接（`engine.AskBridge`，codex 同用）；取消、`session/load` 恢复（回放历史不入库）、模型/强度/模式通过 `session/set_config_option` 切换，清空后恢复启动值；`agy models` 解析并把 `gemini-4-neon-high` 拆为基础模型加强度。
+- **审批显示**：映射了的工具若带有适配器不认识的参数，按原名称与全部参数展示，不用归一化后的命令行；缺少必需参数的调用直接拒绝，避免用户批准的和 agy 实际执行的不一致。
+- **server 接入**：按引擎选择启动器与可执行文件（`--agy` / `CC_REMOTE_AGY`）；`/api/info` 返回 `engines` 与 `agyAvailable`；模型目录、斜杠命令、偏好（独立的 `agy` 目录）、分叉/历史/供应商按能力开放；原生历史相关接口拒绝无该能力的引擎；创建会话拒绝终端、恢复与 Claude 参数。
+- **前端**：`Provider` 加入 `agy`；新建会话、设置页（宿主声明 agy 才显示）、模型与强度选择、权限模式、会话详情均支持；`engineSupports()` 按宿主声明的能力判断。
+- **验证**：假 ACP 服务的单测（含 `-race`）、server 层集成测试，以及 `CC_REMOTE_REAL_AGY=1` 时对真实 agy 的端到端测试（流式、模型切换、恢复后上下文保留）。
 
-待办：
+### 未做
 
-- `NativeSession` 含未导出字段与 Codex/Claude 专属字段，需拆成通用部分加引擎扩展后再迁出。
-- 前端其余约 50 处按引擎名分支（新建会话对话框、设置页、用量、供应商编辑等）逐步改为按能力或按注册表渲染；`Provider` 类型放宽后再加入 `agy`。
-- server 中 fork、revert、历史、搜索、用量的 `if provider == "codex"` 分发，改为引擎适配器表。
+- 额度：`agy usage --json` 的后台轮询与用量面板。
+- 图片附件、思考过程展示、斜杠命令透传、计划视图。
+- 服务配置文件与 `service` 命令里的 agy 可执行文件项（目前只有启动参数与环境变量）。
+- `NativeSession` 拆分，server 中 fork/revert/历史/搜索的分发改为适配器表（agy 暂无这些能力，不阻塞）。
+- 前端剩余按引擎名分支（用量监控、原生历史页签等）。
+
+### 已知限制
+
+- 默认模式下 agy 写文件不询问审批，只有执行命令会；界面里的“手动审批”说明已按此如实描述。
+- 审批只有单次允许或拒绝，没有会话级授权。
+- 宿主侧的 `agy` 可执行文件在 `PATH` 里找不到时，`/api/info` 报告不可用，新建会话入口会标注。
 
 ## 阶段 1 的设计要点（待确认）
 

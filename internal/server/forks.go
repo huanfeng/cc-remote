@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cc-remote/internal/engine"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -34,7 +35,7 @@ type forkResponse struct {
 }
 
 func canForkSession(x store.Session) bool {
-	return x.Resume && x.ClaudeSessionID != "" && (x.Provider == "claude" || x.Mode == "managed")
+	return x.Resume && x.ClaudeSessionID != "" && engine.Caps(x.Provider).Fork && (x.Provider == engine.Claude || x.Mode == "managed")
 }
 
 func (s *Server) forkSession(w http.ResponseWriter, r *http.Request) {
@@ -42,7 +43,7 @@ func (s *Server) forkSession(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) forkNativeSession(w http.ResponseWriter, r *http.Request) {
-	if provider, ok := requestProvider(w, r); ok {
+	if provider, ok := nativeProvider(w, r); ok {
 		s.fork(w, r, provider)
 	}
 }

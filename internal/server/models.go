@@ -1,6 +1,8 @@
 package server
 
 import (
+	"cc-remote/internal/agy"
+	"cc-remote/internal/engine"
 	"context"
 	"encoding/json"
 	"errors"
@@ -246,6 +248,8 @@ func (s *Server) providerModels(l i18n.Lang, x store.Session, refresh bool) mode
 	cacheable := true
 	if x.Provider == "codex" {
 		list = collectCodexModels(l, o)
+	} else if x.Provider == engine.Agy {
+		list = collectAgyModels(l, s.cfg.AgyExecutable)
 	} else {
 		list, cacheable = s.collectModels(l, x.Cwd)
 	}
@@ -257,6 +261,23 @@ func (s *Server) providerModels(l i18n.Lang, x store.Session, refresh bool) mode
 	}
 	c.mu.Unlock()
 	close(call.done)
+	return list
+}
+
+func collectAgyModels(l i18n.Lang, executable string) modelList {
+	list := modelList{Models: []modelOption{}, FetchedAt: time.Now().UTC().Format(time.RFC3339)}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	models, err := agy.ListModels(ctx, executable)
+	if err != nil {
+		list.Warnings = []string{l.T("Could not read Antigravity models", "无法读取 Antigravity 模型") + l.T(": ", "：") + err.Error()}
+		return list
+	}
+	for _, m := range models {
+		if prefs.ValidModel(m.ID) {
+			list.Models = append(list.Models, modelOption{ID: m.ID, Label: m.Label, Source: engine.Agy, Efforts: m.Efforts, DefaultEffort: m.DefaultEffort})
+		}
+	}
 	return list
 }
 

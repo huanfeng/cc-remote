@@ -3,6 +3,7 @@
 package prefs
 
 import (
+	"cc-remote/internal/engine"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -88,6 +89,22 @@ func (p Preferences) Validate() error {
 		}
 		return nil
 	}
+	if p.Provider == engine.Agy {
+		switch p.PermissionMode {
+		case "", "default", "accept-edits", "auto", "plan":
+		default:
+			return i18n.NewError("invalid Antigravity mode: %s", "无效的 Antigravity 模式：%s", p.PermissionMode)
+		}
+		switch p.Effort {
+		case "", "low", "medium", "high", "xhigh":
+		default:
+			return i18n.NewError("invalid Antigravity thought level: %s", "无效的 Antigravity 思考强度：%s", p.Effort)
+		}
+		if !ValidModel(p.Model) {
+			return i18n.NewError("model name is invalid or too long", "模型名称无效或过长")
+		}
+		return nil
+	}
 	if p.Provider != "" && p.Provider != "claude" {
 		return errors.New("invalid preferences provider")
 	}
@@ -122,12 +139,16 @@ func Load(dataDir string) (Preferences, string, error) {
 	return load(dataDir, "")
 }
 
+// isolated reports whether a provider keeps its own preferences directory. Claude's
+// stay in the data directory itself so existing files remain valid.
+func isolated(provider string) bool { return provider != "" && provider != engine.Claude }
+
 // Provider defaults are isolated so Claude aliases and permission modes never
 // become Codex launch settings. The existing preferences.json remains unchanged.
 func LoadProvider(dataDir, provider string) (Preferences, string, error) {
-	if provider == "codex" {
+	if isolated(provider) {
 		if dataDir != "" {
-			dataDir = filepath.Join(dataDir, "codex")
+			dataDir = filepath.Join(dataDir, provider)
 		}
 		return load(dataDir, provider)
 	}
@@ -135,10 +156,10 @@ func LoadProvider(dataDir, provider string) (Preferences, string, error) {
 }
 
 func SaveProvider(dataDir, provider string, p Preferences, revision string) (Preferences, string, error) {
-	if provider == "codex" {
+	if isolated(provider) {
 		p.Provider = provider
 		if dataDir != "" {
-			dataDir = filepath.Join(dataDir, "codex")
+			dataDir = filepath.Join(dataDir, provider)
 		}
 	}
 	return Save(dataDir, p, revision)

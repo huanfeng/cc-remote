@@ -2,7 +2,7 @@
 // (see docs/redesign-inventory.md), so the same components later render real
 // sessions unchanged. Each session exercises a different part of the UI.
 import type {
-  HostInfo, HostStatus, ModelList, NativeSession, PendingRequest, ProfileCatalog, Session, SessionEvent, TaskInfo,
+  HostInfo, HostStatus, ModelList, NativeSession, PendingRequest, ProfileCatalog, Provider, Session, SessionEvent, TaskInfo,
   UsageReply,
 } from '../types';
 
@@ -281,7 +281,7 @@ export const nativeCodex: NativeSession[] = [
   { provider: 'codex', id: 'nc1', title: '迁移 go 1.25', cwd: 'D:/Develop/workspace/cc-remote', updatedAt: ago(60 * 9) },
 ];
 
-export const usage: Record<'claude' | 'codex', UsageReply> = {
+export const usage: Record<Provider, UsageReply> = {
   claude: {
     available: true, provider: 'claude', plan: 'Max 20x', account: 'user@example.com',
     usage: {
@@ -299,9 +299,10 @@ export const usage: Record<'claude' | 'codex', UsageReply> = {
     ] },
     fetchedAt: ago(0),
   },
+  agy: { available: false, provider: 'agy', fetchedAt: ago(0) },
 };
 
-export const models: Record<'claude' | 'codex', ModelList> = {
+export const models: Record<Provider, ModelList> = {
   claude: {
     fetchedAt: ago(0), restricted: false,
     models: [
@@ -318,6 +319,13 @@ export const models: Record<'claude' | 'codex', ModelList> = {
     models: [
       { id: 'gpt-5.5-codex', label: 'GPT-5.5 Codex', source: 'codex', efforts: ['low', 'medium', 'high', 'xhigh'], defaultEffort: 'medium', isDefault: true },
       { id: 'gpt-5.5', label: 'GPT-5.5', source: 'codex', efforts: ['minimal', 'low', 'medium', 'high'] },
+    ],
+  },
+  agy: {
+    fetchedAt: ago(0), restricted: false,
+    models: [
+      { id: 'gemini-4-neon', label: 'Gemini 4 Neon', source: 'agy', efforts: ['low', 'medium', 'high', 'xhigh'], defaultEffort: 'high', isDefault: true },
+      { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5', source: 'agy', efforts: ['low', 'medium', 'high'], defaultEffort: 'high' },
     ],
   },
 };

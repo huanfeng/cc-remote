@@ -274,7 +274,7 @@ func (s *Server) sendQueueMessage(w http.ResponseWriter, r *http.Request) {
 		queueConflict(w, r, s)
 		return
 	}
-	if rt.provider != "codex" {
+	if rt.provider == engine.Claude {
 		// Claude's input stream is its native delivery path. Keep the entry
 		// until the replay confirms consumption, just as with native typing.
 		// Move only the selected item ahead of the host-held tail. The

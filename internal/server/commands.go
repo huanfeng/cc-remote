@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cc-remote/internal/engine"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -71,7 +72,7 @@ func (s *Server) claudeCommands(id string) (names []string, known bool) {
 // natively in print mode. Before Claude has ever run nothing is known, so the
 // command is passed through and Claude answers it.
 func (s *Server) nativeCommand(x store.Session, name string) bool {
-	if x.Provider == "codex" {
+	if x.Provider != engine.Claude {
 		return false
 	}
 	if reservedCommand(name) || !skillName.MatchString(name) {
@@ -109,7 +110,10 @@ func (s *Server) commandMenu(l i18n.Lang, x store.Session) []webCommand {
 		if x.Mode == "terminal" {
 			return []webCommand{}
 		}
-		return codexCommandList(l)
+		return hostCommandList(l, x.Provider)
+	}
+	if x.Provider == engine.Agy {
+		return hostCommandList(l, x.Provider)
 	}
 	if x.Mode == "terminal" {
 		return append(terminalCommands(l), s.skillCommands(l, x.Cwd)...)
@@ -188,6 +192,11 @@ func (s *Server) commands(w http.ResponseWriter, r *http.Request) {
 	result := map[string]any{}
 	switch name {
 	case "help":
+		if x.Provider == engine.Agy {
+			result["commands"] = hostCommandList(l, x.Provider)
+			result["message"] = l.T("Antigravity supports /model, /effort, /permission-mode, /config, /status, /compact, /clear and /stop. Settings apply on the next send after current work finishes.", "Antigravity 支持 /model、/effort、/permission-mode、/config、/status、/compact、/clear 和 /stop。设置在当前工作结束后，下次发送时生效。")
+			break
+		}
 		if x.Provider == "codex" {
 			result["commands"] = codexCommandList(l)
 			result["message"] = l.T("Codex supports /model, /effort, /permission-mode, /config, /status, /compact, /clear and /stop. Settings apply on the next send after current work and background tasks finish. Codex skills can be invoked with $skill-name in a message.", "Codex 支持 /model、/effort、/permission-mode、/config、/status、/compact、/clear 和 /stop。设置在当前工作及后台任务结束后，下次发送时生效；可在消息中用 $技能名 调用 Codex 技能。")
@@ -253,8 +262,8 @@ func (s *Server) commands(w http.ResponseWriter, r *http.Request) {
 		closeRuntime(rt)
 		result["message"] = l.T("The context was reset; the web history is kept.", "已重置上下文，网页历史已保留。")
 	case "compact":
-		if x.Provider == "codex" && args != "" {
-			fail(w, 400, l.T("Codex /compact does not accept extra instructions", "Codex /compact 不接受附加指令"))
+		if x.Provider != engine.Claude && args != "" {
+			fail(w, 400, l.F("%s /compact does not accept extra instructions", "%s /compact 不接受附加指令", providerName(x.Provider)))
 			return
 		}
 		if message, code := compactBlocked(l, x); code != 0 {
@@ -331,18 +340,23 @@ func (s *Server) preferenceCommand(l i18n.Lang, x store.Session, name, args stri
 			return map[string]string{"model": p.Model, "effort": p.Effort, "permission-mode": p.PermissionMode}[name]
 		}
 		lines := []string{l.F("Current session %s: %s", "当前会话%s：%s", label, displayDefault(l, pick(effective))), l.F("CC Remote default: %s", "CC Remote 默认：%s", displayDefault(l, pick(current)))}
-		if x.Provider == "codex" {
+		if x.Provider != engine.Claude {
 			if name == "model" {
 				data["models"] = *models
 			}
+			efforts, modes := "none, minimal, low, medium, high, xhigh", "read-only, workspace-write, danger-full-access"
+			if x.Provider == engine.Agy {
+				efforts, modes = "low, medium, high, xhigh", "default, accept-edits, auto, plan"
+			}
 			if name == "effort" {
-				lines = append(lines, "none, minimal, low, medium, high, xhigh")
+				lines = append(lines, efforts)
 			}
 			if name == "permission-mode" {
-				lines = append(lines, "read-only, workspace-write, danger-full-access")
+				lines = append(lines, modes)
 			}
 			data["preferences"] = preferencesBody{Preferences: current, Revision: rev}
-			return strings.ReplaceAll(strings.ReplaceAll(strings.Join(lines, "\n"), "Claude's default", "Codex default"), "跟随 Claude 默认值", "跟随 Codex 默认值"), data, 200
+			name := providerName(x.Provider)
+			return strings.ReplaceAll(strings.ReplaceAll(strings.Join(lines, "\n"), "Claude's default", name+" default"), "跟随 Claude 默认值", "跟随 "+name+" 默认值"), data, 200
 		}
 		switch name {
 		case "model":

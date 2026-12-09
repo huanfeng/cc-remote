@@ -2,7 +2,7 @@
 // the host's JSON (internal/store/store.go, internal/server/*.go); see
 // docs/redesign-inventory.md for the protocol they come from.
 
-export type Provider = 'claude' | 'codex';
+export type Provider = 'claude' | 'codex' | 'agy';
 
 export interface MonitorWindow {
   name: string;
@@ -86,6 +86,7 @@ export interface HostInfo {
   claudeAvailable: boolean;
   claudeVersion?: string;
   codexAvailable?: boolean;
+  agyAvailable?: boolean;
   codexVersion?: string;
   providers?: Provider[];
   /** Engines this host has and what each can do; absent on hosts older than the engine registry. */
@@ -299,7 +300,7 @@ export interface TaskInfo {
 export interface ModelOption {
   id: string;
   label: string;
-  source: 'alias' | 'settings' | 'env' | 'recent' | 'api' | 'codex';
+  source: 'alias' | 'settings' | 'env' | 'recent' | 'api' | 'codex' | 'agy';
   description?: string;
   efforts?: string[];
   defaultEffort?: string;

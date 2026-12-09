@@ -231,7 +231,7 @@ func (s *Server) eventAt(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) nativeEventsList(w http.ResponseWriter, r *http.Request) {
-	if _, ok := requestProvider(w, r); !ok {
+	if _, ok := nativeProvider(w, r); !ok {
 		return
 	}
 	x, ev, e := s.nativeHistory(r, r.PathValue("id"))
@@ -243,7 +243,7 @@ func (s *Server) nativeEventsList(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) nativeEventAt(w http.ResponseWriter, r *http.Request) {
-	if _, ok := requestProvider(w, r); !ok {
+	if _, ok := nativeProvider(w, r); !ok {
 		return
 	}
 	x, ev, e := s.nativeHistory(r, r.PathValue("id"))

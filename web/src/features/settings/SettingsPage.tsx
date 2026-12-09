@@ -9,7 +9,8 @@ import { Dialog } from '@/components/ui/dialog';
 import { ChevronRight, Globe2, HardDrive, Info, KeyRound, Monitor, SlidersHorizontal, Smartphone, X, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/components/lib/utils';
-import type { SettingsSection } from '@/store/app';
+import { useApp, type SettingsSection } from '@/store/app';
+import { hostProviders } from '@/domain/providers';
 import { t } from '@/lib/i18n';
 import { SurfaceShell } from '@/features/dialogs/SurfaceShell';
 import { ConfirmDialog } from '@/features/dialogs/common';
@@ -29,6 +30,7 @@ const SECTIONS: { key: SettingsSection; icon: LucideIcon; title: () => string; h
   { key: 'suppliers', icon: KeyRound, title: () => t('Suppliers', '供应商'), hint: () => t('Official OAuth, API connections and imports', '官方 OAuth、API 连接与导入配置') },
   { key: 'claude', icon: SlidersHorizontal, title: () => 'Claude Code', hint: () => t('Defaults, native settings and status line', '会话默认、原生配置与状态栏') },
   { key: 'codex', icon: SlidersHorizontal, title: () => 'Codex', hint: () => t('Supplier, model, effort and permissions', '供应商、模型、思考强度与权限') },
+  { key: 'agy', icon: SlidersHorizontal, title: () => 'Antigravity', hint: () => t('Model, thought level and mode', '模型、思考强度与模式') },
   { key: 'host', icon: Monitor, title: () => t('Server', '服务器'), hint: () => t('Component updates and server identity', '组件更新与服务器标识') },
   { key: 'browser', icon: Globe2, title: () => t('Appearance & interaction', '外观与交互'), hint: () => MOBILE_HOST ? t('Language, theme, send key', '语言、主题、发送键') : t('Language, theme, send key, notifications', '语言、主题、发送键、通知') },
   ...(DESKTOP ? [{ key: 'computer' as const, icon: HardDrive, title: () => t('This computer', '本机服务'), hint: () => t('The cc-remote service here', '本机的 cc-remote 服务') }] : []),
@@ -40,6 +42,7 @@ function Body({ section, mobile }: { section: SettingsSection; mobile: boolean }
     case 'defaults':
     case 'claude': return <DefaultsSection mobile={mobile} provider="claude" />;
     case 'codex': return <DefaultsSection mobile={mobile} provider="codex" />;
+    case 'agy': return <DefaultsSection mobile={mobile} provider="agy" />;
     case 'oauth':
     case 'suppliers': return <SuppliersSection mobile={mobile} />;
     case 'host': return <HostSection mobile={mobile} />;
@@ -50,7 +53,8 @@ function Body({ section, mobile }: { section: SettingsSection; mobile: boolean }
 }
 
 export function SettingsPage({ open, onOpenChange, mobile, section: initial }: { open: boolean; onOpenChange: (o: boolean) => void; mobile: boolean; section?: SettingsSection }) {
-  const sections = SECTIONS;
+  const hasAgy = useApp(s => hostProviders(s.info).includes('agy'));
+  const sections = SECTIONS.filter(s => s.key !== 'agy' || hasAgy);
   const [section, setSection] = useState<SettingsSection | null>(settingsDestination(initial) ?? (mobile ? null : 'suppliers'));
   const dirtyKeys = useRef(new Set<string>());
   const [, force] = useState(0);

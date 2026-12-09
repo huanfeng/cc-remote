@@ -117,7 +117,7 @@ function Details({ session: s, onDirty, onDeleted }: { session: Session; onDirty
             </span>
           </InfoRow>
           <IdRow label={t('Session ID', '会话 ID')} value={s.id} copyLabel={t('Copy session ID', '复制会话 ID')} />
-          {s.claudeSessionId && <IdRow label={provider === 'codex' ? t('Codex thread ID', 'Codex 线程 ID') : t('Claude session ID', 'Claude 会话 ID')} value={s.claudeSessionId} />}
+          {s.claudeSessionId && <IdRow label={provider === 'codex' ? t('Codex thread ID', 'Codex 线程 ID') : provider === 'agy' ? t('Antigravity session ID', 'Antigravity 会话 ID') : t('Claude session ID', 'Claude 会话 ID')} value={s.claudeSessionId} />}
           {sessionUrl && (
             <InfoRow label={t('Session link', '会话链接')}>
               <span className="flex items-center gap-1">

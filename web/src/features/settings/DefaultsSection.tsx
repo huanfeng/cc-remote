@@ -20,8 +20,8 @@ import { StatuslineSection } from './StatuslineSection';
 export function DefaultsSection({ mobile, provider = 'claude' }: { mobile: boolean; provider?: Provider }) {
   return (
     <div>
-      {!mobile && <SectionHeader title={provider === 'claude' ? 'Claude Code' : 'Codex'} description={t('Default supplier, model, effort and permissions for new sessions on this server.', '此服务器上新会话使用的供应商、模型、思考强度和权限。')} />}
-      <DefaultSupplier key={`s-${provider}`} provider={provider} mobile={mobile} />
+      {!mobile && <SectionHeader title={provider === 'claude' ? 'Claude Code' : providerName(provider)} description={t('Default supplier, model, effort and permissions for new sessions on this server.', '此服务器上新会话使用的供应商、模型、思考强度和权限。')} />}
+      {provider !== 'agy' && <DefaultSupplier key={`s-${provider}`} provider={provider} mobile={mobile} />}
       <RemoteDefaults key={`d-${provider}`} provider={provider} mobile={mobile} />
       {provider === 'claude' && <NativeSettings mobile={mobile} />}
       {provider === 'claude' && <StatuslineSection mobile={mobile} />}

@@ -17,7 +17,7 @@ import type { TranscriptState } from '@/store/transcripts';
 import { hasFeature, useApp } from '@/store/app';
 import { usePrefs } from '@/lib/prefs';
 import { t } from '@/lib/i18n';
-import { providerName, providerOf } from '@/domain/providers';
+import { providerAvailable, providerName, providerOf } from '@/domain/providers';
 import { contextReading } from '@/domain/contextReading';
 import { mentionAt } from '@/domain/mentions';
 import { isHiddenUser } from '@/features/conversation/fold';
@@ -89,7 +89,7 @@ export function Composer({ session, transcript, mobile, referenceTarget, quoteTa
   const features = info?.features;
   const queueControls = hasFeature(info, 'queueControls');
   const mentionsOn = hasFeature(info, 'mentions');
-  const available = provider === 'codex' ? info?.codexAvailable !== false : info?.claudeAvailable !== false;
+  const available = providerAvailable(info, provider);
   const trimmed = text.trim();
   const steerKey = `steer:${id}`;
   const steerConfirming = needsSteerConfirmation(sendIds.get(steerKey), text);

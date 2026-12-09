@@ -28,7 +28,7 @@ export function SuppliersSection({ mobile }: { mobile: boolean }) {
   const guard = useGuard();
   const { catalog, error: catalogError, reload: reloadCatalog } = useProfileCatalog();
   const codexAPI = catalog?.capabilities?.codexAccounts ? backend.codexAccounts : undefined;
-  const [app, setApp] = useState<Provider>('claude');
+  const [app, setApp] = useState<'claude' | 'codex'>('claude');
   const [collection, setCollection] = useState<SupplierConfigs | null>();
   const [oauth, setOAuth] = useState<OAuthEntry[]>();
   const [oauthUnsupported, setOAuthUnsupported] = useState(false);
@@ -147,7 +147,7 @@ export function SuppliersSection({ mobile }: { mobile: boolean }) {
     </label>}
     <ErrorText>{switchWarningError}</ErrorText>
     <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-      <Tabs value={app} onValueChange={v => { finishReorder(true); setApp(v as Provider); }}>
+      <Tabs value={app} onValueChange={v => { finishReorder(true); setApp(v as 'claude' | 'codex'); }}>
         <TabsList><TabsTrigger value="claude">Claude</TabsTrigger><TabsTrigger value="codex">Codex</TabsTrigger></TabsList>
       </Tabs>
       <div className="flex flex-wrap gap-2">

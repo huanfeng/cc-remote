@@ -11,7 +11,7 @@ export function installMobilePage() {
   let lastWritten = localStorage.getItem(key);
   let saved = readMobileSnapshot(lastWritten);
   if (!location.hash && saved.hash) history.replaceState(null, '', location.pathname + location.search + saved.hash);
-  const settings = ['claude', 'codex', 'suppliers', 'defaults', 'oauth', 'host', 'browser', 'computer', 'about'];
+  const settings = ['claude', 'codex', 'agy', 'suppliers', 'defaults', 'oauth', 'host', 'browser', 'computer', 'about'];
   if (saved.surface?.type === 'settings' && saved.surface.section && !settings.includes(saved.surface.section)) saved.surface = null;
   useApp.setState({ sidebarTab: saved.sidebarTab, historyProvider: saved.historyProvider, surface: saved.surface as Surface });
   window.dispatchEvent(new HashChangeEvent('hashchange'));

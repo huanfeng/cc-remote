@@ -161,7 +161,7 @@ func run() error {
 type hostOptions struct {
 	listen, allowOrigin                                    stringList
 	dataDir, claudeBin, configDir, logFile, serviceManager *string
-	codexBin, codexHome, ccSwitchDB                        *string
+	codexBin, codexHome, ccSwitchDB, agyBin                *string
 	allowInsecureRemote                                    *bool
 	projectShell                                           *bool
 	lang                                                   *string
@@ -178,6 +178,11 @@ func hostFlags() (*flag.FlagSet, *hostOptions) {
 		codexBin = "codex"
 	}
 	o.codexBin = fs.String("codex", codexBin, i18n.T("Codex executable path (or CC_REMOTE_CODEX)", "Codex 可执行文件路径（或 CC_REMOTE_CODEX）"))
+	agyBin := os.Getenv("CC_REMOTE_AGY")
+	if agyBin == "" {
+		agyBin = "agy"
+	}
+	o.agyBin = fs.String("agy", agyBin, i18n.T("Antigravity (agy) executable path (or CC_REMOTE_AGY)", "Antigravity（agy）可执行文件路径（或 CC_REMOTE_AGY）"))
 	o.ccSwitchDB = fs.String("cc-switch-db", "", "CC-Switch SQLite path (or CC_REMOTE_CC_SWITCH_DB; default ~/.cc-switch/cc-switch.db)")
 	o.codexHome = fs.String("codex-home", "", i18n.T("Codex home directory (defaults to CODEX_HOME or ~/.codex)", "Codex 主目录（默认取 CODEX_HOME 或 ~/.codex）"))
 	o.configDir = fs.String("claude-config-dir", "", i18n.T("Claude config directory (defaults to CLAUDE_CONFIG_DIR or ~/.claude)", "Claude 配置目录（默认取 CLAUDE_CONFIG_DIR 或 ~/.claude）"))
@@ -486,7 +491,7 @@ func runHost(argv []string) error {
 		restart = func() { restartRequested.Store(true); stop() }
 		reload = func() (server.ReloadResult, error) { return reloadSettings(absData, started, i18n.Current(), ls) }
 	}
-	app := server.New(st, server.Config{DisableProjectShell: !projectShell, CCSwitchDBPath: *opts.ccSwitchDB, UploadDir: filepath.Join(absData, "uploads"), Token: token, ClaudeExecutable: claudeBin, CodexExecutable: *opts.codexBin, CodexConfigDir: codexHome, HostExecutable: hostExe, Cwd: cwd, ClaudeConfigDir: configDir, ClaudeConfigEnv: configEnv, Language: i18n.Current(), AllowOrigins: origins, BridgeURL: "http://" + bridgeListener.Addr().String() + "/api/bridge/request", AttachCommand: attachCommand, Assets: webui.Files(), DataDir: absData, Listen: strings.Join(bound, ","), Version: version, LogFile: *opts.logFile, StartedAt: time.Now(), Shutdown: stop, Restart: restart, Reload: reload})
+	app := server.New(st, server.Config{DisableProjectShell: !projectShell, CCSwitchDBPath: *opts.ccSwitchDB, UploadDir: filepath.Join(absData, "uploads"), Token: token, ClaudeExecutable: claudeBin, CodexExecutable: *opts.codexBin, AgyExecutable: *opts.agyBin, CodexConfigDir: codexHome, HostExecutable: hostExe, Cwd: cwd, ClaudeConfigDir: configDir, ClaudeConfigEnv: configEnv, Language: i18n.Current(), AllowOrigins: origins, BridgeURL: "http://" + bridgeListener.Addr().String() + "/api/bridge/request", AttachCommand: attachCommand, Assets: webui.Files(), DataDir: absData, Listen: strings.Join(bound, ","), Version: version, LogFile: *opts.logFile, StartedAt: time.Now(), Shutdown: stop, Restart: restart, Reload: reload})
 	public.Handler = app.Handler()
 	bridge := &http.Server{Handler: app.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
 	ls.serve()

@@ -10,6 +10,28 @@ import (
 
 func providerName(provider string) string { return engine.Name(provider) }
 
+// hostCommandList is the command menu of an engine whose commands the host
+// handles itself (everything but Claude Code, which runs its own natively).
+func hostCommandList(l i18n.Lang, provider string) []webCommand {
+	if provider == engine.Agy {
+		menu := commandList(l)
+		for i := range menu {
+			switch menu[i].Name {
+			case "model":
+				menu[i].Description = l.T("Choose an Antigravity model; inherit restores its default", "选择 Antigravity 模型；inherit 恢复默认值")
+			case "effort":
+				menu[i].Description = l.T("Set the thought level: low, medium, high or xhigh", "设置思考强度：low、medium、high 或 xhigh")
+			case "permission-mode":
+				menu[i].Description = l.T("Set the mode: default, accept-edits, auto or plan", "设置模式：default、accept-edits、auto 或 plan")
+			case "compact":
+				menu[i].Description = l.T("Compact the Antigravity conversation context", "压缩 Antigravity 对话上下文")
+			}
+		}
+		return menu
+	}
+	return codexCommandList(l)
+}
+
 func codexCommandList(l i18n.Lang) []webCommand {
 	menu := commandList(l)
 	for i := range menu {
@@ -23,6 +45,17 @@ func codexCommandList(l i18n.Lang) []webCommand {
 		}
 	}
 	return menu
+}
+
+// nativeProvider is requestProvider for endpoints over the CLI's own history,
+// which not every engine has.
+func nativeProvider(w http.ResponseWriter, r *http.Request) (string, bool) {
+	p, ok := requestProvider(w, r)
+	if ok && !engine.Caps(p).NativeHistory {
+		fail(w, http.StatusBadRequest, "This engine has no native history")
+		return "", false
+	}
+	return p, ok
 }
 
 func requestProvider(w http.ResponseWriter, r *http.Request) (string, bool) {

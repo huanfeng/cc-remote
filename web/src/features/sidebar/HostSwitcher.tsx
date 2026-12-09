@@ -36,7 +36,7 @@ export function HostSwitcher() {
   const info = useApp(s => s.info);
   const id = useIdentity();
   const hosts = useHosts(s => s.hosts);
-  const providers = hostProviders(info).filter(p => (p === 'codex' ? info?.codexAvailable : info?.claudeAvailable));
+  const providers = hostProviders(info).filter(p => (p === 'codex' ? info?.codexAvailable : p === 'agy' ? info?.agyAvailable : info?.claudeAvailable));
   const meta = [providers.map(providerName).join(' · '), onLan ? t('LAN', '内网') : '', info?.version ? `v${info.version}` : ''].filter(Boolean).join(' · ');
 
   const identity = (
