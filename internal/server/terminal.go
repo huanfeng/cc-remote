@@ -46,6 +46,12 @@ var firstPromptWait = 12 * time.Second
 
 const firstPromptTries = 3
 
+// undeliveredGrace is how long a pasted web message may stay unconfirmed (no
+// UserPromptSubmit hook, not in the transcript) while Claude Code is idle
+// before the host stops showing it as sent. It must exceed the retries of
+// confirmFirstPrompt (firstPromptWait * firstPromptTries) with some margin.
+var undeliveredGrace = 60 * time.Second
+
 type terminalSession struct {
 	id, claudeID    string
 	claudeConfigDir string // effective user config directory of this child
@@ -100,6 +106,9 @@ type terminalSession struct {
 type terminalSubmission struct {
 	text string
 	now  bool
+	// confirm: nothing was ahead of this message (plain send), so Claude Code
+	// must start a turn for it; check that it was really submitted.
+	confirm bool
 }
 
 type terminalQueued struct {
@@ -107,6 +116,7 @@ type terminalQueued struct {
 	message      store.QueuedMessage
 	held         bool      // not pasted yet, editable in the host queue
 	dispatchedAt time.Time // when handed to the terminal writer
+	submittedAt  time.Time // when the writer finished pasting and pressing Enter
 }
 
 // terminalConfig is read by `cc-remote terminal-hook` (CC_REMOTE_TERMINAL_FILE).
@@ -372,7 +382,11 @@ func (s *Server) terminalWriter(ts *terminalSession) {
 			if strings.HasPrefix(text, "/model ") {
 				ts.runner.ConfirmDialog("Switch model?", 3*time.Second)
 			}
-			if first && !strings.HasPrefix(text, "/") { // local commands run no UserPromptSubmit
+			s.mu.Lock()
+			ts.markSubmittedLocked(text)
+			s.mu.Unlock()
+			// Local commands run no UserPromptSubmit.
+			if (first || submission.confirm) && !strings.HasPrefix(text, "/") {
 				s.confirmFirstPrompt(ts, text, before, paste, submit)
 			}
 		case reply := <-ts.withdraw:
@@ -571,7 +585,46 @@ func (s *Server) terminalLoop(ts *terminalSession) {
 		case <-ts.wake:
 		}
 		s.syncTerminal(ts)
+		s.reapUndelivered(ts)
 	}
+}
+
+// reapUndelivered is the backstop for a web message shown as sent that Claude
+// Code never took: it was pasted a while ago, yet no UserPromptSubmit hook ran
+// and the transcript does not show it, while nothing is running that it could
+// be waiting behind (a running turn takes it into Claude Code's own queue and
+// still runs the hook). Left alone it would show as sending forever on an
+// idle session, e.g. when the paste was lost right after a /compact.
+func (s *Server) reapUndelivered(ts *terminalSession) {
+	s.mu.Lock()
+	if s.terminals[ts.id] != ts || ts.compacting != "" || len(ts.queued) == 0 {
+		s.mu.Unlock()
+		return
+	}
+	if x, err := s.store.Get(ts.id); err != nil || x.Status == "running" || x.Status == "waiting" {
+		s.mu.Unlock()
+		return
+	}
+	for _, p := range s.requests {
+		if p.connection == ts.conn {
+			s.mu.Unlock()
+			return
+		}
+	}
+	var text string
+	for _, q := range ts.queued {
+		if !q.held && !q.submittedAt.IsZero() && time.Since(q.submittedAt) > undeliveredGrace {
+			text = q.text
+			break
+		}
+	}
+	s.mu.Unlock()
+	if text == "" {
+		return
+	}
+	log.Printf("terminal %s: web message still unconfirmed %s after it was submitted while Claude Code is idle", ts.id, undeliveredGrace)
+	box, _ := ts.runner.Input()
+	s.firstPromptFailed(ts, text, box)
 }
 
 // dialogGrace is how long an approval's dialog must be off the screen before
@@ -798,6 +851,18 @@ func (ts *terminalSession) popQueuedLocked(prompt string) (store.QueuedMessage, 
 	return store.QueuedMessage{}, false
 }
 
+// markSubmittedLocked records that the writer pasted and submitted a message.
+func (ts *terminalSession) markSubmittedLocked(prompt string) {
+	want := normalizePrompt(prompt)
+	for i := range ts.queued {
+		q := &ts.queued[i]
+		if !q.held && q.submittedAt.IsZero() && normalizePrompt(q.text) == want {
+			q.submittedAt = time.Now()
+			return
+		}
+	}
+}
+
 // queuedLocked reports whether a web message still waits to be submitted.
 func (ts *terminalSession) queuedLocked(prompt string) bool {
 	want := normalizePrompt(prompt)
@@ -903,7 +968,7 @@ func (s *Server) terminalMessageLocked(w http.ResponseWriter, r *http.Request, x
 	}
 	dispatchedAt := time.Now()
 	select {
-	case ts.send <- terminalSubmission{text: prompt}:
+	case ts.send <- terminalSubmission{text: prompt, confirm: status == "running" && !strings.HasPrefix(prompt, "/")}:
 	default:
 		fail(w, 429, s.lang(r).T("Too many queued messages; wait for Claude to process them", "排队的消息过多，请等待 Claude 处理"))
 		return "", false

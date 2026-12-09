@@ -235,6 +235,10 @@ func fakeTerminal() {
 					pasted = ""
 					continue
 				}
+				if drop := os.Getenv("CC_REMOTE_FAKE_DROP_TEXT"); drop != "" && pasted == drop {
+					pasted = "" // a paste Claude Code never took, e.g. right after /compact
+					continue
+				}
 				box(pasted)
 			case pending[0] == '\r':
 				pending = pending[1:]
@@ -392,6 +396,17 @@ func awaitLong(t *testing.T, what func() string, fn func() bool) {
 		}
 	}
 	t.Fatalf("condition timed out: %s", what())
+}
+
+func errorTexts(st *store.Store, id string) []string {
+	events, _ := st.Events(id, 0)
+	var out []string
+	for _, e := range events {
+		if e.Kind == "error" {
+			out = append(out, e.Text)
+		}
+	}
+	return out
 }
 
 func eventTexts(st *store.Store, id string) []string {
@@ -1172,4 +1187,75 @@ func TestTerminalStreamPing(t *testing.T) {
 		t.Fatal(err)
 	}
 	conn2.CloseNow()
+}
+
+// A plain message sent later (not the first) that Claude Code never takes is
+// checked too: it is retried, then leaves the queue with an error.
+func TestTerminalGivesUpOnLostLaterMessage(t *testing.T) {
+	old := firstPromptWait
+	firstPromptWait = time.Second
+	t.Cleanup(func() { firstPromptWait = old })
+	t.Setenv("CC_REMOTE_FAKE_DROP_TEXT", "lost message")
+	s, base, st, _ := setupTerminal(t)
+	x := createTerminal(t, base)
+	call(t, base, "POST", "/api/sessions/"+x.ID+"/messages", map[string]string{"text": "hello"})
+	awaitLong(t, func() string { return fmt.Sprintf("%q", eventTexts(st, x.ID)) }, func() bool {
+		return strings.Join(eventTexts(st, x.ID), "|") == "user:hello|assistant:echo: hello"
+	})
+	awaitLong(t, func() string { s.mu.Lock(); defer s.mu.Unlock(); return fmt.Sprint(s.terminals[x.ID].confirmed) }, func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.terminals[x.ID].confirmed
+	})
+	call(t, base, "POST", "/api/sessions/"+x.ID+"/messages", map[string]string{"text": "lost message"})
+	awaitLong(t, func() string { return fmt.Sprintf("%q", eventTexts(st, x.ID)) }, func() bool {
+		for _, e := range errorTexts(st, x.ID) {
+			if strings.Contains(e, "> lost message") {
+				return true
+			}
+		}
+		return false
+	})
+	s.mu.Lock()
+	queued := len(s.terminals[x.ID].queued)
+	s.mu.Unlock()
+	if queued != 0 {
+		t.Fatalf("message still queued: %d", queued)
+	}
+}
+
+// The backstop clears a message that stays unconfirmed on an idle session even
+// when the writer's own check never ran.
+func TestTerminalReapsUndeliveredMessage(t *testing.T) {
+	old := undeliveredGrace
+	undeliveredGrace = time.Second
+	t.Cleanup(func() { undeliveredGrace = old })
+	s, base, st, _ := setupTerminal(t)
+	x := createTerminal(t, base)
+	call(t, base, "POST", "/api/sessions/"+x.ID+"/messages", map[string]string{"text": "hello"})
+	awaitLong(t, func() string { return fmt.Sprintf("%q", eventTexts(st, x.ID)) }, func() bool {
+		return strings.Join(eventTexts(st, x.ID), "|") == "user:hello|assistant:echo: hello"
+	})
+	awaitLong(t, func() string { return "not idle" }, func() bool {
+		got, _ := st.Get(x.ID)
+		return got.Status != "running" && got.Status != "waiting"
+	})
+	s.mu.Lock()
+	ts := s.terminals[x.ID]
+	ts.queued = append(ts.queued, terminalQueued{text: "ghost", message: store.QueuedMessage{ID: "g", Text: "ghost", Sending: true}, submittedAt: time.Now().Add(-time.Minute)})
+	s.mu.Unlock()
+	s.reapUndelivered(ts)
+	s.mu.Lock()
+	queued := len(ts.queued)
+	s.mu.Unlock()
+	if queued != 0 {
+		t.Fatalf("ghost message still queued: %d", queued)
+	}
+	found := false
+	for _, e := range errorTexts(st, x.ID) {
+		found = found || strings.Contains(e, "> ghost")
+	}
+	if !found {
+		t.Fatalf("no error event: %q", errorTexts(st, x.ID))
+	}
 }
