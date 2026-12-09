@@ -3,14 +3,15 @@ import type { Backend } from '@/backend/backend';
 import type { Attachment, FileScope } from '@/backend/types';
 import { splitLine } from './fileView.ts';
 
-export type FileEntry = { path: string; base?: string[]; scope?: FileScope; line?: number };
+/** `locate`: search for the file (other worktrees, a partial path) instead of opening the path as written. */
+export type FileEntry = { path: string; base?: string[]; scope?: FileScope; line?: number; locate?: boolean };
 export type DockEntry =
   | ({ kind: 'file'; source?: boolean } & FileEntry)
   | { kind: 'attachment'; attachment: Attachment };
 
 export const projectFilesTab = 'project-files';
 export const projectGitTab = 'project-git';
-export const fileEntryKey = ({ path, base, scope, line }: FileEntry) => JSON.stringify([path, base ?? [], scope, line]);
+export const fileEntryKey = ({ path, base, scope, line, locate }: FileEntry) => JSON.stringify([path, base ?? [], scope, line, locate]);
 
 function tabId(entry: DockEntry): string {
   return encodeURIComponent(entry.kind === 'file'

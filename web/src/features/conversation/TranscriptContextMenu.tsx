@@ -1,5 +1,5 @@
 import { useState, type MouseEvent, type ReactElement } from 'react';
-import { ArrowDownToLine, Copy, ExternalLink, FileCode, FolderOpen, Link, Quote, Search, TextCursor } from 'lucide-react';
+import { ArrowDownToLine, Copy, ExternalLink, FileCode, FileSearch, FolderOpen, Link, Quote, Search, TextCursor } from 'lucide-react';
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu';
 import { toast } from '@/components/ui/toast';
 import { copyText } from '@/domain/clipboard';
@@ -48,6 +48,8 @@ interface PromptActions {
 }
 
 function LinkContextItems({ anchor, link, quote, referenceFile }: Omit<MenuTarget, 'selection'> & PromptActions) {
+  const { session, native } = useConversation();
+  const sessionId = native ? undefined : session.id;
   if (!anchor || !link) return null;
   const text = anchor.textContent?.trim() || anchor.querySelector('img')?.alt || '';
   const copy = (value: string) => void copyMenuText(value, t('Copied.', '已复制。'));
@@ -56,6 +58,11 @@ function LinkContextItems({ anchor, link, quote, referenceFile }: Omit<MenuTarge
     const path = line ? `${link.value}:${line}` : link.value;
     return <>
       <ContextMenuItem onSelect={() => anchor.click()}><FolderOpen />{t('Open file', '打开文件')}</ContextMenuItem>
+      {sessionId && <ContextMenuItem onSelect={() => {
+        let base: string[] | undefined;
+        try { base = anchor.dataset.ccFileBases ? JSON.parse(anchor.dataset.ccFileBases) as string[] : undefined; } catch { /* no bases */ }
+        useApp.getState().open({ type: 'file', sessionId, path, locate: true, ...(base?.length ? { base } : {}) });
+      }}><FileSearch />{t('Find file…', '查找文件…')}</ContextMenuItem>}
       <ContextMenuItem onSelect={() => copy(path)}><Copy />{t('Copy file path', '复制文件路径')}</ContextMenuItem>
       {referenceFile && <ContextMenuItem onSelect={() => referenceFile({ path: link.value, startLine: line })}><FileCode />{t('Reference file in prompt', '在输入框中引用文件')}</ContextMenuItem>}
     </>;

@@ -11,7 +11,7 @@ import type {
 import { BackendError } from '../errors.ts';
 import type { SupplierConfigs, SupplierConfigWrite, SupplierProbe, SupplierProbeResult } from '../supplierConfig.ts';
 import type {
-  Attachment, UploadLimit, CodexAccount, CodexAccountLoginStatus, CommandReply, FileContent, FileScope, HistoryEditAnchor, HistoryEditPreview, HistoryEditRequest, HostFeature, HostIdentity, HostInfo, HostStatus, ModelContext, ModelList, NativeSession,
+  Attachment, UploadLimit, CodexAccount, CodexAccountLoginStatus, CommandReply, FileContent, FileScope, ResolvedFile, HistoryEditAnchor, HistoryEditPreview, HistoryEditRequest, HostFeature, HostIdentity, HostInfo, HostStatus, ModelContext, ModelList, NativeSession,
   NewSessionRequest, PendingRequest, Preferences, ProfileCatalog, ProfileUsageReply, Provider, RequestAnswer, SendRequest, Session,
   HostDirectoryListing, HostFileListing, ProjectFileListing, ProjectTextFile, ProjectGitChanges, ProjectGitDiff, ProjectGitStage, ProjectShell, ProjectShellHandlers, ProjectShellStart, ProjectShellStream,
   SessionEvent, SessionForkReply, SessionForkRequest, SessionPatch, SessionStats, SlashCommand, TaskInfo, TerminalHandlers, TerminalStream, UsageHistory,
@@ -700,6 +700,11 @@ export class HttpBackend implements Backend {
     if (scope) q.set('scope', scope);
     else for (const b of base ?? []) q.append('base', b);
     return q.toString();
+  }
+
+  async resolveFile(id: string, path: string, base?: string[]): Promise<ResolvedFile[]> {
+    const reply = await this.client.json<{ matches: ResolvedFile[] }>(`${this.session(id)}/file/resolve?${this.fileQuery(path, base)}`);
+    return reply.matches ?? [];
   }
 
   async readFile(id: string, path: string, base?: string[], scope?: FileScope): Promise<FileContent> {

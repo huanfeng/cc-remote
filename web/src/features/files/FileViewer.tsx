@@ -5,9 +5,10 @@
 // stack; a new `path` from the surface store is pushed onto it as well.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Dialog as DialogPrimitive } from 'radix-ui';
-import { ArrowLeft, Download, ExternalLink, FileCode2, FileImage, FileText, FileWarning, MessageSquarePlus, PanelRightOpen, Pencil, X } from 'lucide-react';
+import { ArrowLeft, Download, ExternalLink, FileCode2, FileImage, FileSearch, FileText, FileWarning, MessageSquarePlus, PanelRightOpen, Pencil, X } from 'lucide-react';
 import { useBackend } from '@/backend/backend';
-import type { FileContent } from '@/backend/types';
+import type { FileContent, ResolvedFile } from '@/backend/types';
+import { BackendError } from '@/backend/errors';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { toast } from '@/components/ui/toast';
@@ -31,18 +32,18 @@ import { fileDockStore, fileEntryKey, type FileEntry } from './fileDockState';
 import { fileLineReference, type FileReference } from './fileReference';
 import { MAX_EDIT_BYTES, MAX_RENDER_BYTES, dirOf, formatBytes, resolveProjectPath, shikiLang, splitLine, svgDataUrl, viewKind } from './fileView';
 
-export function FileViewer({ sessionId, path, base, onClose }: { sessionId: string; path: string; base?: string[]; onClose: () => void }) {
+export function FileViewer({ sessionId, path, base, locate, onClose }: { sessionId: string; path: string; base?: string[]; locate?: boolean; onClose: () => void }) {
   const backend = useBackend();
   const mobile = useIsMobile();
-  const [stack, setStack] = useState<FileEntry[]>(() => [{ path, base }]);
+  const [stack, setStack] = useState<FileEntry[]>(() => [{ path, base, ...(locate ? { locate } : {}) }]);
   // The surface store may open another file while this one is shown: it goes on the back stack.
-  const propKey = fileEntryKey({ path, base });
+  const propKey = fileEntryKey({ path, base, locate });
   const seen = useRef(propKey);
   useEffect(() => {
     if (seen.current === propKey) return;
     seen.current = propKey;
-    setStack(old => [...old, { path, base }]);
-  }, [propKey, path, base]);
+    setStack(old => [...old, { path, base, ...(locate ? { locate } : {}) }]);
+  }, [propKey, path, base, locate]);
   const push = useCallback((e: FileEntry) => setStack(old => fileEntryKey(old[old.length - 1]) === fileEntryKey(e) ? old : [...old, e]), []);
   const back = useCallback(() => setStack(old => old.length > 1 ? old.slice(0, -1) : old), []);
   const top = stack[stack.length - 1];
@@ -84,7 +85,11 @@ export function FilePane({ sessionId, entry, mobile, initialSource, onBack, onOp
   onReference?: (reference: FileReference) => void;
 }) {
   const backend = useBackend();
-  const { path: requested, line } = entry.scope ? entry : splitLine(entry.path);
+  const { path: asWritten, line } = entry.scope ? entry : splitLine(entry.path);
+  // The path actually opened: the one written, or the one found when that did not open.
+  const [found, setFound] = useState<string>();
+  const [candidates, setCandidates] = useState<ResolvedFile[]>();
+  const requested = found ?? asWritten;
   const [loaded, setLoaded] = useState<Loaded>();
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
@@ -98,6 +103,20 @@ export function FilePane({ sessionId, entry, mobile, initialSource, onBack, onOp
     const release = (url?: string) => { if (url?.startsWith('blob:')) URL.revokeObjectURL(url); };
     setLoaded(undefined);
     setError('');
+    // A path that does not open as written may be relative to another directory or worktree: look for it.
+    const locate = async (cause?: Error) => {
+      if (entry.scope || !backend.resolveFile) throw cause ?? new Error(t('File not found', '文件不存在'));
+      const matches = await backend.resolveFile(sessionId, asWritten, entry.base);
+      if (!live) return;
+      if (matches.length === 1 && !entry.locate) { setFound(matches[0].path); return; }
+      if (!matches.length) throw cause ?? new Error(t('No file with this name was found in the session\'s directories or worktrees.', '在会话目录和 worktree 中没有找到同名文件。'));
+      setCandidates(matches);
+    };
+    setCandidates(undefined);
+    if (entry.locate && found === undefined) {
+      locate().catch(err => { if (live) setError(err instanceof Error ? err.message : String(err)); });
+      return () => { live = false; };
+    }
     backend.readFile(sessionId, requested, entry.base, entry.scope).then(async file => {
       try {
         const src = viewKind(file) === 'image' ? await imageSource(file) : undefined;
@@ -110,9 +129,13 @@ export function FilePane({ sessionId, entry, mobile, initialSource, onBack, onOp
         if (live) setError(err instanceof Error ? err.message : String(err));
       }
       release(file.url);
-    }, err => { if (live) setError(err instanceof Error ? err.message : String(err)); });
+    }, err => {
+      if (!live) return;
+      const missing = found === undefined && err instanceof BackendError && err.status === 404;
+      (missing ? locate(err) : Promise.reject(err)).catch(e => { if (live) setError(e instanceof Error ? e.message : String(e)); });
+    });
     return () => { live = false; release(held); };
-  }, [backend, sessionId, requested, entry, attempt]);
+  }, [backend, sessionId, requested, asWritten, found, entry, attempt]);
   const images = useImageResolver(sessionId, entry.scope === 'project' ? entry.path : undefined);
 
   const cwd = useApp(state => state.sessions.find(session => session.id === sessionId)?.cwd) ?? '';
@@ -184,7 +207,24 @@ export function FilePane({ sessionId, entry, mobile, initialSource, onBack, onOp
   </div>;
 
   let body: ReactNode;
-  if (error) {
+  if (candidates && !error) {
+    body = (
+      <Notice icon={<FileSearch />} title={t('Which file do you mean?', '你指的是哪个文件？')}
+        detail={t(`“${asWritten}” was not found as written. These files match:`, `按原路径没有找到「${asWritten}」。下列文件可能是它：`)}>
+        <ul className="flex max-h-64 w-full flex-col gap-1 overflow-y-auto text-left">
+          {candidates.map(c => (
+            <li key={c.path}>
+              <button type="button" onClick={() => { setCandidates(undefined); setFound(c.path); }}
+                className="w-full rounded-md px-2 py-1.5 text-left hover:bg-surface-hover">
+                <span className="block break-all text-ui-sm text-foreground">{c.path}</span>
+                <span className="block text-ui-xs text-foreground-subtlest">{c.via === 'worktree' ? t('Another worktree', '其他 worktree') : c.via === 'named' ? t('Directory named in the conversation', '对话中提到的目录') : t('Session directory', '会话目录')}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </Notice>
+    );
+  } else if (error) {
     body = (
       <Notice icon={<FileWarning />} title={t('Cannot open the file', '无法打开文件')} detail={error}>
         <Button variant="outline" size="lg" onClick={() => setAttempt(a => a + 1)}>{t('Try again', '重试')}</Button>
