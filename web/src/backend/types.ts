@@ -78,7 +78,9 @@ export interface EngineCapabilities {
   fork: boolean; revert: boolean; nativeHistory: boolean; suppliers: boolean; accounts: boolean;
 }
 export type EngineCapability = keyof EngineCapabilities;
-export interface EngineInfo { id: string; name: string; capabilities: EngineCapabilities }
+export interface EngineForm { form: 'managed' | 'terminal'; channel: 'native' | 'pty'; verified: boolean }
+/** `forms` is absent on hosts older than the form declaration. */
+export interface EngineInfo { id: string; name: string; forms?: EngineForm[]; capabilities: EngineCapabilities }
 
 export interface HostInfo {
   version: string;

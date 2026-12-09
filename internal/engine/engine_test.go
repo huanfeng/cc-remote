@@ -39,3 +39,29 @@ func TestInfoJSON(t *testing.T) {
 		}
 	}
 }
+
+// The terminal capability and the terminal form describe the same fact; they
+// must not drift apart, and every engine has a managed form.
+func TestFormsMatchCapabilities(t *testing.T) {
+	for _, e := range All() {
+		if !HasForm(e.ID, Managed) {
+			t.Errorf("%s has no managed form", e.ID)
+		}
+		if HasForm(e.ID, Terminal) != e.Caps.Terminal {
+			t.Errorf("%s: terminal form %v but capability %v", e.ID, HasForm(e.ID, Terminal), e.Caps.Terminal)
+		}
+		seen := map[Form]bool{}
+		for _, f := range e.Forms {
+			if seen[f.Form] || f.Channel == "" {
+				t.Errorf("%s: bad form %+v", e.ID, f)
+			}
+			seen[f.Form] = true
+		}
+	}
+	// A caller cannot change the registry through the copy it gets.
+	all := All()
+	all[0].Forms[0].Verified = false
+	if !All()[0].Forms[0].Verified {
+		t.Fatal("All() exposes the registry's own slices")
+	}
+}
