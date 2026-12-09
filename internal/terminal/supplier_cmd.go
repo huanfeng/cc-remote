@@ -48,7 +48,7 @@ type supplierOptions struct {
 }
 
 func validProfileApp(app string) error {
-	if !engine.Valid(app) {
+	if !engine.Caps(app).Suppliers {
 		return i18n.Errorf("invalid app %q: use claude or codex", "应用 %q 无效：请选择 claude 或 codex", app)
 	}
 	return nil

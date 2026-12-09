@@ -47,6 +47,7 @@ export class MockBackend implements Backend {
   private prefs: Record<Provider, Preferences> = {
     claude: { provider: 'claude', permissionMode: 'default', model: '', effort: '', revision: 'r1' },
     codex: { provider: 'codex', permissionMode: 'workspace-write', model: '', effort: '', revision: 'r1' },
+    agy: { provider: 'agy', permissionMode: 'default', model: '', effort: '', revision: 'r1' },
   };
   private oauth: { id: string; name: string; notes?: string }[] = [{ id: 'oauth:yjw', name: 'yjw', notes: '' }];
   private suppliers: SupplierConfigs = { revision: 'mock', ccSwitchHidden: false, profiles: [], capabilities: { advanced: true, modelNames: true, ccSwitchImport: true } };

@@ -15,3 +15,43 @@ test('a host that declares engines decides, including engines it does not list',
   assert.equal(engineSupports(info, 'agy', 'fork'), false); // omitted capability is unsupported
   assert.equal(engineSupports(info, 'claude', 'modeSwitch'), false);
 });
+
+import { hostProviders, newSessionBody, providerAvailable, providerEfforts, providerName, providerOf, providerQuery, dangerousPermission } from '../src/domain/providers.ts';
+import { permissionOptions, modelEfforts } from '../src/features/pickers/options.ts';
+
+test('agy is listed only when the host declares it', () => {
+  assert.deepEqual(hostProviders({ providers: ['claude', 'codex', 'agy'] }), ['claude', 'codex', 'agy']);
+  assert.deepEqual(hostProviders({ providers: ['claude', 'codex'] }), ['claude', 'codex']);
+  assert.deepEqual(hostProviders({}), ['claude']);
+});
+
+test('agy provider helpers', () => {
+  assert.equal(providerOf({ provider: 'agy' }), 'agy');
+  assert.equal(providerOf({ provider: 'nonsense' }), 'claude');
+  assert.equal(providerName('agy'), 'Antigravity');
+  assert.equal(providerQuery('/api/models', 'agy'), '/api/models?provider=agy');
+  assert.equal(providerQuery('/api/models?x=1', 'agy'), '/api/models?x=1&provider=agy');
+  assert.equal(providerQuery('/api/models', 'claude'), '/api/models');
+  assert.deepEqual(providerEfforts('agy'), ['low', 'medium', 'high', 'xhigh']);
+  assert.equal(dangerousPermission('auto', 'agy'), true);
+  assert.equal(dangerousPermission('plan', 'agy'), false);
+  assert.equal(providerAvailable({ agyAvailable: false }, 'agy'), false);
+  assert.equal(providerAvailable({ agyAvailable: false }, 'claude'), true);
+  assert.equal(providerAvailable(undefined, 'agy'), true);
+});
+
+test('agy sessions are created managed, with the engine named', () => {
+  const body = newSessionBody('agy', ' t ', ' /work ', { permissionMode: 'auto', model: ' gemini-4-neon ', effort: 'high' }, 'managed', false);
+  assert.equal(body.provider, 'agy');
+  assert.equal(body.mode, 'managed');
+  assert.equal(body.model, 'gemini-4-neon');
+  assert.equal(body.confirmDangerous, true);
+  assert.equal('trustFolder' in body, false);
+});
+
+test('agy modes and efforts come from its own lists', () => {
+  assert.deepEqual(permissionOptions('agy').map(o => o.value), ['default', 'accept-edits', 'auto', 'plan']);
+  const models = [{ id: 'gemini-4-neon', label: 'x', source: 'agy', efforts: ['low', 'high'] }];
+  assert.deepEqual(modelEfforts(models, 'gemini-4-neon', 'agy'), ['low', 'high']);
+  assert.deepEqual(modelEfforts(models, 'unknown', 'agy'), ['low', 'medium', 'high', 'xhigh']);
+});

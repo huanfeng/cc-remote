@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cc-remote/internal/engine"
 	"fmt"
 	"os"
 	"slices"
@@ -22,12 +23,12 @@ func (s *Server) previewModelDefaults(l i18n.Lang, x store.Session, list *modelL
 		list.DefaultModel, list.DefaultPermission = "", ""
 		return
 	}
-	if x.Provider == "codex" {
+	if x.Provider != engine.Claude {
 		if o.Model != "" {
 			list.DefaultModel = validPreviewModel(o.Model)
 		}
 		if o.PermissionMode != "" {
-			list.DefaultPermission = permissionDefault("codex", o.PermissionMode)
+			list.DefaultPermission = permissionDefault(x.Provider, o.PermissionMode)
 		}
 		return
 	}

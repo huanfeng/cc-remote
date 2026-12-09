@@ -82,7 +82,7 @@ export function useQuickSwitchApply(session: Session) {
       }
       await patchOverride(backend, session, { [kind]: value });
       toast(
-        providerOf(session) === 'codex' || session.status === 'running'
+        providerOf(session) !== 'claude' || session.status === 'running'
           ? t('Saved. Applies to the next turn.', '已保存，下一轮生效。')
           : t('Saved.', '已保存。'),
         { position: 'bottom-center', variant: 'success' },

@@ -15,7 +15,7 @@ import type { NativeSession, Provider, SessionMode } from '@/backend/types';
 import { hasFeature, select, useApp } from '@/store/app';
 import { usePrefs } from '@/lib/prefs';
 import { t } from '@/lib/i18n';
-import { codexTerminalSupport, hostProviders, newSessionBody, providerName } from '@/domain/providers';
+import { codexTerminalSupport, engineSupports, hostProviders, newSessionBody, providerAvailable, providerName } from '@/domain/providers';
 import { matchProjects, projectKey, projectName, recentProjects } from '@/domain/recentProjects';
 import { shortPath } from '@/features/session/status';
 import { SurfaceShell } from './SurfaceShell';
@@ -75,15 +75,15 @@ function CreateDialog({ open, onOpenChange, mobile, initialCwd, initialProvider 
   const selected = useApp(s => (s.selection?.kind === 'session' ? s.sessions.find(x => x.id === s.selection!.id) : undefined));
   const [provider, setProvider] = useState<Provider>(() => {
     const preferred = initialProvider ?? selected?.provider;
-    return preferred === 'codex' && providers.includes('codex') ? 'codex' : 'claude';
+    return preferred && providers.includes(preferred) ? preferred : 'claude';
   });
   const [claudeMode, setClaudeMode] = useState(() => usePrefs.getState().newSessionMode);
   const [codexMode, setCodexMode] = useState<SessionMode>('managed');
   const codexTerminal = codexTerminalSupport(info);
-  const mode = provider === 'claude' ? claudeMode : codexTerminal ? codexMode : 'managed';
+  const mode = provider === 'claude' ? claudeMode : provider === 'codex' && codexTerminal ? codexMode : 'managed';
   const setMode = provider === 'claude' ? setClaudeMode : setCodexMode;
   const showAdvanced = provider !== 'codex' || mode !== 'terminal';
-  const showSupplier = showAdvanced || codexTerminal === 'suppliers';
+  const showSupplier = engineSupports(info, provider, 'suppliers') && (showAdvanced || codexTerminal === 'suppliers');
   const [profileId, setProfileId] = useState('');
   const [cwd, setCwd] = useState(initialCwd ?? '');
   const [browseFrom, setBrowseFrom] = useState<string>();
@@ -112,7 +112,7 @@ function CreateDialog({ open, onOpenChange, mobile, initialCwd, initialProvider 
   }, [recent, cwd, cwdTouched]);
 
   const claudeTerminal = provider === 'claude' && mode === 'terminal';
-  const available = provider === 'codex' ? info?.codexAvailable !== false : info?.claudeAvailable !== false;
+  const available = providerAvailable(info, provider);
   const valid = absolute(cwd) && available;
   const chips = matchProjects(recent, cwd);
   const overridden = !!(overrides.permissionMode || overrides.model || overrides.effort);
@@ -175,15 +175,15 @@ function CreateDialog({ open, onOpenChange, mobile, initialCwd, initialProvider 
     >
       <form id="new-session-form" onSubmit={e => void submit(e)} className="flex flex-col gap-5">
         {providers.length > 1 && (
-          <div role="radiogroup" aria-label={t('Engine', '引擎')} className="grid grid-cols-2 gap-2">
+          <div role="radiogroup" aria-label={t('Engine', '引擎')} className={cn('grid gap-2', providers.length > 2 ? 'grid-cols-3' : 'grid-cols-2')}>
             {providers.map(p => (
               <ChoiceCard
                 key={p}
                 active={provider === p}
                 onClick={() => chooseProvider(p)}
                 title={providerName(p)}
-                description={p === 'codex' && !codexTerminal ? t('Managed sessions · sandbox permissions', '托管会话 · 沙箱权限') : t('Terminal or managed sessions', '终端或托管会话')}
-                badge={(p === 'codex' ? info?.codexAvailable === false : info?.claudeAvailable === false) ? t('Unavailable', '不可用') : undefined}
+                description={p === 'agy' ? t('Managed sessions · Gemini, Claude and GPT', '托管会话 · Gemini、Claude 与 GPT') : p === 'codex' && !codexTerminal ? t('Managed sessions · sandbox permissions', '托管会话 · 沙箱权限') : t('Terminal or managed sessions', '终端或托管会话')}
+                badge={!providerAvailable(info, p) ? t('Unavailable', '不可用') : undefined}
               />
             ))}
           </div>

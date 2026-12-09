@@ -1,7 +1,7 @@
 // Option catalogues for the model / effort / permission pickers. Pure (relative
 // imports only) so node tests can load them.
 import { t } from '../../lib/i18n.ts';
-import { codexPermissions, dangerousPermission, providerEfforts, type Provider } from '../../domain/providers.ts';
+import { agyModes, codexPermissions, dangerousPermission, providerEfforts, type Provider } from '../../domain/providers.ts';
 
 export interface PickerDescriptionPart {
   text: string;
@@ -43,6 +43,7 @@ export const MODEL_GROUPS: { key: string; label: string; sources: string[] }[] =
   { key: 'recent', label: t('Recently used', '最近使用'), sources: ['recent'] },
   { key: 'api', label: 'API', sources: ['api'] },
   { key: 'codex', label: 'Codex', sources: ['codex'] },
+  { key: 'agy', label: 'Antigravity', sources: ['agy'] },
   { key: 'settings', label: t('Settings / environment', '设置 / 环境'), sources: ['settings', 'env'] },
 ];
 
@@ -57,7 +58,7 @@ export function groupModels<M extends Model>(models: readonly M[], query = '', a
 /** The selected model's advertised efforts (Codex) win over the provider's generic list. */
 export function modelEfforts(models: readonly Model[] | undefined, model: string, provider: Provider): string[] {
   const selected = models?.find(m => m.id === model) || (!model ? models?.find(m => m.isDefault) : undefined);
-  return provider === 'codex' && selected?.efforts?.length ? selected.efforts : providerEfforts(provider);
+  return provider !== 'claude' && selected?.efforts?.length ? selected.efforts : providerEfforts(provider);
 }
 
 const CLAUDE_MODES: [string, string, string][] = [
@@ -69,6 +70,13 @@ const CLAUDE_MODES: [string, string, string][] = [
   ['bypassPermissions', t('Bypass approvals', '跳过审批'), t('Skip all approvals', '跳过所有审批')],
 ];
 
+const AGY_MODES: Record<string, [string, string]> = {
+  default: [t('Manual', '手动审批'), t('Ask before shell commands; file edits are applied directly', '执行命令前询问；文件编辑直接生效')],
+  'accept-edits': [t('Accept edits', '自动接受编辑'), t('Approve file edits in the workspace without asking', '工作区内的文件编辑无需询问')],
+  auto: [t('Automatic', '自动审批'), t('Approve edits and safe commands; ask before irreversible actions', '自动批准编辑与安全命令；不可逆操作前询问')],
+  plan: [t('Plan', '规划模式'), t('Plan carefully before executing a task', '先规划再执行')],
+};
+
 const CODEX_MODES: Record<string, [string, string]> = {
   'read-only': [t('Read only', '只读'), t('Read files; ask before writing', '可读文件，写入前询问')],
   'workspace-write': [t('Workspace write', '工作区可写'), t('Edit inside the workspace', '可修改工作区内的文件')],
@@ -77,7 +85,12 @@ const CODEX_MODES: Record<string, [string, string]> = {
 
 /** Permission modes for a provider. An unknown saved mode stays selectable. */
 export function permissionOptions(provider: Provider, current = ''): PickerOption[] {
-  const options: PickerOption[] = provider === 'codex'
+  const options: PickerOption[] = provider === 'agy'
+    ? agyModes.map(value => ({
+      value, label: AGY_MODES[value][0], description: AGY_MODES[value][1],
+      ...(dangerousPermission(value, provider) ? { tag: t('Caution', '谨慎'), tone: 'warn' as const } : {}),
+    }))
+    : provider === 'codex'
     ? codexPermissions.map(value => ({
       value, label: CODEX_MODES[value][0], description: CODEX_MODES[value][1],
       ...(dangerousPermission(value, provider) ? { tag: t('Dangerous', '危险'), tone: 'danger' as const } : {}),
@@ -98,6 +111,7 @@ export function permissionLabel(mode: string | undefined, provider: Provider): s
 
 /** What a dangerous mode lets the agent do, for the confirmation. */
 export function dangerDetail(mode: string, provider: Provider): string {
+  if (provider === 'agy') return t('Antigravity will automatically decide and approve some tool calls.', 'Antigravity 将自动判断并批准部分工具调用。');
   if (provider === 'codex') return t('Codex can access files and run commands without sandbox restrictions.', 'Codex 可以不受沙箱限制地访问文件和执行命令。');
   if (mode === 'bypassPermissions') return t('Claude will skip all tool approvals and can edit files and run commands directly.', 'Claude 将跳过所有工具审批，可以直接修改文件和执行命令。');
   if (mode === 'auto') return t('Claude will automatically decide and approve some tool calls.', 'Claude 将自动判断并批准部分工具调用。');

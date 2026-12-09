@@ -33,7 +33,7 @@ func (s *Server) supplierProbeAPI(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &q) {
 		return
 	}
-	if !engine.Valid(q.App) || (q.AuthType != "apiKey" && q.AuthType != "authToken") {
+	if !engine.Caps(q.App).Suppliers || (q.AuthType != "apiKey" && q.AuthType != "authToken") {
 		fail(w, 400, "Invalid application or authentication type")
 		return
 	}

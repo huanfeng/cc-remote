@@ -68,7 +68,7 @@ func (s *Server) defaultProfileAPI(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	if !engine.Valid(req.App) || s.cfg.DataDir == "" {
+	if !engine.Caps(req.App).Suppliers || s.cfg.DataDir == "" {
 		fail(w, 400, l.T("Unsupported provider", "不支持的提供方"))
 		return
 	}

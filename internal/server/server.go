@@ -33,7 +33,8 @@ import (
 type Runner func(context.Context, claude.Options, func(claude.Event) error) error
 type Config struct {
 	CCSwitchDBPath                                                           string
-	CodexExecutable, CodexConfigDir                                          string
+	CodexExecutable, CodexConfigDir, AgyExecutable                           string
+	StartAgyProcess                                                          ProcessStarter
 	StartCodexProcess                                                        ProcessStarter
 	ForkNativeSession                                                        func(context.Context, claude.Options, string) (string, error) // Overrides provider tooling in tests.
 	revertNativeSession                                                      func(context.Context, claude.Options, string, string, string, bool) error
@@ -413,11 +414,16 @@ func (s *Server) info(w http.ResponseWriter, r *http.Request) {
 		codexBin = "codex"
 	}
 	_, codexErr := exec.LookPath(codexBin)
+	agyBin := s.cfg.AgyExecutable
+	if agyBin == "" {
+		agyBin = "agy"
+	}
+	_, agyErr := exec.LookPath(agyBin)
 	features := hostFeatures
 	if s.projectShellEnabled() {
 		features = slices.Concat(features, []string{"project-shell", "project-shell-tabs", "project-shell-pane-groups", "project-shell-pane-layout"})
 	}
-	respond(w, 200, map[string]any{"version": s.cfg.Version, "cwd": s.cfg.Cwd, "claudeAvailable": err == nil, "claudeVersion": version, "codexAvailable": codexErr == nil, "providers": engine.IDs(), "engines": engine.All(), "attachCommand": s.cfg.AttachCommand, "restartPending": s.pendingRestart(), "language": s.language(), "name": name, "color": hex, "icon": id.Icon, "features": features})
+	respond(w, 200, map[string]any{"version": s.cfg.Version, "cwd": s.cfg.Cwd, "claudeAvailable": err == nil, "claudeVersion": version, "codexAvailable": codexErr == nil, "agyAvailable": agyErr == nil, "providers": engine.IDs(), "engines": engine.All(), "attachCommand": s.cfg.AttachCommand, "restartPending": s.pendingRestart(), "language": s.language(), "name": name, "color": hex, "icon": id.Icon, "features": features})
 }
 
 // language is the host's language (English when unset, as in tests).
@@ -504,6 +510,10 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "Invalid session provider")
 		return
 	}
+	if req.Mode == "terminal" && !engine.Caps(req.Provider).Terminal {
+		fail(w, 400, s.lang(r).T("This engine has no terminal mode", "该引擎不支持终端模式"))
+		return
+	}
 	if req.Provider == "codex" && req.Mode == "terminal" {
 		if len(req.ClaudeArgs) > 0 || req.Model != nil || req.Effort != nil || req.PermissionMode != nil {
 			fail(w, 400, s.lang(r).T("Use native options to configure a Codex terminal", "请通过 Codex 原生参数配置终端"))
@@ -518,6 +528,10 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Provider == "codex" && (len(req.ClaudeArgs) > 0 || req.Resume != "") {
 		fail(w, 400, s.lang(r).T("Import native threads to use them in managed Codex sessions", "请先导入原生对话，然后在 Codex 托管会话中使用"))
+		return
+	}
+	if req.Provider != engine.Claude && req.Provider != "codex" && (len(req.ClaudeArgs) > 0 || req.Resume != "") {
+		fail(w, 400, s.lang(r).T("This engine cannot resume native sessions or take Claude arguments", "该引擎不支持恢复原生会话，也不接受 Claude 参数"))
 		return
 	}
 	req.Title = strings.TrimSpace(req.Title)
@@ -1353,7 +1367,7 @@ func (s *Server) resolve(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) nativeList(w http.ResponseWriter, r *http.Request) {
-	provider, ok := requestProvider(w, r)
+	provider, ok := nativeProvider(w, r)
 	if !ok {
 		return
 	}
@@ -1371,7 +1385,7 @@ func (s *Server) nativeList(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, x)
 }
 func (s *Server) nativeGet(w http.ResponseWriter, r *http.Request) {
-	if _, ok := requestProvider(w, r); !ok {
+	if _, ok := nativeProvider(w, r); !ok {
 		return
 	}
 	x, ev, e := s.nativeHistory(r, r.PathValue("id"))
@@ -1400,7 +1414,7 @@ func (s *Server) nativeGet(w http.ResponseWriter, r *http.Request) {
 	}{x, cwdErr == nil && len(ev) > 0}, "events": out, "hasMore": older})
 }
 func (s *Server) nativeImport(w http.ResponseWriter, r *http.Request) {
-	provider, ok := requestProvider(w, r)
+	provider, ok := nativeProvider(w, r)
 	if !ok {
 		return
 	}

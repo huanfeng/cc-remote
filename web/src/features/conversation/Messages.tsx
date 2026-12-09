@@ -82,7 +82,7 @@ export const AssistantMessage = memo(function AssistantMessage({ event, streamin
     <MessageActions event={event} nested={nested} streaming={streaming} className="group/message min-w-0">
       {opener && (
         <div className="mb-1.5 flex items-center gap-1.5 text-ui-sm text-foreground-subtlest">
-          <span className={cn('size-1.5 rounded-full', provider === 'codex' ? 'bg-foreground-subtle' : 'bg-brand')} />
+          <span className={cn('size-1.5 rounded-full', provider === 'claude' ? 'bg-brand' : 'bg-foreground-subtle')} />
           <span className="font-medium text-foreground-subtle">{providerName(provider)}</span>
           {model && <span>· {model}</span>}
         </div>

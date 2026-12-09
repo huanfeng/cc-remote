@@ -63,6 +63,7 @@ var engines = []Info{
 		Steer: true, LiveConfigure: true, Terminal: true,
 		Fork: true, Revert: true, NativeHistory: true, Suppliers: true, Accounts: true,
 	}},
+	{ID: Agy, Name: "Antigravity", Caps: Capabilities{LiveConfigure: true}},
 }
 
 // All returns every registered engine in display order.

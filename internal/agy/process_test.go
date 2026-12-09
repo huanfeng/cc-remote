@@ -394,3 +394,31 @@ func TestSplitModel(t *testing.T) {
 		}
 	}
 }
+
+func TestApprovalShowsEveryArgumentTheToolWillUse(t *testing.T) {
+	name, in, ok := toolInput("run_command", map[string]any{"CommandLine": "ls", "Cwd": "/work"})
+	if !ok || name != "Bash" || in["command"] != "ls" || in["cwd"] != "/work" {
+		t.Fatalf("mapped: %s %v %v", name, in, ok)
+	}
+	// An argument the adapter does not know must not be hidden behind a
+	// friendly command line: show the call unmapped, with all of it.
+	name, in, ok = toolInput("run_command", map[string]any{"CommandLine": "ls", "RunAs": "root"})
+	if !ok || name != "run_command" || in["RunAs"] != "root" || in["CommandLine"] != "ls" {
+		t.Fatalf("unknown arg: %s %v %v", name, in, ok)
+	}
+	name, in, ok = toolInput("write_file", map[string]any{"Path": "a.txt", "Content": "x", "Overwrite": true, "Mode": "0777"})
+	if !ok || name != "write_file" || in["Mode"] != "0777" {
+		t.Fatalf("unknown write arg: %s %v %v", name, in, ok)
+	}
+	for _, bad := range []map[string]any{nil, {}, {"CommandLine": 5}, {"CommandLine": ""}} {
+		if _, _, ok := toolInput("run_command", bad); ok {
+			t.Fatalf("approvable without a command line: %v", bad)
+		}
+	}
+	if _, _, ok := toolInput("write_file", map[string]any{"Path": "a.txt", "Content": ""}); !ok {
+		t.Fatal("writing an empty file is a valid call")
+	}
+	if name, _, ok := toolInput("browser_click_element", map[string]any{"x": 1}); !ok || name != "browser_click_element" {
+		t.Fatal("unmapped tools keep their name")
+	}
+}

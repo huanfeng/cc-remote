@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"cc-remote/internal/agy"
 	"cc-remote/internal/claude"
 	"cc-remote/internal/codex"
 	"cc-remote/internal/i18n"
@@ -93,20 +94,33 @@ func defaultProcessStarter(cfg Config) ProcessStarter {
 	}
 }
 
+// launchEngine fills in what differs per engine (executable, config directory)
+// and returns the starter for it. Tests replace the starters through Config.
+func (s *Server) launchEngine(provider string, opts *claude.Options) ProcessStarter {
+	switch provider {
+	case engine.Codex:
+		opts.Executable, opts.ConfigDir = s.cfg.CodexExecutable, s.cfg.CodexConfigDir
+		if s.cfg.StartCodexProcess != nil {
+			return s.cfg.StartCodexProcess
+		}
+		return func(o claude.Options, h claude.ProcessHooks) (engine.Process, error) { return codex.StartProcess(o, h) }
+	case engine.Agy:
+		opts.Executable, opts.ConfigDir = s.cfg.AgyExecutable, ""
+		if s.cfg.StartAgyProcess != nil {
+			return s.cfg.StartAgyProcess
+		}
+		return func(o claude.Options, h claude.ProcessHooks) (engine.Process, error) { return agy.StartProcess(o, h) }
+	}
+	return s.startProcess
+}
+
 // runtimeLocked returns the session's runtime, starting a process when none
 // runs. An idle process started with other settings is replaced; one with
 // background tasks is kept so they are not killed (the settings apply once
 // it has been idle long enough to be reaped).
 func (s *Server) runtimeLocked(x store.Session) *sessionRuntime {
 	opts := claude.Options{Provider: x.Provider, Executable: s.cfg.ClaudeExecutable, HostExecutable: s.cfg.HostExecutable, SessionID: x.ClaudeSessionID, Cwd: x.Cwd, Resume: x.Resume, BridgeURL: s.cfg.BridgeURL, ConfigDir: s.cfg.ClaudeConfigEnv}
-	starter := s.startProcess
-	if x.Provider == "codex" {
-		opts.Executable, opts.ConfigDir = s.cfg.CodexExecutable, s.cfg.CodexConfigDir
-		starter = s.cfg.StartCodexProcess
-		if starter == nil {
-			starter = func(o claude.Options, h claude.ProcessHooks) (engine.Process, error) { return codex.StartProcess(o, h) }
-		}
-	}
+	starter := s.launchEngine(x.Provider, &opts)
 	p := s.effectivePreferences(x)
 	opts.PermissionMode, opts.Model, opts.Effort = p.PermissionMode, p.Model, p.Effort
 	profileErr := s.profileOptions(x, &opts)
@@ -126,7 +140,7 @@ func (s *Server) runtimeLocked(x store.Session) *sessionRuntime {
 		key.profile += tokenFingerprint(string(resolved), profileErr)
 	}
 	if rt := s.procs[x.ID]; rt != nil {
-		if x.Provider == "codex" && rt.key.claudeID == key.claudeID && rt.key.permissionMode == key.permissionMode && rt.key.profile == key.profile {
+		if engine.Caps(x.Provider).LiveConfigure && rt.key.claudeID == key.claudeID && rt.key.permissionMode == key.permissionMode && rt.key.profile == key.profile {
 			if proc, ok := rt.proc.(engine.Configurer); ok {
 				proc.Configure(opts.Model, opts.Effort)
 				rt.key.model, rt.key.effort = key.model, key.effort
@@ -169,7 +183,7 @@ func (s *Server) runtimeLocked(x store.Session) *sessionRuntime {
 		if !detached {
 			// Overrides may have been saved while the CLI was still starting.
 			// Apply the latest next-turn settings before draining queued messages.
-			if x.Provider == "codex" {
+			if engine.Caps(x.Provider).LiveConfigure {
 				if configurable, ok := proc.(engine.Configurer); ok {
 					if latest, getErr := s.store.Get(x.ID); getErr == nil && latest.ProfileJSON == x.ProfileJSON {
 						p := s.effectivePreferences(latest)
@@ -194,7 +208,7 @@ func (s *Server) runtimeLocked(x store.Session) *sessionRuntime {
 }
 
 func (s *Server) processEvent(rt *sessionRuntime, e claude.Event) error {
-	if rt.provider == "codex" && (e.Kind == "session" || e.Kind == "status") {
+	if rt.provider != engine.Claude && (e.Kind == "session" || e.Kind == "status") {
 		s.mu.Lock()
 		if s.procs[rt.id] != rt || rt.stopping {
 			s.mu.Unlock()
@@ -238,7 +252,7 @@ func (s *Server) processEvent(rt *sessionRuntime, e claude.Event) error {
 			SessionID string `json:"session_id"`
 			Provider  string `json:"provider"`
 		}
-		if json.Unmarshal(e.Payload, &native) == nil && native.Provider == "codex" && native.SessionID != "" {
+		if json.Unmarshal(e.Payload, &native) == nil && native.Provider != engine.Claude && native.Provider == rt.provider && native.SessionID != "" {
 			s.mu.Lock()
 			if s.procs[rt.id] != rt || rt.stopping {
 				s.mu.Unlock()
@@ -309,7 +323,7 @@ func (rt *sessionRuntime) queuedMessages() []store.QueuedMessage {
 		}
 		q := m.QueuedMessage
 		q.Editable = m.deferred && i >= len(rt.sent)-rt.unwritten && m.Delivery == ""
-		q.CanSendNow = q.Editable && rt.turn && rt.approvals == 0 && !rt.steering && (rt.provider != "codex" || len(m.Payload) == 0)
+		q.CanSendNow = q.Editable && rt.turn && rt.approvals == 0 && !rt.steering && (rt.provider == engine.Claude || len(m.Payload) == 0)
 		out = append(out, q)
 	}
 	return append(out, rt.uncertain...)

@@ -3,6 +3,7 @@ package agy
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -111,7 +112,7 @@ func (p *Process) tool(kind string, raw json.RawMessage) error {
 	if json.Unmarshal(raw, &t) != nil || t.ToolCallID == "" {
 		return nil
 	}
-	name, input := toolInput(t.Name, t.Args)
+	name, input, _ := toolInput(t.Name, t.Args)
 	p.mu.Lock()
 	started, finished := p.started[t.ToolCallID], p.finished[t.ToolCallID]
 	p.mu.Unlock()
@@ -148,26 +149,53 @@ func (p *Process) tool(kind string, raw json.RawMessage) error {
 	return p.emit("tool_result", text, map[string]any{"tool_use_id": t.ToolCallID, "content": text, "is_error": t.Status == "failed"})
 }
 
+// knownArgs are the argument names this adapter understands per mapped tool;
+// required ones must be present as strings. A call with anything else is shown
+// unmapped, with every argument, so what the user approves is what agy runs.
+var knownArgs = map[string]struct{ required, optional []string }{
+	"run_command": {[]string{"CommandLine"}, []string{"Cwd", "WaitMsBeforeAsync", "toolSummary"}},
+	"write_file":  {[]string{"Path", "Content"}, []string{"Overwrite", "toolSummary"}},
+	"read_file":   {[]string{"Path"}, []string{"toolSummary"}},
+}
+
 // toolInput maps agy's tools onto the names and inputs the page already knows
-// from the other engines. Tools it has no mapping for keep their own name.
-func toolInput(name string, args map[string]any) (string, map[string]any) {
-	str := func(k string) any { return args[k] }
-	switch name {
-	case "run_command":
-		in := map[string]any{"command": str("CommandLine")}
-		if cwd := str("Cwd"); cwd != nil {
-			in["cwd"] = cwd
-		}
-		return "Bash", in
-	case "write_file":
-		return "Write", map[string]any{"file_path": str("Path"), "content": str("Content")}
-	case "read_file":
-		return "Read", map[string]any{"file_path": str("Path")}
-	}
+// from the other engines. Tools it has no mapping for, and calls whose
+// arguments it does not fully understand, keep their own name and arguments.
+// ok is false when a mapped tool lacks a required string argument; such a call
+// must not be approved.
+func toolInput(name string, args map[string]any) (mapped string, input map[string]any, ok bool) {
 	if args == nil {
 		args = map[string]any{}
 	}
-	return name, args
+	known, isMapped := knownArgs[name]
+	if !isMapped {
+		return name, args, true
+	}
+	for _, k := range known.required {
+		if v, isString := args[k].(string); !isString || v == "" && k != "Content" {
+			return name, args, false
+		}
+	}
+	allowed := map[string]bool{}
+	for _, k := range append(append([]string{}, known.required...), known.optional...) {
+		allowed[k] = true
+	}
+	for k := range args {
+		if !allowed[k] {
+			return name, args, true
+		}
+	}
+	switch name {
+	case "run_command":
+		in := map[string]any{"command": args["CommandLine"]}
+		if cwd, has := args["Cwd"]; has {
+			in["cwd"] = cwd
+		}
+		return "Bash", in, true
+	case "write_file":
+		return "Write", map[string]any{"file_path": args["Path"], "content": args["Content"]}, true
+	}
+	return "Read", map[string]any{"file_path": args["Path"]}, true
 }
 
 // handlePermission asks the web user and answers agy. Anything but an explicit
@@ -198,8 +226,12 @@ func (p *Process) handlePermission(m message) {
 	p.mu.Lock()
 	p.requests[key] = cancel
 	p.mu.Unlock()
-	name, input := toolInput(req.ToolCall.Name, req.ToolCall.Args)
-	answer, err := engine.AskBridge(ctx, p.options, "approval", name, input)
+	name, input, understood := toolInput(req.ToolCall.Name, req.ToolCall.Args)
+	var answer engine.BridgeAnswer
+	err := errors.New("tool call is malformed")
+	if understood {
+		answer, err = engine.AskBridge(ctx, p.options, "approval", name, input)
+	}
 	p.mu.Lock()
 	_, pending := p.requests[key]
 	delete(p.requests, key)
