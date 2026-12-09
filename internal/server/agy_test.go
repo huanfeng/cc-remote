@@ -1,11 +1,15 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
+	"cc-remote/internal/agy"
 	"cc-remote/internal/claude"
 	"cc-remote/internal/engine"
 	"cc-remote/internal/store"
@@ -110,5 +114,43 @@ func TestInfoListsAgy(t *testing.T) {
 	}
 	if json.Unmarshal(b, &info) != nil || !strings.Contains(strings.Join(info.Providers, ","), "agy") || info.AgyAvailable == nil {
 		t.Fatalf("info %s", b)
+	}
+}
+
+func TestAgyUsageIsCachedAndKeptWhenARefreshFails(t *testing.T) {
+	s, ts, _ := setup(t, nil)
+	calls := 0
+	var fail bool
+	s.agyUsageCache.fetch = func(context.Context, string) (agy.Usage, error) {
+		calls++
+		if fail {
+			return agy.Usage{}, errors.New("offline")
+		}
+		return agy.Usage{Available: true, Provider: "agy", Usage: &agy.UsageWindows{Windows: []agy.QuotaWindow{{Name: "Gemini", Percent: 25, WindowMinutes: 300}}}}, nil
+	}
+	read := func() agyUsageReply {
+		t.Helper()
+		code, b := request(t, ts, "GET", "/api/usage?provider=agy", nil, testToken)
+		var r agyUsageReply
+		if code != 200 || json.Unmarshal(b, &r) != nil {
+			t.Fatalf("usage %d %s", code, b)
+		}
+		return r
+	}
+	first := read()
+	if !first.Available || first.Usage.Usage.Windows[0].Percent != 25 || first.FetchedAt == nil || first.Stale {
+		t.Fatalf("first %+v", first)
+	}
+	read()
+	if calls != 1 {
+		t.Fatalf("agy ran %d times for two reads within the freshness window", calls)
+	}
+	s.agyUsageCache.mu.Lock()
+	s.agyUsageCache.retryAt = time.Time{}
+	s.agyUsageCache.mu.Unlock()
+	fail = true
+	stale := read()
+	if !stale.Stale || stale.Error == "" || stale.Usage.Usage == nil || stale.Usage.Usage.Windows[0].Percent != 25 {
+		t.Fatalf("a failed refresh must keep the last numbers, marked stale: %+v", stale)
 	}
 }

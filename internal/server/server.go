@@ -150,6 +150,7 @@ type Server struct {
 	codexAccounts     codexAccountRegistry
 	codexAccountUsers map[string]int // child processes using each account home, guarded by mu
 	codexUsageCache   codexUsageCache
+	agyUsageCache     agyUsageCache
 	monitor           usageMonitor
 	monitorDone       chan struct{}
 	// configMu serializes writers of preferences.json, Claude settings.json and

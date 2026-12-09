@@ -128,3 +128,15 @@ test('ring level: 80/95 thresholds, host severity can raise it; fullest window',
   assert.equal(fullest([{ percent: 37 }, undefined, { percent: 64 }, { percent: 200 }]).percent, 64);
   assert.equal(fullest([undefined]), undefined);
 });
+
+test('agy limits are labelled by model group, the session model\'s group first', () => {
+  const win = (name, windowMinutes, percent) => ({ name, windowMinutes, percent });
+  const usage = { available: true, usage: { windows: [
+    win('Gemini', 10080, 18), win('Gemini', 300, 73), win('Claude/GPT', 10080, 30), win('Claude/GPT', 300, 0),
+  ] } };
+  assert.deepEqual(quotaWindows(usage, 'agy', 'gemini-4-neon').map(w => w.label), ['Gemini 5h', 'Gemini 7d', 'Claude/GPT 5h', 'Claude/GPT 7d']);
+  assert.deepEqual(quotaWindows(usage, 'agy', 'claude-sonnet-5-5').map(w => w.label), ['Claude/GPT 5h', 'Claude/GPT 7d', 'Gemini 5h', 'Gemini 7d']);
+  assert.equal(new Set(quotaWindows(usage, 'agy').map(w => w.key)).size, 4);
+  assert.equal(meterVisible(usage, 'agy'), true);
+  assert.equal(meterVisible({ available: true }, 'agy'), false); // no windows: nothing to draw
+});
