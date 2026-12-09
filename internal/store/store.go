@@ -39,6 +39,8 @@ type Session struct {
 	CodexAccountLocked        bool   `json:"codexAccountLocked,omitempty"`
 	Mode                      string `json:"mode"`
 	Online                    bool   `json:"online"`
+	// Warm: a managed session's process is still alive (until the idle reaper ends it).
+	Warm bool `json:"warm,omitempty"`
 	// Archived sessions are left out of the web's list until they have a new
 	// conversation or a running turn (see archived).
 	ArchivedAt string `json:"-"`

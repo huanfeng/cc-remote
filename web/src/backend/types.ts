@@ -189,6 +189,8 @@ export interface Session {
   completionReadAt?: string;
   mode?: SessionMode;
   online?: boolean;
+  /** A managed session whose process is still alive, so the next message needs no cold start. */
+  warm?: boolean;
   attached?: number;
   claudeSessionId?: string;
   /** The saved launch thread. The native terminal can change threads independently. */

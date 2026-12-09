@@ -4,10 +4,12 @@ import { sessionRetry } from '../../domain/sessionRetry.ts';
 import { providerName, providerOf } from '../../domain/providers.ts';
 
 export type Tone = 'running' | 'retrying' | 'waiting' | 'failed' | 'done' | 'idle' | 'terminal-idle' | 'interrupted';
-type StatusSession = Pick<Session, 'status' | 'activeTasks' | 'live' | 'mode' | 'online'>;
+type StatusSession = Pick<Session, 'status' | 'activeTasks' | 'live' | 'mode' | 'online' | 'warm'>;
 
+/** Idle but alive: a terminal's PTY, or a managed session's process before the idle reaper ends it. */
 function hasIdleTerminal(s: StatusSession): boolean {
-  return (s.status ?? 'idle') === 'idle' && !(s.activeTasks ?? 0) && s.mode === 'terminal' && s.online === true;
+  if ((s.status ?? 'idle') !== 'idle' || (s.activeTasks ?? 0)) return false;
+  return s.mode === 'terminal' ? s.online === true : s.warm === true;
 }
 
 export function statusTone(s: StatusSession): Tone {
@@ -23,7 +25,7 @@ export function statusTone(s: StatusSession): Tone {
 }
 
 export function sessionStatusLabel(s: StatusSession): string {
-  if (hasIdleTerminal(s)) return t('Idle, terminal still running', '空闲，终端仍在运行');
+  if (hasIdleTerminal(s)) return s.mode === 'terminal' ? t('Idle, terminal still running', '空闲，终端仍在运行') : t('Idle, session still warm', '空闲，会话进程仍在运行');
   const retry = sessionRetry(s, lang);
   if (retry) return retry.label;
   if (s.status === 'running' && s.live?.compacting) return t('Compacting context…', '正在压缩上下文…');

@@ -74,3 +74,27 @@ func TestEngineTitleEventRespectsManualTitle(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+func TestManagedSessionIsWarmWhileItsProcessLives(t *testing.T) {
+	s, _, id, _ := startTitled(t, func(context.Context, claude.Options, string, string) (string, error) {
+		return "", errors.New("unused")
+	})
+	x, _ := s.store.Get(id)
+	s.mu.Lock()
+	s.decorate(&x)
+	s.mu.Unlock()
+	if !x.Warm {
+		t.Fatal("a managed session with a live process should be warm")
+	}
+	y, _ := s.store.Get(id)
+	s.mu.Lock()
+	rt := s.procs[id]
+	proc := rt.proc
+	rt.proc = nil // still starting, or gone
+	s.decorate(&y)
+	rt.proc = proc
+	s.mu.Unlock()
+	if y.Warm {
+		t.Fatal("no process, not warm")
+	}
+}

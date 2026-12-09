@@ -46,6 +46,7 @@ func (s *Server) decorate(x *store.Session) {
 		live := *rt.live
 		x.Live = &live
 	}
+	x.Warm = x.Mode != "terminal" && s.procs[x.ID] != nil && s.procs[x.ID].proc != nil && !s.procs[x.ID].stopping
 	if rt := s.procs[x.ID]; rt != nil && len(rt.sent) > 0 {
 		x.Queued = rt.queuedMessages()
 	}
