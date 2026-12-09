@@ -67,6 +67,10 @@ func TestFileDownloadLink(t *testing.T) {
 	if resp.StatusCode != 200 || !bytes.Equal(body, big) || !strings.HasPrefix(resp.Header.Get("Content-Disposition"), "attachment") || !strings.Contains(resp.Header.Get("Content-Disposition"), "app release.apk") || resp.Header.Get("Content-Type") != "application/octet-stream" {
 		t.Fatalf("download: %d %d bytes %v", resp.StatusCode, len(body), resp.Header)
 	}
+	// No page policy on a file: its frame-ancestors would stop the Android app (an iframe) from saving it.
+	if csp := resp.Header.Get("Content-Security-Policy"); csp != "" {
+		t.Fatalf("download carries a page CSP: %q", csp)
+	}
 	req, _ := http.NewRequest("GET", ts.URL+href, nil)
 	req.Header.Set("Range", "bytes=16-31")
 	resp, err = http.DefaultClient.Do(req)

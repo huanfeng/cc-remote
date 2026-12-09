@@ -146,6 +146,11 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer f.Close()
+	// An attachment is never rendered, so the page policy has nothing to protect here. Its
+	// frame-ancestors 'none' would block the Android app, which follows a download link
+	// inside the iframe that holds the host page (net::ERR_BLOCKED_BY_CSP).
+	w.Header().Del("Content-Security-Policy")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": filepath.Base(path)}))
 	http.ServeContent(w, r, "", info.ModTime(), f)
