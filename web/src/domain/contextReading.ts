@@ -5,6 +5,32 @@ type ContextLive = { contextTokens?: number; contextSize?: number; contextPercen
 export type ContextReading = { percent?: number; tokens?: number; capacity?: number; total?: TokenCounts; last?: TokenCounts };
 const count = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 
+const num = (value: unknown): number => (count(value) ? value : 0);
+
+/**
+ * A managed Claude Code session reports usage only in its `result` events. The
+ * turn's totals add up every API call, so the context size is the last call
+ * (`usage.iterations`), and the window comes from the model that did the most work.
+ */
+export function claudeResultContext(events: readonly CodexEvent[]): ContextReading {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const event = events[i];
+    if (event.kind !== 'result' || !event.payload || typeof event.payload !== 'object') continue;
+    const { usage, modelUsage } = event.payload as { usage?: { iterations?: unknown }; modelUsage?: Record<string, { contextWindow?: unknown; costUSD?: unknown }> };
+    const calls = Array.isArray(usage?.iterations) ? usage.iterations : [];
+    const last = calls[calls.length - 1] as Record<string, unknown> | undefined;
+    const tokens = last ? num(last.input_tokens) + num(last.cache_creation_input_tokens) + num(last.cache_read_input_tokens) : 0;
+    if (tokens === 0) continue; // a turn that failed before the model answered
+    let capacity = 0, cost = -1;
+    for (const m of Object.values(modelUsage ?? {})) {
+      const window = num(m?.contextWindow);
+      if (window > 0 && (num(m?.costUSD) > cost || capacity === 0)) { capacity = window; cost = num(m?.costUSD); }
+    }
+    return capacity > 0 ? { tokens, capacity, percent: Math.min(100, tokens / capacity * 100) } : { tokens };
+  }
+  return {};
+}
+
 /** Cumulative session tokens are never a measure of the current context window. */
 export function contextReading(provider: Provider, live?: ContextLive, events: readonly CodexEvent[] = []): ContextReading {
   if (provider === 'codex') {
@@ -17,6 +43,6 @@ export function contextReading(provider: Provider, live?: ContextLive, events: r
     }
   }
   const capacity = live?.contextSize, tokens = live?.contextTokens, percent = live?.contextPercent;
-  if (!count(capacity) || capacity === 0 || !count(tokens)) return {};
+  if (!count(capacity) || capacity === 0 || !count(tokens)) return provider === 'claude' ? claudeResultContext(events) : {};
   return { capacity, tokens, percent: typeof percent === 'number' && Number.isFinite(percent) && percent >= 0 ? Math.min(100, percent) : Math.min(100, tokens / capacity * 100) };
 }
