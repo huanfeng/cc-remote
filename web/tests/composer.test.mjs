@@ -168,3 +168,11 @@ test('steering follows the host-declared engine capability, with a legacy fallba
   assert.equal(canSteer(['codexSteer'], { provider: 'claude', status: 'running' }, caps(true)), false); // not listed
   assert.equal(canSteer(['codexSteer'], { ...running, mode: 'terminal' }), false);
 });
+
+test('commands handed to the agent queue like ordinary messages', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../src/features/composer/Composer.tsx', import.meta.url), 'utf8');
+  const line = source.split('\n').find(l => l.includes('result.sendMessage'));
+  assert.ok(line, 'the command path sends the message the host asks for');
+  assert.match(line, /\.\.\.deferBody/, 'a slash command must not jump ahead of queued messages');
+});
