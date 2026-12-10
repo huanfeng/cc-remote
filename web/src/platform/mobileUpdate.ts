@@ -29,6 +29,8 @@ export function setMobileAutoUpdateCheck(autoCheck: boolean) {
 
 let active = false;
 let installAfterDownload = false;
+// 用户被带去系统授权页后，回到前台且已授权时自动继续安装。
+let installAfterAuthorize = false;
 export async function mobileUpdateAction(action: 'status' | 'check' | 'download' | 'install' | 'authorize' | 'downloads') {
   if (active) return;
   active = true;
@@ -39,6 +41,7 @@ export async function mobileUpdateAction(action: 'status' | 'check' | 'download'
     if (action === 'check' && (status.phase === 'idle' || status.phase === 'available')) {
       try { localStorage.setItem(lastCheckKey, String(Date.now())); } catch { /* no storage */ }
     }
+    if (action === 'install' || action === 'authorize') installAfterAuthorize = !status.installAllowed;
     if (action === 'download' && status.phase === 'downloading') installAfterDownload = true;
     if (action === 'status' && status.phase === 'error') installAfterDownload = false;
   }
@@ -57,6 +60,14 @@ export function subscribeMobileUpdates() {
     if (document.hidden || Date.now() - lastAttempt < 60_000) return;
     lastAttempt = Date.now();
     await mobileUpdateAction('status');
+    if (installAfterAuthorize) {
+      const current = useMobileUpdate.getState().status;
+      if (current?.installAllowed && (current.phase === 'ready' || current.phase === 'installer')) {
+        installAfterAuthorize = false;
+        await mobileUpdateAction('install');
+        return;
+      }
+    }
     let last = 0;
     try { last = Number(localStorage.getItem(lastCheckKey)); } catch { /* no storage */ }
     const { autoCheck, busy, status } = useMobileUpdate.getState();

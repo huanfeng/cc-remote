@@ -54,13 +54,12 @@ export function MobileAppSettings({ open, onOpenChange, hosts }: { open: boolean
           <Button disabled={busy || phase === 'downloading'} onClick={() => void mobileUpdateAction('check')}>{t('Check updates', '检查更新')}</Button>
           {(phase === 'available' || phase === 'error') && <Button disabled={busy} onClick={() => void mobileUpdateAction('download')}>{t('Download update', '下载更新')}</Button>}
           {(status?.phase === 'ready' || status?.phase === 'installer') && <>
-            <Button disabled={busy} onClick={() => void mobileUpdateAction('install')}>{status.installAllowed ? t('Install', '安装更新') : t('Open downloaded APK', '打开文件管理安装')}</Button>
-            {!status.installAllowed && <Button disabled={busy} onClick={() => void mobileUpdateAction('authorize')}>{t('Allow installation', '授权安装')}</Button>}
+            <Button disabled={busy} onClick={() => void mobileUpdateAction('install')}>{t('Install', '安装更新')}</Button>
             <Button disabled={busy} onClick={() => void mobileUpdateAction('downloads')}>{t('Downloads', '下载目录')}</Button>
           </>}
         </div>
         {(phase === 'ready' || phase === 'installer') &&
-          <p className="text-ui-sm text-foreground-subtle">{t('Android asks you to confirm installation. If you install through a file manager, it may also need permission.', 'Android 会要求确认安装；通过文件管理器安装时，可能还需授权该文件管理器。')}</p>}
+          <p className="text-ui-sm text-foreground-subtle">{t('On first install Android asks you to allow installing from this app; after you allow it and return, installation continues automatically. Android then asks you to confirm.', '首次安装时 Android 会先请你允许本应用安装更新；授权后返回应用会自动继续，随后再由系统确认安装。')}</p>}
       </Section>
     </SurfaceShell>
   );
