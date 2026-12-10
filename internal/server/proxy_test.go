@@ -191,3 +191,19 @@ func TestProxyVerifiesCertificatesOnlyForTrustedLinks(t *testing.T) {
 		}
 	}
 }
+
+// Trust gives a page the host's origin, so it must not travel over cleartext a bystander can alter.
+func TestTrustedProxyNeedsHTTPSOrLoopback(t *testing.T) {
+	_, host, _ := setup(t, nil)
+	for target, want := range map[string]int{
+		"http://192.168.1.10:3000/": 400, "http://devbox/": 400, "http://localhost:5173/": 200, "http://127.0.0.1:5173/": 200,
+		"http://0.0.0.0:5173/": 200, "https://192.168.1.10:8443/": 200,
+	} {
+		if code, body := makeProxyLink(t, host.URL, target, true); code != want {
+			t.Errorf("trusted %s: %d (%s), want %d", target, code, body, want)
+		}
+		if code, body := makeProxyLink(t, host.URL, target, false); code != 200 {
+			t.Errorf("sandboxed %s: %d (%s)", target, code, body)
+		}
+	}
+}
