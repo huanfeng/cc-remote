@@ -317,7 +317,7 @@ export class HttpBackend implements Backend {
     const { provider, profileId, title, cwd, mode, trustFolder, resume, claudeArgs, permissionMode, model, effort, confirmDangerous } = body;
     const s = await this.call<Session>('POST', '/api/sessions', defined({
       // Claude is the default; an older host may not know the field.
-      provider: provider === 'codex' ? provider : undefined,
+      provider: provider && provider !== 'claude' ? provider : undefined,
       profileId, title, cwd, mode, trustFolder, resume, claudeArgs, permissionMode, model, effort, confirmDangerous,
     }));
     this.refresh();
