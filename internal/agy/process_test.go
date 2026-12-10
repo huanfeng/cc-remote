@@ -31,8 +31,9 @@ func fakeServer() {
 	reply := func(id json.RawMessage, result any) {
 		send(map[string]any{"jsonrpc": "2.0", "id": id, "result": result})
 	}
+	sid := "fake-session"
 	update := func(u map[string]any) {
-		send(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": map[string]any{"sessionId": "fake-session", "update": u}})
+		send(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": map[string]any{"sessionId": sid, "update": u}})
 	}
 	set := map[string]string{"model": "gemini-4-neon", "thought_level": "high", "mode": "default"}
 	options := func() []any {
@@ -61,6 +62,28 @@ func fakeServer() {
 			reply(m.ID, map[string]any{"protocolVersion": 1})
 		case m.Method == "session/new":
 			reply(m.ID, map[string]any{"sessionId": "fake-session", "configOptions": options()})
+		case m.Method == "session/list":
+			reply(m.ID, map[string]any{"sessions": []any{
+				map[string]any{"sessionId": "old", "cwd": "/C:/work/old", "title": "Old", "updatedAt": "2026-01-01T00:00:00Z"},
+				map[string]any{"sessionId": "new", "cwd": "/home/me/new", "title": "New", "updatedAt": "2026-02-01T00:00:00Z"},
+			}})
+		case m.Method == "session/load" && strings.Contains(string(m.Params), `"past"`):
+			sid = "past"
+			chunk := func(kind, text string) {
+				update(map[string]any{"sessionUpdate": kind, "content": map[string]any{"type": "text", "text": text}})
+			}
+			chunk("user_message_chunk", "first ")
+			chunk("user_message_chunk", "question")
+			chunk("agent_thought_chunk", "thinking")
+			chunk("agent_message_chunk", "let me ")
+			chunk("agent_message_chunk", "look")
+			update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "t9", "name": "run_command", "status": "completed",
+				"args": map[string]any{"CommandLine": "ls"}, "rawOutput": "plain string output",
+				"content": []any{map[string]any{"type": "content", "content": map[string]any{"type": "text", "text": "a.txt"}}}})
+			chunk("agent_message_chunk", "done")
+			update(map[string]any{"sessionUpdate": "user_message_chunk", "content": map[string]any{"type": "resource_link", "name": "notes.md", "uri": "file:///notes.md"}})
+			chunk("user_message_chunk", "second")
+			reply(m.ID, map[string]any{})
 		case m.Method == "session/load":
 			update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "REPLAYED"}})
 			reply(m.ID, map[string]any{"configOptions": options()})

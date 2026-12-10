@@ -35,7 +35,7 @@ export interface ConversationViewProps {
   tkey: string;
   session: Session;
   transcript: TranscriptState;
-  /** Set for read-only terminal history. */
+  /** Set for read-only native history. */
   native?: Provider;
   mobile: boolean;
   quote?: (text: string) => void;

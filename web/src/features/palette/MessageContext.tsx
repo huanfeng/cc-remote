@@ -28,7 +28,7 @@ export function MessageContext({ hit, onBack, onClose }: { hit: MessageSearchHit
   const match = useRef<HTMLElement>(null);
   const back = useRef<HTMLButtonElement>(null);
   const title = hit.title || hit.cwd || hit.sessionId;
-  const role = [providerName(hit.provider), hit.native && t('Terminal history', '终端历史')].filter(Boolean).join(' · ');
+  const role = [providerName(hit.provider), hit.native && t('Native history', '原生历史')].filter(Boolean).join(' · ');
 
   useEffect(() => {
     const abort = new AbortController();

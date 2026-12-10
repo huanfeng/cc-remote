@@ -44,6 +44,10 @@ func (s *Server) forkSession(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) forkNativeSession(w http.ResponseWriter, r *http.Request) {
 	if provider, ok := nativeProvider(w, r); ok {
+		if !engine.Caps(provider).Fork {
+			fail(w, http.StatusBadRequest, "This engine cannot branch native history")
+			return
+		}
 		s.fork(w, r, provider)
 	}
 }

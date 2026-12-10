@@ -55,3 +55,15 @@ test('agy modes and efforts come from its own lists', () => {
   assert.deepEqual(modelEfforts(models, 'gemini-4-neon', 'agy'), ['low', 'high']);
   assert.deepEqual(modelEfforts(models, 'unknown', 'agy'), ['low', 'medium', 'high', 'xhigh']);
 });
+
+import { nativeRoute, sessionKey } from '../src/domain/providers.ts';
+
+test('every engine with native history has its own conversation route', () => {
+  assert.equal(engineSupports(undefined, 'agy', 'nativeHistory'), true);
+  assert.equal(engineSupports(undefined, 'agy', 'fork'), false);
+  assert.equal(nativeRoute('claude'), 'native');
+  assert.equal(nativeRoute('codex'), 'native-codex');
+  assert.equal(nativeRoute('agy'), 'native-agy');
+  assert.equal(sessionKey('x', true, 'agy'), 'native-agy:x');
+  assert.equal(sessionKey('x', false, 'agy'), 'session:x');
+});

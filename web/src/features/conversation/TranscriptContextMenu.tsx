@@ -119,7 +119,8 @@ export function TranscriptTargetItems({ target, quote, referenceFile }: { target
 export function TranscriptContextMenu({ children, latest }: { children: ReactElement; latest: () => void }) {
   const { session, native, mobile, quote, referenceFile } = useConversation();
   const editor = useHistoryEdit();
-  const canSearch = useApp(s => hasFeature(s.info, 'message-search'));
+  // Antigravity's own history is not searchable from the host.
+  const canSearch = useApp(s => hasFeature(s.info, 'message-search')) && native !== 'agy';
   const [target, setTarget] = useState<MenuTarget>({});
   if (mobile) return children;
 

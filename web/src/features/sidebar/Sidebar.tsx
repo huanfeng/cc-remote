@@ -25,7 +25,7 @@ import { t, lang } from '@/lib/i18n';
 import { useNow } from '@/lib/hooks';
 import { conversationOrder, conversationTime } from '@/domain/conversationTime';
 import { copyText } from '@/domain/clipboard';
-import { hostProviders, providerName, providerOf } from '@/domain/providers';
+import { engineSupports, hostProviders, providerName, providerOf } from '@/domain/providers';
 import { ProviderIcon } from '@/features/session/ProviderIcon';
 import { folderName, sessionMeta, shortPath, sessionStatusLabel, statusTone, toneDot } from '@/features/session/status';
 import { closeSessionPage } from '@/features/session/closeSessionPage';
@@ -83,7 +83,7 @@ export function Sidebar({ variant = 'desktop', onClose }: { variant?: 'desktop' 
 
       <div role="tablist" className="mx-2 flex shrink-0 items-center gap-1 border-t border-border/60 pt-2">
         <TabButton mobile={mobile} active={tab === 'sessions'} onClick={() => set({ sidebarTab: 'sessions' })}>{t('Sessions', '会话')}</TabButton>
-        <TabButton mobile={mobile} active={tab === 'history'} onClick={() => set({ sidebarTab: 'history' })}>{t('Terminal history', '终端历史')}</TabButton>
+        <TabButton mobile={mobile} active={tab === 'history'} onClick={() => set({ sidebarTab: 'history' })}>{t('Native history', '原生历史')}</TabButton>
         <div className="flex-1" />
         {canArchive && <GlobalMenu mobile={mobile} />}
         {cached > 0 && (
@@ -655,22 +655,22 @@ function HistoryList({ query, mobile }: { query: string; mobile: boolean }) {
   const set = useApp(s => s.set);
   const selection = useApp(s => s.selection);
   const { list, loading, error } = useNativeSessions(provider);
-  const codex = hostProviders(info).includes('codex');
+  const providers = hostProviders(info).filter(p => engineSupports(info, p, 'nativeHistory'));
   const filtered = (list ?? []).filter(n => matches(query, n.title, n.cwd));
   const currentKey = selectionKey(selection);
   return (
     <div className="flex flex-col gap-px">
-      {codex && (
+      {providers.length > 1 && (
         <div className="mb-1 flex gap-1 px-1">
-          {(['claude', 'codex'] as Provider[]).map(p => (
+          {providers.map(p => (
             <TabButton key={p} mobile={mobile} active={provider === p} onClick={() => set({ historyProvider: p })}>{providerName(p)}</TabButton>
           ))}
         </div>
       )}
       {error ? (
-        <p role="alert" className="px-2 py-6 text-center text-ui-sm text-destructive">{t('Could not load terminal history.', '无法加载终端历史。')} {error}</p>
+        <p role="alert" className="px-2 py-6 text-center text-ui-sm text-destructive">{t('Could not load native history.', '无法加载原生历史。')} {error}</p>
       ) : loading && !list ? <ListSkeleton /> : filtered.length === 0 ? (
-        <p className="px-2 py-6 text-center text-ui-sm text-foreground-subtlest">{t('No terminal history', '没有终端历史')}</p>
+        <p className="px-2 py-6 text-center text-ui-sm text-foreground-subtlest">{t('No native history', '没有原生历史')}</p>
       ) : filtered.map(n => (
         <HistoryRow key={n.id} item={n} provider={provider} mobile={mobile}
           active={currentKey === selectionKey({ kind: 'native', id: n.id, provider })} />

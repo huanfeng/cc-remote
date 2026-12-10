@@ -142,6 +142,7 @@ type Server struct {
 	restartPending    bool   // a restart waits for busy sessions (update installed)
 	listen            string // bound addresses, guarded by mu; changed by a reload
 	proxies           proxyLinks
+	agyNative         agyNativeCache
 	closedOnce        bool   // Close saved the running terminal sessions
 	channels          map[string]*channelConnection
 	modelCache        modelsCache
@@ -1382,13 +1383,7 @@ func (s *Server) nativeList(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var x []claude.NativeSession
-	var e error
-	if provider == "codex" {
-		x, e = s.listCodexNative()
-	} else {
-		x, e = claude.ListNative(s.cfg.ClaudeConfigDir)
-	}
+	x, e := s.listNative(r.Context(), provider)
 	if e != nil {
 		fail(w, 500, s.lang(r).F("Could not read %s native sessions: %s", "无法读取 %s 原生会话：%s", providerName(provider), e.Error()))
 		return

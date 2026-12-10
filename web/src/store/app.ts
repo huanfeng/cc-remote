@@ -1,9 +1,10 @@
 // App-wide state: the host, its sessions, what is selected and which
 // top-level surface (dialog, sheet, palette) is open. Selection lives in the
-// URL hash (#/s/<id>, #/native/<id>, #/native-codex/<id>) so reloads, links
+// URL hash (#/s/<id>, #/native/<id>, #/native-codex/<id>, #/native-agy/<id>) so reloads, links
 // and the phone's back button all work; this store mirrors it.
 import { create } from 'zustand';
 import { overlayHistory } from '@/lib/overlayHistory';
+import { nativeRoute } from '../domain/providers.ts';
 import type { HostInfo, Provider, Session } from '@/backend/types';
 
 export type Selection =
@@ -69,21 +70,21 @@ export const useApp = create<AppState>()(set => ({
 }));
 
 export function parseHash(hash: string): Selection {
-  const m = hash.match(/^#\/(s|native|native-codex)\/([^/?#]+)/);
+  const m = hash.match(/^#\/(s|native|native-codex|native-agy)\/([^/?#]+)/);
   if (!m) return null;
   const id = decodeURIComponent(m[2]);
   if (m[1] === 's') return { kind: 'session', id };
-  return { kind: 'native', id, provider: m[1] === 'native-codex' ? 'codex' : 'claude' };
+  return { kind: 'native', id, provider: m[1] === 'native-codex' ? 'codex' : m[1] === 'native-agy' ? 'agy' : 'claude' };
 }
 
 export function selectionHash(s: Selection): string {
   if (!s) return '#/';
   if (s.kind === 'session') return `#/s/${encodeURIComponent(s.id)}`;
-  return `#/${s.provider === 'codex' ? 'native-codex' : 'native'}/${encodeURIComponent(s.id)}`;
+  return `#/${nativeRoute(s.provider)}/${encodeURIComponent(s.id)}`;
 }
 
 export const selectionKey = (s: Selection) =>
-  !s ? '' : s.kind === 'session' ? `session:${s.id}` : `${s.provider === 'codex' ? 'native-codex' : 'native'}:${s.id}`;
+  !s ? '' : s.kind === 'session' ? `session:${s.id}` : `${nativeRoute(s.provider)}:${s.id}`;
 
 function selectionUpdate(selection: Selection, current: AppState) {
   const ids = current.recentSessionIds;

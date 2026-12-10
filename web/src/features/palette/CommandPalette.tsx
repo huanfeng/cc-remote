@@ -126,7 +126,7 @@ export function CommandPalette({ open, onOpenChange, mobile, sessionId, native }
   const searchTitle = scoped ? t('Search this conversation', '搜索此会话') : t('Search', '搜索');
   const globalSearchHint = canSearchMessages
     ? t('Search sessions, messages or actions…', '搜索会话、消息或操作…')
-    : t('Search sessions, history or actions…', '搜索会话、终端历史或操作…');
+    : t('Search sessions, history or actions…', '搜索会话、原生历史或操作…');
 
   return (
     <CommandDialog
@@ -211,7 +211,7 @@ export function CommandPalette({ open, onOpenChange, mobile, sessionId, native }
           )}
 
           {shownHistory.length > 0 && (
-            <CommandGroup heading={t('Terminal history', '终端历史')}>
+            <CommandGroup heading={t('Native history', '原生历史')}>
               {shownHistory.map(n => (
                 <CommandItem
                   key={`${n.provider}:${n.id}`}
@@ -227,8 +227,8 @@ export function CommandPalette({ open, onOpenChange, mobile, sessionId, native }
             </CommandGroup>
           )}
 
-          {sessionsShown && q && historyLoading && <p role="status" className="px-3 py-1.5 text-ui-xs text-foreground-subtle">{t('Loading terminal history…', '正在加载终端历史…')}</p>}
-          {sessionsShown && q && historyError && <p role="status" className="px-3 py-1.5 text-ui-xs text-warning">{t('Some terminal history could not be loaded.', '部分终端历史无法加载。')}</p>}
+          {sessionsShown && q && historyLoading && <p role="status" className="px-3 py-1.5 text-ui-xs text-foreground-subtle">{t('Loading native history…', '正在加载原生历史…')}</p>}
+          {sessionsShown && q && historyError && <p role="status" className="px-3 py-1.5 text-ui-xs text-warning">{t('Some native history could not be loaded.', '部分原生历史无法加载。')}</p>}
 
           {messages.hits.length > 0 && (
             <CommandGroup heading={t('Messages', '消息')}>
@@ -246,7 +246,7 @@ export function CommandPalette({ open, onOpenChange, mobile, sessionId, native }
                       <time className="shrink-0 text-ui-xs text-foreground-subtle" dateTime={hit.createdAt}>{messageTime(hit.createdAt)}</time>
                     </div>
                     <div className="truncate text-ui-xs text-foreground-subtle">{messageRole(hit.kind)} · {providerName(hit.provider)}
-                      {hit.native && ` · ${t('Terminal history', '终端历史')}`}
+                      {hit.native && ` · ${t('Native history', '原生历史')}`}
                       {hit.cwd && ` · ${shortPath(hit.cwd)}`}
                     </div>
                     <div className="mt-0.5 line-clamp-3 break-words text-ui-sm"><Snippet hit={hit} /></div>

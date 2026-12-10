@@ -1,6 +1,6 @@
 // New session: engine, supplier, terminal/managed choice, the project
 // directory (with recent projects), a name and optional overrides. The resume
-// variant continues a session from the terminal history, as a terminal session
+// variant continues a session from the native history, as a terminal session
 // (Claude) or by importing it as a managed one.
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { AlertTriangle, ChevronRight, FolderOpen, MessageSquare, SquareTerminal } from 'lucide-react';
@@ -320,9 +320,10 @@ function ResumeDialog({ open, onOpenChange, mobile, resume }: { open: boolean; o
   const { start, busy, error, clearError, dialog } = useSupplierSwitchConfirmation();
   const { catalog } = useProfileCatalog();
   const supplierUsage = useSupplierUsage(resume.provider, open);
-  const claude = resume.provider !== 'codex';
-  const canPick = !!catalog?.capabilities?.resumeSelection;
-  const originalAccount = !claude && isCodexAccount(resume.profileId) ? resume.profileId : undefined;
+  const claude = resume.provider === 'claude';
+  // Antigravity has no supplier profiles to choose from.
+  const canPick = !!catalog?.capabilities?.resumeSelection && resume.provider !== 'agy';
+  const originalAccount = resume.provider === 'codex' && isCodexAccount(resume.profileId) ? resume.profileId : undefined;
   const accountName = originalAccount && catalog?.profiles.find(p => p.app === 'codex' && p.id === originalAccount)?.name;
   const choices = supplierOptions(catalog, resume.provider, true, supplierUsage);
   const importChoices = claude ? choices : choices.filter(option => !option.value.startsWith('codex-account:'));
