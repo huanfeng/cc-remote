@@ -16,6 +16,21 @@ export function attentionCounts(sessions: Session[], recordForSession: (session:
   return { waiting, done, total: waiting + done };
 }
 
+const NOT_BUSY = new Set(['waiting', 'failed', 'error', 'interrupted', 'stopped']);
+
+/**
+ * Sessions at work: a running turn, or background tasks still going after the
+ * turn ended (status completed/idle) - the same rule as the status dot.
+ */
+export function runningCount(sessions: Pick<Session, 'id' | 'archived' | 'status' | 'activeTasks'>[]): number {
+  const ids = new Set<string>();
+  for (const session of sessions) {
+    if (session.archived) continue;
+    if (session.status === 'running' || (!NOT_BUSY.has(session.status ?? '') && (session.activeTasks ?? 0) > 0)) ids.add(session.id);
+  }
+  return ids.size;
+}
+
 export function attentionTitle(base: string, counts: AttentionCounts, lang: 'en' | 'zh' = 'en'): string {
   const parts = [
     counts.waiting > 0 ? lang === 'zh' ? `${counts.waiting} 待处理` : `${counts.waiting} waiting` : '',

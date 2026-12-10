@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { attentionCounts, attentionTitle, attentionIcon, stripAttentionTitle } from '../src/domain/attention.ts';
+import { attentionCounts, runningCount, attentionTitle, attentionIcon, stripAttentionTitle } from '../src/domain/attention.ts';
 
 const completion = '2026-11-20T01:00:00Z';
 const record = { completedAt: completion, viewedAt: '' };
@@ -38,4 +38,11 @@ test('favicon preserves the host icon, prioritizes waiting, and restores the ori
   assert.match(waiting, /#d97706/);
   assert.match(attentionIcon(original, { waiting: 0, done: 1, total: 1 }), /#16a34a/);
   assert.equal(attentionIcon(original, { waiting: 0, done: 0, total: 0 }), original);
+});
+
+test('running counts turns and background work, like the status dot', () => {
+  const list = [session('run', { status: 'running' }), session('bg-done', { activeTasks: 2 }), session('bg-idle', { status: 'idle', activeTasks: 1 }),
+    session('quiet'), session('idle', { status: 'idle' }), session('wait', { status: 'waiting', activeTasks: 1 }), session('failed', { status: 'failed', activeTasks: 1 }),
+    session('archived', { status: 'running', archived: true }), session('run', { status: 'running' })];
+  assert.equal(runningCount(list), 3);
 });
