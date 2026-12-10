@@ -175,3 +175,21 @@ test('a quiet project Shell can become ready at sequence zero and closes silentl
   assert.equal(socket.readyState, 3);
   assert.deepEqual(socket.sent, []);
 });
+
+test('project Shell reads binary frames whose ArrayBuffer comes from another realm (phone iframe)', { timeout: 3000 }, async t => {
+  const { runInNewContext } = await import('node:vm');
+  const { backend, connected } = harness();
+  t.after(() => backend.dispose());
+  const { events, handlers } = listener();
+  backend.openProjectShell('shell', 'run', 0, handlers);
+  const socket = await connected;
+
+  // The phone's socket lives in the parent frame, so its frames are not this realm's ArrayBuffer.
+  const foreign = runInNewContext('new ArrayBuffer(10)');
+  assert.equal(foreign instanceof ArrayBuffer, false);
+  new DataView(foreign).setBigUint64(0, 5n);
+  new Uint8Array(foreign).set([104, 105], 8);
+  socket.frame({ type: 'ready', seq: 5 });
+  socket.onmessage({ data: foreign });
+  assert.deepEqual(events.at(-1), ['data', 'hi', 5]);
+});
