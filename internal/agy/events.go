@@ -58,7 +58,23 @@ func (p *Process) update(params json.RawMessage) error {
 	if json.Unmarshal(env.Update, &u) != nil {
 		return nil
 	}
+	if p.history && u.Kind != "user_message_chunk" {
+		if err := p.flushUser(); err != nil {
+			return err
+		}
+	}
 	switch u.Kind {
+	case "user_message_chunk":
+		if !p.history {
+			return nil // live turns record the user's message themselves
+		}
+		if err := p.flushText(); err != nil {
+			return err
+		}
+		p.mu.Lock()
+		p.user.WriteString(userChunkText(u.Content))
+		p.mu.Unlock()
+		return nil
 	case "agent_message_chunk":
 		var b block
 		if json.Unmarshal(u.Content, &b) != nil || b.Text == "" {
@@ -67,12 +83,21 @@ func (p *Process) update(params json.RawMessage) error {
 		p.mu.Lock()
 		p.text.WriteString(b.Text)
 		p.mu.Unlock()
+		if p.history {
+			return nil // a transcript has no stream to animate
+		}
 		return p.emit("assistant_delta", b.Text, nil)
 	case "tool_call", "tool_call_update":
 		return p.tool(u.Kind, env.Update)
 	case "usage_update":
+		if p.history {
+			return nil
+		}
 		return p.emit("status", "usage", map[string]any{"subtype": "usage", "tokenUsage": map[string]any{"last": map[string]any{"totalTokens": u.Used}, "modelContextWindow": u.Size}})
 	case "session_info_update":
+		if p.history {
+			return nil
+		}
 		if title := strings.TrimSpace(u.Title); title != "" {
 			return p.emit("title", title, nil)
 		}
@@ -97,6 +122,41 @@ func (p *Process) flushText() error {
 	return p.emit("assistant", text, map[string]any{"id": id, "type": "agentMessage", "text": text})
 }
 
+// userChunkText is the text of one replayed user message part. Files the user
+// referenced come back as links; they are shown by name, like an @ mention.
+func userChunkText(raw json.RawMessage) string {
+	var c struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+		Name string `json:"name"`
+		URI  string `json:"uri"`
+	}
+	if json.Unmarshal(raw, &c) != nil {
+		return ""
+	}
+	switch {
+	case c.Text != "":
+		return c.Text
+	case c.Type == "resource_link" && c.Name != "":
+		return "@" + c.Name + " "
+	case c.Type == "resource_link" && c.URI != "":
+		return "@" + c.URI + " "
+	}
+	return ""
+}
+
+// flushUser ends the replayed user message being collected.
+func (p *Process) flushUser() error {
+	p.mu.Lock()
+	text := strings.TrimSpace(p.user.String())
+	p.user.Reset()
+	p.mu.Unlock()
+	if text == "" {
+		return nil
+	}
+	return p.emit("user", text, nil)
+}
+
 type toolUpdate struct {
 	ToolCallID string         `json:"toolCallId"`
 	Name       string         `json:"name"`
@@ -104,7 +164,7 @@ type toolUpdate struct {
 	Kind       string         `json:"kind"`
 	Title      string         `json:"title"`
 	Args       map[string]any `json:"args"`
-	RawOutput  map[string]any `json:"rawOutput"`
+	RawOutput  any            `json:"rawOutput"` // an object live, a string when replayed
 	Content    []struct {
 		Content struct {
 			Text string `json:"text"`
@@ -147,8 +207,11 @@ func (p *Process) tool(kind string, raw json.RawMessage) error {
 	}
 	text := strings.Join(parts, "\n")
 	if text == "" {
-		if out, ok := t.RawOutput["output"].(string); ok {
+		switch out := t.RawOutput.(type) {
+		case string:
 			text = out
+		case map[string]any:
+			text, _ = out["output"].(string)
 		}
 	}
 	return p.emit("tool_result", text, map[string]any{"tool_use_id": t.ToolCallID, "content": text, "is_error": t.Status == "failed"})

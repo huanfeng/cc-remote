@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"cc-remote/internal/engine"
 	"net/http"
 
@@ -58,6 +59,17 @@ func nativeProvider(w http.ResponseWriter, r *http.Request) (string, bool) {
 	return p, ok
 }
 
+// listNative is every session the engine's own CLI has stored.
+func (s *Server) listNative(ctx context.Context, provider string) ([]claude.NativeSession, error) {
+	switch provider {
+	case engine.Codex:
+		return s.listCodexNative()
+	case engine.Agy:
+		return s.listAgyNative(ctx)
+	}
+	return claude.ListNative(s.cfg.ClaudeConfigDir)
+}
+
 func requestProvider(w http.ResponseWriter, r *http.Request) (string, bool) {
 	p := r.URL.Query().Get("provider")
 	if p == "" {
@@ -71,8 +83,11 @@ func requestProvider(w http.ResponseWriter, r *http.Request) (string, bool) {
 }
 
 func (s *Server) nativeHistory(r *http.Request, id string) (claude.NativeSession, []claude.Event, error) {
-	if r.URL.Query().Get("provider") == "codex" {
+	switch r.URL.Query().Get("provider") {
+	case engine.Codex:
 		return s.codexNativeHistory(r.Context(), id)
+	case engine.Agy:
+		return s.agyNativeHistory(r.Context(), id)
 	}
 	return claude.NativeHistory(s.cfg.ClaudeConfigDir, id)
 }

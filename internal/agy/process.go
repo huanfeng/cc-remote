@@ -29,6 +29,8 @@ type Process struct {
 	mu               sync.Mutex
 	sessionID        string
 	loading          bool // session/load replays history; drop it
+	history          bool // session/load replays history; keep it as events
+	user             strings.Builder // replayed user message being collected
 	queue            chan string
 	queued           int
 	turn             bool // a prompt is being run or about to be sent

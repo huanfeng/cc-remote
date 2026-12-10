@@ -3,7 +3,7 @@ import { useBackend } from '@/backend/backend';
 import type { NativeSession, Provider } from '@/backend/types';
 
 /**
- * Terminal history for one provider, fetched when shown. The list is stored
+ * Native history for one provider, fetched when shown. The list is stored
  * with the provider it belongs to, so after switching provider the old list is
  * never shown (or clicked) as if it were the new one's.
  */

@@ -273,7 +273,7 @@ func (s *Server) commands(w http.ResponseWriter, r *http.Request) {
 		respond(w, 200, map[string]any{"sendMessage": true})
 		return
 	case "resume":
-		fail(w, 400, l.T("/resume switches sessions in the terminal; on the web, switch from the session list or \"Terminal history\"", "/resume 用于在终端切换会话；网页请从会话列表或「终端历史」切换"))
+		fail(w, 400, l.T("/resume switches sessions in the terminal; on the web, switch from the session list or \"Native history\"", "/resume 用于在终端切换会话；网页请从会话列表或「原生历史」切换"))
 		return
 	default:
 		if !s.nativeCommand(x, name) {

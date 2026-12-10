@@ -106,7 +106,7 @@ ccr ls                # browse recent terminal sessions
 ccr claude resume <id>     # resume a Claude Code session
 ```
 
-`ccr` and `cc-remote` are interchangeable. **Terminal handoff is for Claude Code**. For Codex, create a managed session in the web / desktop client, or import a session from **Terminal history**. Before importing native history, stop the original session in its terminal to avoid running the same session twice.
+`ccr` and `cc-remote` are interchangeable. **Terminal handoff is for Claude Code**. For Codex, create a managed session in the web / desktop client, or import a session from **Native history**. Before importing native history, stop the original session in its terminal to avoid running the same session twice.
 
 ## Connect a phone or another computer
 

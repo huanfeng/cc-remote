@@ -14,7 +14,7 @@ export function sessionPermalink(base: string, hash: string): string | undefined
 }
 
 export function isSessionHash(hash: string): boolean {
-  const match = /^#\/(?:s|native|native-codex)\/([^/?#]+)$/.exec(hash);
+  const match = /^#\/(?:s|native|native-codex|native-agy)\/([^/?#]+)$/.exec(hash);
   if (!match) return false;
   try { return !!decodeURIComponent(match[1]); } catch { return false; }
 }

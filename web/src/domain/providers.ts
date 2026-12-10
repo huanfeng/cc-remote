@@ -30,7 +30,7 @@ export const providerQuery = (path: string, provider: Provider) => provider !== 
 /** What hosts older than the engine registry (no `engines` in /api/info) are known to support. */
 const LEGACY_CAPABILITIES: Record<Provider, EngineCapabilities> = {
   claude: { steer: false, liveConfigure: false, sendNow: true, resumeCreate: true, modeSwitch: true, terminal: true, fork: true, revert: true, nativeHistory: true, suppliers: true, accounts: false },
-  agy: { steer: false, liveConfigure: true, sendNow: false, resumeCreate: false, modeSwitch: false, terminal: false, fork: false, revert: false, nativeHistory: false, suppliers: false, accounts: false },
+  agy: { steer: false, liveConfigure: true, sendNow: false, resumeCreate: false, modeSwitch: false, terminal: false, fork: false, revert: false, nativeHistory: true, suppliers: false, accounts: false },
   codex: { steer: true, liveConfigure: true, sendNow: false, resumeCreate: false, modeSwitch: false, terminal: true, fork: true, revert: true, nativeHistory: true, suppliers: true, accounts: true },
 };
 
@@ -46,7 +46,9 @@ export const providerEfforts = (provider: Provider) => provider === 'codex' ? ['
 export const agyModes = ['default', 'accept-edits', 'auto', 'plan'];
 export const codexPermissions = ['read-only', 'workspace-write', 'danger-full-access'];
 export const dangerousPermission = (mode: string, provider: Provider = 'claude') => provider === 'codex' ? mode === 'danger-full-access' : provider === 'agy' ? mode === 'auto' : ['bypassPermissions', 'dontAsk', 'auto'].includes(mode);
-export const sessionKey = (id: string, native: boolean, provider: Provider = 'claude') => `${native ? provider === 'codex' ? 'native-codex' : 'native' : 'session'}:${id}`;
+/** URL and key segment of a native (CLI-stored) conversation; Claude Code's is the bare `native`. */
+export const nativeRoute = (provider: Provider) => provider === 'claude' ? 'native' : `native-${provider}`;
+export const sessionKey = (id: string, native: boolean, provider: Provider = 'claude') => `${native ? nativeRoute(provider) : 'session'}:${id}`;
 
 export function newSessionBody(provider: Provider, title: string, cwd: string, overrides: { permissionMode: string; model: string; effort: string }, mode: SessionMode, trustFolder: boolean, profileId = ''): NewSessionRequest {
   const session = { title: title.trim(), cwd: cwd.trim(), ...(profileId ? { profileId } : {}) };

@@ -65,7 +65,7 @@ func (s *Server) searchMessages(w http.ResponseWriter, r *http.Request) {
 	phrase := strings.TrimSpace(q.Get("q"))
 	id, native, provider, cwd := q.Get("sessionId"), q.Get("native"), q.Get("provider"), q.Get("cwd")
 	badSearch := func() { fail(w, 400, s.lang(r).T("Invalid search parameters", "无效的搜索参数")) }
-	if phrase == "" || utf8.RuneCountInString(phrase) > 128 || !(native == "" || engine.Caps(native).NativeHistory) || !searchProvider(provider) || native != "" && id == "" {
+	if phrase == "" || utf8.RuneCountInString(phrase) > 128 || !(native == "" || engine.Caps(native).NativeHistory && native != engine.Agy) || !searchProvider(provider) || native != "" && id == "" {
 		badSearch()
 		return
 	}

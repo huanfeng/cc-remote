@@ -25,7 +25,7 @@ const earlierMessages: SessionEvent[] = [
   { seq: 2, kind: 'assistant', text: 'ConPTY 需要 Windows 10 1809 及以上，cc-remote 启动时会检测版本。', createdAt: fx.ago(30 * 60 - 1) },
 ];
 const nativeMessages: SessionEvent[] = [
-  { seq: 1, kind: 'user', text: '（终端历史）这是一段只读记录。', createdAt: fx.ago(300) },
+  { seq: 1, kind: 'user', text: '（原生历史）这是一段只读记录。', createdAt: fx.ago(300) },
   { seq: 2, kind: 'assistant', text: '原生历史会话只能查看；可以**以终端会话继续**，或**导入为托管会话**。', createdAt: fx.ago(299) },
 ];
 
