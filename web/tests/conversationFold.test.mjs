@@ -194,3 +194,10 @@ test('containsCall finds calls in groups and nested subagent transcripts', () =>
   assert.equal(containsCall(items, 'deep'), true);
   assert.equal(containsCall(items, 'nope'), false);
 });
+
+test('thinking summaries are kept and sit before the reply that was streaming', () => {
+  const plain = foldEvents([ev('user', { text: 'hi' }), ev('thinking', { text: 'plan' }), ev('assistant', { text: 'ok' })], false);
+  assert.deepEqual(kinds(plain.events), ['user', 'thinking', 'assistant']);
+  const streamed = foldEvents([ev('assistant_delta', { text: 'o' }), ev('thinking', { text: 'plan' }), ev('assistant', { text: 'ok' })], false);
+  assert.deepEqual(kinds(streamed.events), ['thinking', 'assistant']);
+});

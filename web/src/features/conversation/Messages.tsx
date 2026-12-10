@@ -111,6 +111,25 @@ export function CompactDivider({ event }: { event: TranscriptEvent }) {
   );
 }
 
+/** The model's thinking summary (what the terminal shows with "· summary"): one line, expands to the whole text. */
+export function Thinking({ event }: { event: TranscriptEvent }) {
+  const [open, setOpen] = useState(false);
+  const text = (event.text || '').trim();
+  if (!text) return null;
+  const head = text.replace(/\s+/g, ' ');
+  return (
+    <div className="text-ui-sm text-foreground-subtle">
+      <button type="button" onClick={() => setOpen(v => !v)} aria-expanded={open}
+        className="flex w-full min-w-0 items-start gap-1.5 text-left transition-colors hover:text-foreground">
+        <ChevronRightIcon className={cn('mt-0.5 size-3.5 shrink-0 transition-transform', open && 'rotate-90')} />
+        <span className="shrink-0 font-medium">{t('Thinking', '思考')}</span>
+        {!open && <span className="min-w-0 truncate text-foreground-subtlest">{head}</span>}
+      </button>
+      {open && <Markdown text={text} className="mt-1 ml-5 text-foreground-subtle" />}
+    </div>
+  );
+}
+
 export function Recap({ event }: { event: TranscriptEvent }) {
   const { session } = useConversation();
   const key = `${session.id}:${event.seq}`;
