@@ -56,23 +56,10 @@ func (s *Server) bindCodexThread(ts *terminalSession) {
 }
 
 func (s *Server) tryBindCodexThread(ts *terminalSession) (bool, error) {
-	threads, err := s.listCodexNative()
+	candidates, err := s.codexThreadsSince(ts.cwd, ts.codexAccountID, ts.started.Add(-codexBindSlack))
 	if err != nil {
 		return false, err
 	}
-	var candidates []claude.NativeSession
-	for _, n := range threads {
-		created, err := time.Parse(time.RFC3339Nano, n.CreatedAt)
-		if err != nil || created.Before(ts.started.Add(-codexBindSlack)) {
-			continue
-		}
-		if n.ProfileID != ts.codexAccountID || !channelUUID.MatchString(n.ID) || !sameDirectory(n.Cwd, ts.cwd) {
-			continue
-		}
-		candidates = append(candidates, n)
-	}
-	sort.Slice(candidates, func(i, j int) bool { return candidates[i].CreatedAt < candidates[j].CreatedAt })
-
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.terminals[ts.id] != ts || ts.closing {
@@ -85,29 +72,62 @@ func (s *Server) tryBindCodexThread(ts *terminalSession) (bool, error) {
 	if current.Resume {
 		return true, nil
 	}
-	for _, n := range candidates {
+	n, err := s.bindableThreadLocked(ts.id, ts.cwd, candidates)
+	if err != nil || n == nil {
+		return false, err
+	}
+	if err := s.store.SetClaudeID(ts.id, n.ID); err != nil {
+		return false, err
+	}
+	if err := s.store.SetResume(ts.id); err != nil {
+		return false, err
+	}
+	log.Printf("Codex terminal %s is thread %s", ts.id, n.ID)
+	return true, nil
+}
+
+// codexThreadsSince lists the Codex conversations of a directory created at or
+// after since, oldest first.
+func (s *Server) codexThreadsSince(cwd, accountID string, since time.Time) ([]claude.NativeSession, error) {
+	threads, err := s.listCodexNative()
+	if err != nil {
+		return nil, err
+	}
+	var out []claude.NativeSession
+	for _, n := range threads {
+		created, err := time.Parse(time.RFC3339Nano, n.CreatedAt)
+		if err != nil || created.Before(since) {
+			continue
+		}
+		if n.ProfileID != accountID || !channelUUID.MatchString(n.ID) || !sameDirectory(n.Cwd, cwd) {
+			continue
+		}
+		out = append(out, n)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt < out[j].CreatedAt })
+	return out, nil
+}
+
+// bindableThreadLocked picks the first candidate that no session owns, unless
+// another terminal of the directory without a thread could own it as well.
+// The caller holds s.mu.
+func (s *Server) bindableThreadLocked(self, cwd string, candidates []claude.NativeSession) (*claude.NativeSession, error) {
+	for i := range candidates {
+		n := &candidates[i]
 		if _, err := s.store.FindNative("codex", n.ID); err == nil {
 			continue // already belongs to another session
 		} else if !errors.Is(err, sql.ErrNoRows) {
-			return false, err
+			return nil, err
 		}
-		// Another fresh terminal in this directory could own it as well.
 		for _, other := range s.terminals {
-			if other == ts || !other.codex || other.closing || isDone(other.runner.Done()) || !sameDirectory(other.cwd, ts.cwd) {
+			if other.id == self || !other.codex || other.closing || isDone(other.runner.Done()) || !sameDirectory(other.cwd, cwd) {
 				continue
 			}
 			if o, err := s.store.Get(other.id); err == nil && !o.Resume {
-				return false, nil
+				return nil, nil
 			}
 		}
-		if err := s.store.SetClaudeID(ts.id, n.ID); err != nil {
-			return false, err
-		}
-		if err := s.store.SetResume(ts.id); err != nil {
-			return false, err
-		}
-		log.Printf("Codex terminal %s is thread %s", ts.id, n.ID)
-		return true, nil
+		return n, nil
 	}
-	return false, nil
+	return nil, nil
 }

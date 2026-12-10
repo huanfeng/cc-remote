@@ -133,7 +133,7 @@ func (s *Server) restoreCodexTerminal(x store.Session) error {
 	if s.closing {
 		return errors.New("host is shutting down")
 	}
-	if s.terminals[x.ID] != nil {
+	if ts := s.terminals[x.ID]; ts != nil && !terminalOffline(ts) {
 		return nil // a manual attach or resume already started it
 	}
 	current, err := s.store.Get(x.ID)
