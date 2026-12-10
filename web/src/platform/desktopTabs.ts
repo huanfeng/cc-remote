@@ -6,7 +6,7 @@ import { isUsageHistory } from '@/domain/usageHistoryRoute';
 import { useApp } from '@/store/app';
 import { dismissOverlayShortcut, overlayHistory } from '@/lib/overlayHistory';
 import { useConnection, type Phase } from '@/features/auth/connection';
-import { attentionCounts } from '@/domain/attention';
+import { attentionCounts, runningCount } from '@/domain/attention';
 import { useCompletionRead } from '@/store/completionRead';
 import { hostKey } from '@/lib/hosts';
 
@@ -51,7 +51,7 @@ export function installDesktopTabNavigation() {
     const records = useCompletionRead.getState().records;
     const sessions = app.sessionsLoaded && connection.phase !== 'signed-out' ? app.sessions : [];
     const attention = attentionCounts(sessions, session => records[hostKey(session.id)]);
-    const running = new Set(sessions.filter(session => !session.archived && session.status === 'running').map(session => session.id)).size;
+    const running = runningCount(sessions);
     void emitTo(shell(), DESKTOP_TAB_STATE, {
       label, hash: location.hash, title: document.title, canBack: journal.canBack || overlayHistory().hasOpen, canForward: journal.canForward,
       phase: connection.phase, error: connection.error || connection.offline,

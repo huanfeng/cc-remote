@@ -245,17 +245,12 @@ function SessionList({ query, mobile }: { query: string; mobile: boolean }) {
   const archived = useMemo(() => (query ? [] : conversationOrder(matched.filter(s => s.archived))), [matched, query]);
   const inProgress = useMemo(() => inProgressSessions(ordered), [ordered]);
   const pendingDone = useMemo(() => ordered.filter(s => !s.archived && isCompletionPending(s, records[hostKey(s.id)])), [ordered, records]);
-  // Opening a finished session marks it read and would drop it from "Done" at once,
-  // jumping the list. It stays there, still highlighted, until another session is opened.
+  // Opening a finished session from the "Done" section marks it read and would drop it
+  // from there at once, jumping the list. It stays, still highlighted, until another
+  // session is opened. Opening it from its project list drops it from "Done" right away.
   const [lingerId, setLingerId] = useState<string | null>(null);
   const selectedId = currentKey.startsWith('session:') ? currentKey.slice('session:'.length) : null;
-  useEffect(() => {
-    setLingerId(prev => {
-      if (!selectedId) return null;
-      if (pendingDone.some(s => s.id === selectedId)) return selectedId;
-      return prev === selectedId ? prev : null;
-    });
-  }, [selectedId, pendingDone]);
+  useEffect(() => { setLingerId(prev => (prev && prev === selectedId ? prev : null)); }, [selectedId]);
   const done = useMemo(() => doneSessions(ordered, pendingDone, lingerId), [ordered, pendingDone, lingerId]);
   const isProgressCollapsed = !query && progressCollapsed;
   const hostScope = hostKey('');
@@ -280,8 +275,8 @@ function SessionList({ query, mobile }: { query: string; mobile: boolean }) {
   if (!ordered.length && !archived.length && !shellOnlyProjects.size) {
     return <p className="px-2 py-6 text-center text-ui-sm text-foreground-subtlest">{query ? t('No matching sessions', '没有匹配的会话') : t('No sessions yet', '还没有会话')}</p>;
   }
-  const row = (s: Session, showFolder?: boolean) => (
-    <SessionRow key={s.id} session={s} active={currentKey === `session:${s.id}`} mobile={mobile} showFolder={showFolder} now={now} />
+  const row = (s: Session, showFolder?: boolean, onChosen?: () => void) => (
+    <SessionRow key={s.id} session={s} active={currentKey === `session:${s.id}`} mobile={mobile} showFolder={showFolder} now={now} onChosen={onChosen} />
   );
   const toggleGroup = (key: string, on: boolean) => {
     const next = { ...collapsed };
@@ -320,7 +315,7 @@ function SessionList({ query, mobile }: { query: string; mobile: boolean }) {
             <span>{t('Done', '已完成')} <span className="font-normal">· {t('Unread', '待查看')}</span></span>
             <span className="ml-auto text-ui-xs font-normal">{done.length}</span>
           </button>
-          {(!!query || !doneCollapsed) && <div className="flex flex-col gap-px">{done.map(s => row(s, true))}</div>}
+          {(!!query || !doneCollapsed) && <div className="flex flex-col gap-px">{done.map(s => row(s, true, () => setLingerId(s.id)))}</div>}
         </section>
       )}
       {groups.map(g => {
@@ -506,7 +501,7 @@ function SessionCopyItems({ item: Item, selection, title }: {
   </>;
 }
 
-function SessionRow({ session, active, mobile, showFolder, now }: { session: Session; active: boolean; mobile: boolean; showFolder?: boolean; now: number }) {
+function SessionRow({ session, active, mobile, showFolder, now, onChosen }: { session: Session; active: boolean; mobile: boolean; showFolder?: boolean; now: number; onChosen?: () => void }) {
   const records = useCompletionRead(st => st.records);
   const s = displaySession(session, records[hostKey(session.id)]);
   const backend = useBackend();
@@ -521,7 +516,7 @@ function SessionRow({ session, active, mobile, showFolder, now }: { session: Ses
   const canArchive = hasFeature(info, 'archive');
   const queued = s.queued?.filter(m => !m.sending).length ?? 0;
   const selection = { kind: 'session', id: s.id } as const;
-  const choose = () => select(selection);
+  const choose = () => { onChosen?.(); select(selection); };
   const togglePin = async () => {
     try {
       await backend.patchSession(s.id, { pinned: !s.pinned });
