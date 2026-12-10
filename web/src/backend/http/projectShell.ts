@@ -83,10 +83,13 @@ export class HttpProjectShellStream implements ProjectShellStream {
   private message(data: unknown) {
     if (this.closed) return;
     if (!this.ready) this.lastActivity = Date.now();
-    if (data instanceof ArrayBuffer || ArrayBuffer.isView(data)) {
-      const view = data instanceof ArrayBuffer
-        ? new DataView(data)
-        : new DataView(data.buffer, data.byteOffset, data.byteLength);
+    // Not `instanceof`: on the phone the socket lives in the parent frame, so its ArrayBuffer is
+    // from another realm and would fail the check, leaving the terminal blank.
+    const buffer = Object.prototype.toString.call(data) === '[object ArrayBuffer]';
+    if (buffer || ArrayBuffer.isView(data)) {
+      const view = buffer
+        ? new DataView(data as ArrayBuffer)
+        : new DataView((data as ArrayBufferView).buffer, (data as ArrayBufferView).byteOffset, (data as ArrayBufferView).byteLength);
       if (view.byteLength < 8) return;
       const seq = Number(view.getBigUint64(0));
       if (isSequence(seq)) {

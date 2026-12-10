@@ -20,6 +20,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/components/lib/utils';
 import { basename, dirname, projectRelativeFile, type FileRef } from '@/domain/filePaths';
 import { useIsMobile } from '@/lib/hooks';
+import { MOBILE } from '@/platform/runtime';
 import { t } from '@/lib/i18n';
 import { Markdown, MarkdownFiles } from '@/features/markdown/Markdown';
 import { MarkdownImages, useImageResolver } from '@/features/markdown/images';
@@ -177,8 +178,13 @@ export function FilePane({ sessionId, entry, mobile, initialSource, onBack, onOp
   };
   const download = useCallback(async () => {
     if (!file || saving) return;
-    if (file.url || file.text !== undefined) { save(file, name); return; }
-    if (entry.scope === 'host') return;
+    // The app's WebView cannot save a blob: it is fetched again as a ticket link and handed to the system browser.
+    const viaLink = MOBILE && entry.scope !== 'host';
+    if (!viaLink && (file.url || file.text !== undefined)) { save(file, name); return; }
+    if (entry.scope === 'host') {
+      if (MOBILE) toast(t('Saving host files is not supported in the app yet.', '应用内暂不支持保存主机文件。'), { variant: 'warning' });
+      return;
+    }
     setSaving(true);
     try {
       const link = await backend.fileLink(sessionId, requested, entry.base, entry.scope);
