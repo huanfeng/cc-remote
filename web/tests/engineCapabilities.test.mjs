@@ -67,3 +67,13 @@ test('every engine with native history has its own conversation route', () => {
   assert.equal(sessionKey('x', true, 'agy'), 'native-agy:x');
   assert.equal(sessionKey('x', false, 'agy'), 'session:x');
 });
+
+import { providerQuery as httpProviderQuery } from '../src/backend/http/client.ts';
+
+test('requests name every engine but the default Claude Code', () => {
+  assert.equal(httpProviderQuery('/api/native/sessions', 'claude'), '/api/native/sessions');
+  assert.equal(httpProviderQuery('/api/native/sessions', undefined), '/api/native/sessions');
+  assert.equal(httpProviderQuery('/api/native/sessions', 'codex'), '/api/native/sessions?provider=codex');
+  assert.equal(httpProviderQuery('/api/native/sessions', 'agy'), '/api/native/sessions?provider=agy');
+  assert.equal(httpProviderQuery('/api/models?x=1', 'agy'), '/api/models?x=1&provider=agy');
+});

@@ -143,7 +143,8 @@ export function withQuery(path: string, query: string) {
 
 /** Native and preference endpoints take ?provider=codex; Claude is the default. */
 export function providerQuery(path: string, provider: string | undefined) {
-  return provider === 'codex' ? withQuery(path, 'provider=codex') : path;
+  // Claude Code is the default; every other engine is named.
+  return provider && provider !== 'claude' ? withQuery(path, `provider=${encodeURIComponent(provider)}`) : path;
 }
 
 /** Leaves out the fields that are undefined (the host refuses unknown fields, not missing ones). */
