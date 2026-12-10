@@ -236,7 +236,11 @@ class MobilePlugin(private val activity: Activity) : Plugin(activity) {
             try {
                 reconcile(); check(phase == "ready" || phase == "installer") { "请先完成下载和校验" }
                 val apk = verifiedApk()
-                if (!activity.packageManager.canRequestPackageInstalls()) { launch(invoke, Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)); return@execute }
+                // 未授权“安装未知应用”时先跳授权页；前端在回到前台后会自动重试安装。
+                if (!activity.packageManager.canRequestPackageInstalls()) {
+                    launch(invoke, Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${activity.packageName}")))
+                    return@execute
+                }
                 val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.updates", apk)
                 savePhase("installer")
                 launch(invoke, Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
