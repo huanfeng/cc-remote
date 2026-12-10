@@ -349,6 +349,9 @@ func (s *Server) startCodexTerminalLocked(id, cwd, nativeID, prompt, accountID s
 	}
 	ts := &terminalSession{id: id, codex: true, codexAccountID: accountID, runner: runner, cleaned: make(chan struct{}), cwd: cwd, started: time.Now()}
 	s.terminals[id] = ts
+	if nativeID == "" {
+		go s.bindCodexThread(ts)
+	}
 	s.closers.Add(1)
 	go func() {
 		defer s.closers.Done()
