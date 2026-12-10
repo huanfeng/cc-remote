@@ -171,3 +171,23 @@ func TestProxyableAddresses(t *testing.T) {
 		}
 	}
 }
+
+// A trusted page runs on the host's origin, so its HTTPS target's certificate
+// must verify; a sandboxed page may reach a self-signed one.
+func TestProxyVerifiesCertificatesOnlyForTrustedLinks(t *testing.T) {
+	_, host, _ := setup(t, nil)
+	target := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "secure") }))
+	t.Cleanup(target.Close)
+	for _, c := range []struct {
+		trusted bool
+		status  int
+	}{{false, 200}, {true, 502}} {
+		code, path := makeProxyLink(t, host.URL, target.URL+"/", c.trusted)
+		if code != 200 {
+			t.Fatalf("link %d %s", code, path)
+		}
+		if resp, body := fetchNoAuth(t, host.URL+path); resp.StatusCode != c.status {
+			t.Errorf("trusted=%v: status %d, want %d (%s)", c.trusted, resp.StatusCode, c.status, body)
+		}
+	}
+}

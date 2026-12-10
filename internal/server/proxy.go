@@ -122,10 +122,15 @@ func (s *Server) ownPort(port string) bool {
 	return false
 }
 
-func (s *Server) proxyTransport() *http.Transport {
+// proxyTransport dials only allowed addresses. Certificates are verified for
+// trusted links, whose pages run on the host's own origin and can read the
+// access token, so a forged server must not be able to feed them script.
+// Sandboxed pages have an opaque origin, so they may reach internal services
+// that use self-signed certificates.
+func (s *Server) proxyTransport(trusted bool) *http.Transport {
 	return &http.Transport{
 		Proxy:               nil,
-		TLSClientConfig:     &tls.Config{InsecureSkipVerify: true}, // internal services often use self-signed certificates
+		TLSClientConfig:     &tls.Config{InsecureSkipVerify: !trusted},
 		MaxIdleConnsPerHost: 4,
 		IdleConnTimeout:     30 * time.Second,
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -271,7 +276,7 @@ func (s *Server) proxyPage(w http.ResponseWriter, r *http.Request) {
 	}
 	prefix := "/p/" + id
 	proxy := &httputil.ReverseProxy{
-		Transport: s.proxyTransport(),
+		Transport: s.proxyTransport(link.trusted),
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			out := pr.Out
 			out.URL.Scheme, out.URL.Host = link.origin.Scheme, link.origin.Host
