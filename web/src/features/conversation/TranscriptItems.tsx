@@ -10,7 +10,7 @@ import { useWholeCall } from '@/features/requests/wholeCall';
 import { findPlan } from '@/domain/planSource';
 import { useTranscripts } from '@/store/transcripts';
 import { useConversation } from './context';
-import { AssistantMessage, CompactDivider, ErrorCallout, Recap, TeammateMessage, UserMessage } from './Messages';
+import { AssistantMessage, CompactDivider, ErrorCallout, Recap, TeammateMessage, Thinking, UserMessage } from './Messages';
 import { ToolGroup } from './tools/ToolGroup';
 import { AgentCard } from './AgentCard';
 import { CodexStatusCard } from './CodexCards';
@@ -48,6 +48,7 @@ const Item = memo(function Item({ item, nested }: { item: TranscriptItem; nested
       switch (e.kind) {
         case 'user': return <UserMessage event={e} nested={nested} />;
         case 'assistant': return <AssistantMessage event={e} nested={nested} streaming={!nested && e.seq === streamingSeq} opener={!nested && openers.has(item.key)} />;
+        case 'thinking': return <Thinking event={e} />;
         case 'error': return <ErrorCallout event={e} />;
         case 'compact': return <CompactDivider event={e} />;
         case 'recap': return <Recap event={e} />;

@@ -325,17 +325,24 @@ func contentEvents(raw json.RawMessage, role string) []Event {
 	}
 	var blocks []struct {
 		Type    string          `json:"type"`
-		Text    string          `json:"text"`
-		Content json.RawMessage `json:"content"`
+		Text     string          `json:"text"`
+		Thinking string          `json:"thinking"`
+		Content  json.RawMessage `json:"content"`
 	}
 	var originals []json.RawMessage
 	if json.Unmarshal(raw, &blocks) != nil || json.Unmarshal(raw, &originals) != nil {
 		return nil
 	}
-	var out []Event
+	var out, thoughts []Event
 	var text strings.Builder
 	for i, b := range blocks {
 		switch b.Type {
+		case "thinking":
+			// The terminal shows the thinking summary; redacted or empty blocks carry no text.
+			// The payload is left out: it holds an opaque signature, not worth storing.
+			if role == "assistant" && strings.TrimSpace(b.Thinking) != "" {
+				thoughts = append(thoughts, Event{Kind: "thinking", Text: strings.TrimSpace(b.Thinking)})
+			}
 		case "text":
 			text.WriteString(b.Text)
 		case "tool_use":
@@ -351,7 +358,8 @@ func contentEvents(raw json.RawMessage, role string) []Event {
 	if text.Len() > 0 {
 		out = append([]Event{{Kind: role, Text: text.String()}}, out...)
 	}
-	return out
+	// Thinking comes first in a message, as in the model's output.
+	return append(thoughts, out...)
 }
 
 // OAuthEnvKey marks an overlay profile: it carries a Claude Code OAuth token

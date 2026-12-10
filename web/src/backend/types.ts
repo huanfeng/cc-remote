@@ -227,7 +227,7 @@ export interface NativeSession {
 }
 
 export type EventKind =
-  | 'user' | 'assistant' | 'assistant_delta' | 'tool' | 'tool_result' | 'error' | 'compact'
+  | 'user' | 'assistant' | 'assistant_delta' | 'thinking' | 'tool' | 'tool_result' | 'error' | 'compact'
   | 'recap' | 'teammate' | 'status' | 'result' | 'session' | 'interaction';
 
 export interface SessionEvent {

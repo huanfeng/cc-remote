@@ -25,7 +25,7 @@ export function teammateEvents(event: TranscriptEvent): TranscriptEvent[] {
   });
 }
 
-const KEPT = new Set(['user', 'tool', 'tool_result', 'error', 'compact', 'recap', 'teammate']);
+const KEPT = new Set(['user', 'thinking', 'tool', 'tool_result', 'error', 'compact', 'recap', 'teammate']);
 const ENDS_STREAM = new Set(['user', 'result', 'error', 'compact', 'recap']);
 
 export interface Folded {
@@ -57,6 +57,11 @@ export function foldEvents(raw: readonly TranscriptEvent[], running: boolean): F
     if (event.kind === 'assistant_delta') {
       if (!stream) { stream = { ...event, kind: 'assistant', text: '' }; items.push(stream); }
       stream.text = (stream.text || '') + (event.text || '');
+      continue;
+    }
+    if (event.kind === 'thinking' && stream) {
+      // The final message lists its thinking first, but its text has been streaming already.
+      items.splice(items.indexOf(stream), 0, event);
       continue;
     }
     if (event.kind === 'assistant') {
