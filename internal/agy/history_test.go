@@ -3,6 +3,7 @@ package agy
 import (
 	"context"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -25,7 +26,8 @@ func TestListSortsAndNormalizesDirectories(t *testing.T) {
 	if len(list) != 2 || list[0].ID != "new" || list[1].ID != "old" {
 		t.Fatalf("not newest first: %+v", list)
 	}
-	if list[0].Cwd == "" || strings.HasPrefix(list[1].Cwd, "/C:") || !strings.HasPrefix(list[1].Cwd, "C:") && !strings.Contains(list[1].Cwd, "work") {
+	// agy reports a Windows directory as /C:/work/old; only Windows strips the leading slash.
+	if list[0].Cwd == "" || runtime.GOOS == "windows" && (strings.HasPrefix(list[1].Cwd, "/C:") || !strings.HasPrefix(list[1].Cwd, "C:")) {
 		t.Fatalf("directory not normalized: %q", list[1].Cwd)
 	}
 	if list[0].Stamp() == "" {
