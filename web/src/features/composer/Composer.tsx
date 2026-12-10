@@ -313,7 +313,8 @@ export function Composer({ session, transcript, mobile, referenceTarget, quoteTa
         const model = session.mode === 'terminal' ? modelArgument(body) : undefined;
         if (model && !(await confirmModel(session, model))) return;
         const result = await backend.runCommand(id, body);
-        if (result.sendMessage) await backend.send(id, { text: body, ...sendIdBody(id, body) });
+        // Commands that go to the agent (/compact, skills, ...) queue like any message: they must not jump ahead of queued work.
+        if (result.sendMessage) await backend.send(id, { text: body, ...deferBody, ...sendIdBody(id, body) });
         sendIds.clear(id);
         finishSend(body, []);
         if (result.openSettings) openSurface({ type: 'settings' });
