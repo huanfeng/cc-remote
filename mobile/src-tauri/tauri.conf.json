@@ -13,7 +13,7 @@
     "windows": [{ "label": "main", "title": "CC Remote", "width": 420, "height": 850 }],
     "security": {
       "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src ipc: http://ipc.localhost; frame-src 'self'; frame-ancestors 'self'; worker-src 'self' blob:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'",
-      "capabilities": [{ "identifier": "mobile-main", "windows": ["main"], "permissions": ["core:default", "mobile:default", "opener:allow-open-url"] }]
+      "capabilities": [{ "identifier": "mobile-main", "windows": ["main"], "permissions": ["core:default", "mobile:default", "opener:allow-open-url", "opener:allow-default-urls"] }]
     }
   },
   "bundle": { "active": true, "android": { "minSdkVersion": 29 }, "icon": ["../../desktop/src-tauri/icons/icon.png"] }
