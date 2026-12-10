@@ -181,6 +181,16 @@ func (s *Server) proxyLinkAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// A trusted page runs on the host's own origin and can read the access token. Over cleartext
+	// HTTP anyone on the path could inject script into it, so only a loopback target (which never
+	// leaves this machine) or an HTTPS one, whose certificate is checked, may be trusted.
+	if req.Trusted && u.Scheme == "http" {
+		ip, err := netip.ParseAddr(host)
+		if !(strings.EqualFold(host, "localhost") || err == nil && ip.IsLoopback()) {
+			fail(w, 400, l.T("A trusted site must use https (or be on this host). Open it without trust, or use https.", "信任的站点必须使用 https（或位于宿主本机）。请不选信任打开，或改用 https。"))
+			return
+		}
+	}
 	port := u.Port()
 	if port == "" {
 		port = map[string]string{"http": "80", "https": "443"}[u.Scheme]

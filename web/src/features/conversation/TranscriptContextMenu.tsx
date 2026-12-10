@@ -7,7 +7,7 @@ import { conversationLink, markdownLink, type ConversationLink } from '@/domain/
 import { browserSessionBase, browserSessionUrl } from '@/lib/sessionLinks';
 import { t } from '@/lib/i18n';
 import { useBackend } from '@/backend/backend';
-import { isNetworkLocalHost } from '@/domain/hostLinks';
+import { isLoopbackHost, isNetworkLocalHost } from '@/domain/hostLinks';
 import { openLink } from '@/lib/openLink';
 import { hasFeature, parseHash, select, useApp } from '@/store/app';
 import type { FileReference } from '@/features/files/fileReference';
@@ -56,6 +56,11 @@ function hostLocal(link: { kind: string; value: string }): boolean {
   try { const url = new URL(link.value); return /^https?:$/.test(url.protocol) && isNetworkLocalHost(url.hostname); } catch { return false; }
 }
 
+/** A trusted page shares the app's origin: only over https, or on the host itself. */
+function canTrust(value: string): boolean {
+  try { const url = new URL(value); return url.protocol === 'https:' || isLoopbackHost(url.hostname); } catch { return false; }
+}
+
 function LinkContextItems({ anchor, link, quote, referenceFile }: Omit<MenuTarget, 'selection'> & PromptActions) {
   const { session, native } = useConversation();
   const backend = useBackend();
@@ -88,7 +93,7 @@ function LinkContextItems({ anchor, link, quote, referenceFile }: Omit<MenuTarge
         : link.kind === 'session' ? t('Open session in browser', '在浏览器打开会话') : t('Open link', '打开链接')}</ContextMenuItem>}
       {hostLocal(link) && backend.createProxyLink && <>
         <ContextMenuItem onSelect={() => void openLink(backend, link.value, 'proxy')}><Server />{t('Open through the host', '经宿主反代打开')}</ContextMenuItem>
-        <ContextMenuItem onSelect={() => void openLink(backend, link.value, 'trusted')}><ShieldCheck />{t('Open through the host (trusted site)', '经宿主反代打开（信任此站点）')}</ContextMenuItem>
+        {canTrust(link.value) && <ContextMenuItem onSelect={() => void openLink(backend, link.value, 'trusted')}><ShieldCheck />{t('Open through the host (trusted site)', '经宿主反代打开（信任此站点）')}</ContextMenuItem>}
         <ContextMenuItem onSelect={() => void openLink(backend, link.value, 'direct')}><ExternalLink />{t('Open directly', '直接打开')}</ContextMenuItem>
       </>}
       {link.kind === 'session' && <ContextMenuItem onSelect={() => {
