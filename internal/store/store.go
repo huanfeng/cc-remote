@@ -435,6 +435,13 @@ func (s *Store) SetClaudeID(id, claudeID string) error {
 	return err
 }
 
+// ForgetTerminalThread detaches a terminal session from a thread that no
+// longer exists: it starts over as an unverified, fresh terminal.
+func (s *Store) ForgetTerminalThread(id string) error {
+	_, err := s.db.Exec(`UPDATE sessions SET claude_id=?,resume=0 WHERE id=? AND mode='terminal'`, ID(), id)
+	return err
+}
+
 // SetClaudeArgs stores the Claude Code options a terminal session starts with.
 func (s *Store) SetClaudeArgs(id string, args []string) error {
 	if args == nil {

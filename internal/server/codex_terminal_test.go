@@ -146,9 +146,6 @@ func TestCodexTerminalLaunchDetachAndResume(t *testing.T) {
 		defer s.mu.Unlock()
 		return s.terminals[fresh.ID] == nil
 	})
-	if code, b := call(t, server.URL, http.MethodPost, "/api/terminals/"+fresh.ID+"/ticket", nil); code != 409 || !strings.Contains(string(b), "resume it from native history") {
-		t.Fatalf("offline Codex terminal ticket: %d %s", code, b)
-	}
 	ws := "ws" + strings.TrimPrefix(server.URL, "http") + "/api/terminals/" + fresh.ID + "/stream?attach=1"
 	if c, resp, err := websocket.Dial(ctx, ws, &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + testToken}}}); err == nil {
 		c.CloseNow()
@@ -156,6 +153,22 @@ func TestCodexTerminalLaunchDetachAndResume(t *testing.T) {
 	} else if resp == nil || resp.StatusCode != 409 {
 		t.Fatalf("offline attach: %v", err)
 	}
+	// Connecting from the web is asking to use the terminal again: a terminal
+	// that never learned its thread still starts a fresh TUI, so it is not lost.
+	if code, b := call(t, server.URL, http.MethodPost, "/api/terminals/"+fresh.ID+"/ticket", nil); code != 200 {
+		t.Fatalf("offline Codex terminal ticket: %d %s", code, b)
+	}
+	if again := launch([]string{"--no-daemon", "-m=my model"}); again == pid {
+		t.Fatal("reconnect did not start a new Codex process")
+	}
+	if code, b := call(t, server.URL, http.MethodPost, "/api/sessions/"+fresh.ID+"/exit", nil); code != 200 {
+		t.Fatalf("exit the restarted Codex terminal: %d %s", code, b)
+	}
+	awaitLong(t, func() string { return fresh.ID }, func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.terminals[fresh.ID] == nil
+	})
 	code, raw = post(map[string]any{"resume": strings.ToUpper(id), "codexArgs": []string{"-m", "my model"}})
 	var resumed store.Session
 	if code != 201 || json.Unmarshal(raw, &resumed) != nil || !resumed.Online || resumed.ClaudeSessionID != "" {

@@ -359,7 +359,9 @@ func (s *Server) startCodexTerminalLocked(id, cwd, nativeID, prompt, accountID s
 		defer close(ts.cleaned)
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		delete(s.terminals, id)
+		if s.terminals[id] == ts { // a restart may already have replaced it
+			delete(s.terminals, id)
+		}
 		if !ts.closing {
 			log.Printf("Codex terminal %s exited (process error: %v)", id, runner.Err())
 			if err := runner.Err(); err != nil {
@@ -368,4 +370,79 @@ func (s *Server) startCodexTerminalLocked(id, cwd, nativeID, prompt, accountID s
 		}
 	}()
 	return nil
+}
+
+// relaunchCodexTerminal starts the Codex TUI of an offline terminal session
+// again. With a verified thread it resumes it; without one (a new terminal
+// that never got a thread, or one whose thread was deleted) it starts a fresh
+// TUI in the same directory with the same options, so the session stays usable.
+func (s *Server) relaunchCodexTerminal(x store.Session) error {
+	if x.Archived {
+		return i18n.Errorf("Restore this session before opening its terminal", "请先取消归档，再打开终端")
+	}
+	if x.Resume && channelUUID.MatchString(x.ClaudeSessionID) {
+		err := s.restoreCodexTerminal(x)
+		if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		log.Printf("Codex terminal %s: thread %s is gone, starting a new one", x.ID, x.ClaudeSessionID)
+		if err := s.store.ForgetTerminalThread(x.ID); err != nil {
+			return err
+		}
+	}
+	if !x.Resume {
+		// A terminal whose thread was never learned (it ran before the host
+		// could tell) may still have one: the first conversation created in its
+		// directory since the session began.
+		account := ""
+		if isCodexAccountID(x.ProfileID) {
+			account = x.ProfileID
+		}
+		created, _ := time.Parse(time.RFC3339Nano, x.CreatedAt)
+		if threads, err := s.codexThreadsSince(x.Cwd, account, created); err == nil && !created.IsZero() {
+			s.mu.Lock()
+			if n, err := s.bindableThreadLocked(x.ID, x.Cwd, threads); err == nil && n != nil {
+				if s.store.SetClaudeID(x.ID, n.ID) == nil && s.store.SetResume(x.ID) == nil {
+					x.ClaudeSessionID, x.Resume = n.ID, true
+				}
+			}
+			s.mu.Unlock()
+			if x.Resume {
+				if err := s.restoreCodexTerminal(x); !errors.Is(err, os.ErrNotExist) {
+					return err
+				}
+				if err := s.store.ForgetTerminalThread(x.ID); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closing {
+		return i18n.Errorf("The host is shutting down", "宿主正在关闭")
+	}
+	if ts := s.terminals[x.ID]; ts != nil && !terminalOffline(ts) {
+		return nil
+	}
+	current, err := s.store.Get(x.ID)
+	if err != nil {
+		return err
+	}
+	if current.Archived || current.Mode != "terminal" {
+		return errors.New("saved terminal changed during restart")
+	}
+	cwd, err := validateCwd(i18n.Current(), current.Cwd)
+	if err != nil {
+		return err
+	}
+	args, err := codexTerminalArgs(current.ClaudeArgs)
+	if err != nil {
+		return err
+	}
+	launch, err := s.codexTerminalLaunchOptions(current, args)
+	if err != nil {
+		return err
+	}
+	return s.startCodexTerminalLocked(current.ID, cwd, "", "", launch.accountID, launch.args, launch.env)
 }

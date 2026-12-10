@@ -1308,8 +1308,12 @@ func (s *Server) terminalTicket(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if offline {
-			s.failTerminalOffline(w, r)
-			return
+			// Connecting is the user asking to use this terminal again: start
+			// Codex, resuming its thread when there is one.
+			if err := s.relaunchCodexTerminal(x); err != nil {
+				fail(w, http.StatusConflict, s.lang(r).T("Could not start Codex again: ", "无法重新启动 Codex：")+err.Error())
+				return
+			}
 		}
 	}
 	ticket := s.streamTickets.add(downloadTicket{session: x.ID, expires: time.Now().Add(streamTicketTTL)})
