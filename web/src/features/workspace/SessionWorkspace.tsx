@@ -39,9 +39,9 @@ function ManagedWorkspace({ session, mobile }: { session: Session; mobile: boole
   const key = selectionKey({ kind: 'session', id: session.id });
   const codexTerminal = session.mode === 'terminal' && session.provider === 'codex';
   const supportsCodexHistory = useApp(s => hasFeature(s.info, 'codex-terminal'));
-  // A terminal that already knows its thread opens on the conversation; a fresh one
-  // starts on the terminal, where the first message creates the thread.
-  const [showCodexHistory, setShowCodexHistory] = useState(() => !!session.codexLaunchThreadId);
+  // A running terminal opens on the conversation, fresh or not: the first message can
+  // be sent from the composer, which matters most on a phone.
+  const [showCodexHistory, setShowCodexHistory] = useState(() => !!session.codexLaunchThreadId || session.online !== false);
   const [historyThread, setHistoryThread] = useState<string>();
   const codexHistory = codexTerminal && supportsCodexHistory && showCodexHistory;
   const codexThread = historyThread ?? session.codexLaunchThreadId;
@@ -52,7 +52,9 @@ function ManagedWorkspace({ session, mobile }: { session: Session; mobile: boole
   const terminalView = session.mode === 'terminal' && (codexTerminal ? !codexHistory : preferTerminal);
   // Messages go to the terminal's own thread, not to a thread picked only for viewing.
   const codexOwnThread = !!codexThread && codexThread === session.codexLaunchThreadId;
-  const composerVisible = !terminalView && (!codexTerminal || (codexHistory && codexOwnThread));
+  // A terminal without a thread yet is its own: the first message creates it.
+  const codexFresh = !codexThread && session.online !== false;
+  const composerVisible = !terminalView && (!codexTerminal || (codexHistory && (codexOwnThread || codexFresh)));
   const referenceTarget = useRef<((reference: FileReference) => void) | null>(null);
   const quoteTarget = useRef<((text: string) => void) | null>(null);
   const referenceFile = useCallback((reference: FileReference) => referenceTarget.current?.(reference), []);
@@ -75,7 +77,7 @@ function ManagedWorkspace({ session, mobile }: { session: Session; mobile: boole
             <TerminalView session={session} mobile={mobile} />
           ) : codexHistory ? (
             <CodexTerminalHistory session={session} mobile={mobile} thread={codexThread} tkey={codexKey} transcript={codexTranscript}
-              own={codexOwnThread} onSelectThread={setHistoryThread}
+              own={codexOwnThread || codexFresh} onSelectThread={setHistoryThread}
               onResume={() => setShowCodexHistory(false)} />
           ) : (
             <ConversationView tkey={key} session={session} transcript={transcript} mobile={mobile} quote={quote} referenceFile={referenceFile} />

@@ -86,8 +86,8 @@ export function CodexTerminalHistory({ session, mobile, thread, tkey: key, trans
           </DialogContent>
         </Dialog>
       </div>
-      {threadId && (!transcript.error || transcript.loaded) ? (
-        <ConversationView key={key} tkey={key} session={view} liveTerminal={own}
+      {(threadId || own) && (!transcript.error || transcript.loaded) ? (
+        <ConversationView key={key || session.id} tkey={key || `codex-new:${session.id}`} session={view} liveTerminal={own}
           transcript={transcript} native="codex" mobile={mobile} />
       ) : (
         <div role="status" className="flex flex-1 items-center justify-center px-6 text-center text-ui-base text-foreground-subtle">
