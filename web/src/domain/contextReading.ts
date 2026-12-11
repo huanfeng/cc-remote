@@ -2,7 +2,9 @@ import { readCodexUsage, type CodexEvent, type TokenCounts } from './codexStatus
 import type { Provider } from './providers.ts';
 
 type ContextLive = { contextTokens?: number; contextSize?: number; contextPercent?: number };
-export type ContextReading = { percent?: number; tokens?: number; capacity?: number; total?: TokenCounts; last?: TokenCounts };
+export type ContextReading = { percent?: number; tokens?: number; capacity?: number; total?: TokenCounts; last?: TokenCounts;
+  /** Claude measures the percentage against its auto-compact window when that is smaller than the model's; inferred from the two readings. */
+  compactWindow?: number };
 const count = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 
 const num = (value: unknown): number => (count(value) ? value : 0);
@@ -55,5 +57,26 @@ export function contextReading(provider: Provider, live?: ContextLive, events: r
   }
   const capacity = live?.contextSize, tokens = live?.contextTokens, percent = live?.contextPercent;
   if (!count(capacity) || capacity === 0 || !count(tokens)) return provider === 'claude' ? claudeResultContext(events) : {};
-  return { capacity, tokens, percent: typeof percent === 'number' && Number.isFinite(percent) && percent >= 0 ? Math.min(100, percent) : Math.min(100, tokens / capacity * 100) };
+  const reported = typeof percent === 'number' && Number.isFinite(percent) && percent >= 0;
+  const reading: ContextReading = { capacity, tokens, percent: reported ? Math.min(100, percent) : Math.min(100, tokens / capacity * 100) };
+  const window = compactWindow(tokens, capacity, reported ? percent : undefined);
+  return window ? { ...reading, compactWindow: window } : reading;
+}
+
+/** The window a reported percentage was measured against, when it is clearly not the model's: tokens / percent, to two significant digits. */
+export function compactWindow(tokens: number, capacity: number, percent?: number): number | undefined {
+  if (percent === undefined || percent < 5 || percent > 100 || tokens <= 0) return undefined;
+  const implied = tokens * 100 / percent;
+  if (implied > capacity * 0.9) return undefined;
+  const digits = 10 ** (Math.floor(Math.log10(implied)) - 1);
+  return Math.round(implied / digits) * digits;
+}
+
+/** 363312 → 363K, 1000000 → 1M; the exact count belongs in a tooltip. */
+export function formatTokens(value: number): string {
+  const trim = (n: number, digits: number) => String(Number(n.toFixed(digits)));
+  if (value >= 1_000_000) return trim(value / 1_000_000, 2) + 'M';
+  if (value >= 100_000) return Math.round(value / 1000) + 'K';
+  if (value >= 1000) return trim(value / 1000, 1) + 'K';
+  return String(value);
 }

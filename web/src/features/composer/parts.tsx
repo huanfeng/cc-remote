@@ -9,7 +9,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/components/lib/utils';
 import type { Attachment, PendingMessage } from '@/backend/types';
 import { useAssetUrl } from '@/backend/backend';
-import type { ContextReading } from '@/domain/contextReading';
+import { formatTokens, type ContextReading } from '@/domain/contextReading';
 import type { Provider } from '@/domain/providers';
 import { locale, t } from '@/lib/i18n';
 import { formatBytes } from './composerLogic';
@@ -290,7 +290,7 @@ export function ContextRing({ reading, provider, mobile }: { reading: ContextRea
   const warn = known && reading.percent! >= 80;
   const critical = known && reading.percent! >= 95;
   const tone = critical ? 'destructive' : warn ? 'warning' : undefined;
-  const n = (v?: number) => (v === undefined ? t('Not reported', '未报告') : v.toLocaleString(locale));
+  const n = (v?: number) => (v === undefined ? t('Not reported', '未报告') : <span title={v.toLocaleString(locale)}>{formatTokens(v)}</span>);
   // A data ring, not a spinner: a full track always, and the used share drawn
   // from 12 o'clock. Without a reading only the track shows.
   const r = 7, c = 2 * Math.PI * r;
@@ -327,6 +327,12 @@ export function ContextRing({ reading, provider, mobile }: { reading: ContextRea
         <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 text-ui-sm">
           <dt className="text-foreground-subtle">{t('Tokens', 'Token')}</dt><dd className="text-right tabular-nums">{n(reading.tokens)}</dd>
           <dt className="text-foreground-subtle">{t('Capacity', '容量')}</dt><dd className="text-right tabular-nums">{n(reading.capacity)}</dd>
+          {reading.compactWindow && (
+            <>
+              <dt className="text-foreground-subtle" title={t('Estimated from the reported percentage; the percentage is measured against this window.', '由上报的百分比推算；百分比按此窗口计算。')}>{t('Compact window', '压缩窗口')}</dt>
+              <dd className="text-right tabular-nums">≈{n(reading.compactWindow)}</dd>
+            </>
+          )}
           {reading.total && (
             <>
               <dt className="text-foreground-subtle">{t('Session total', '会话累计')}</dt><dd className="text-right tabular-nums">{n(reading.total.totalTokens)}</dd>

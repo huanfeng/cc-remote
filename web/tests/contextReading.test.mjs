@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { contextReading } from '../src/domain/contextReading.ts';
+import { contextReading, formatTokens } from '../src/domain/contextReading.ts';
 
 const result = (seq, usage, modelUsage) => ({ seq, kind: 'result', payload: { usage, modelUsage } });
 const call = (input, create, read) => ({ input_tokens: input, cache_creation_input_tokens: create, cache_read_input_tokens: read });
@@ -52,4 +52,16 @@ test('/clear drops the earlier Codex usage reading', () => {
 test('/clear resets the Claude reading until the next answer', () => {
   const big = result(1, { ...call(0, 0, 0), iterations: [call(1, 0, 180000)] }, { m: { contextWindow: 200000 } });
   assert.deepEqual(contextReading('claude', undefined, [big, { seq: 2, kind: 'compact', payload: { clear: true } }]), {});
+});
+
+test('a percentage measured against a smaller compact window is explained', () => {
+  const r = contextReading('claude', { contextTokens: 363312, contextSize: 1000000, contextPercent: 91 });
+  assert.equal(r.percent, 91);
+  assert.equal(r.compactWindow, 400000);
+  // A percentage that agrees with tokens / capacity needs no explanation.
+  assert.equal(contextReading('claude', { contextTokens: 363312, contextSize: 1000000, contextPercent: 36 }).compactWindow, undefined);
+});
+
+test('token counts are shortened', () => {
+  assert.deepEqual([363312, 1000000, 1250000, 12345, 999, 100000].map(formatTokens), ['363K', '1M', '1.25M', '12.3K', '999', '100K']);
 });
