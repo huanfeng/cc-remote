@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -145,4 +146,17 @@ func applyLive(live *NativeLive, line []byte) {
 			}
 		}
 	}
+}
+
+// NativeTitle is the name Codex gives a recorded thread, empty when it has none yet.
+func NativeTitle(configDir, id string) string {
+	if !nativeUUID.MatchString(id) {
+		return ""
+	}
+	root, err := nativeRoot(configDir)
+	if err != nil {
+		return ""
+	}
+	defer root.Close()
+	return nativeTitles(root)[strings.ToLower(id)]
 }

@@ -1,6 +1,8 @@
 package codex
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -36,5 +38,20 @@ func TestReadNativeLive(t *testing.T) {
 	live, _ = readNativeLive(strings.NewReader(strings.Join(lines, "\n")), 0)
 	if live.Running {
 		t.Fatal("an aborted turn must not stay running")
+	}
+}
+
+func TestNativeTitleReadsTheSessionIndex(t *testing.T) {
+	dir := t.TempDir()
+	id := "019d2db7-5dbd-71f1-9707-c010dda2214c"
+	index := `{"id":"` + id + `","thread_name":"  Fix the build  "}` + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "session_index.jsonl"), []byte(index), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := NativeTitle(dir, strings.ToUpper(id)); got != "Fix the build" {
+		t.Fatalf("title = %q", got)
+	}
+	if got := NativeTitle(dir, "019d2db7-5dbd-71f1-9707-000000000000"); got != "" {
+		t.Fatalf("unknown thread title = %q", got)
 	}
 }

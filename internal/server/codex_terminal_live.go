@@ -15,12 +15,16 @@ import (
 // codexLiveEvery is how often a Codex terminal's rollout is read for status.
 var codexLiveEvery = time.Second
 
+// codexTitleEvery is how many status reads pass between title lookups.
+const codexTitleEvery = 5
+
 // watchCodexLive keeps ts.codexLive current. A Codex terminal has no hooks, so
 // the rollout the TUI appends to is the only structured source of its state.
 func (s *Server) watchCodexLive(ts *terminalSession) {
 	tick := time.NewTicker(codexLiveEvery)
 	defer tick.Stop()
 	var thread, dir string
+	var ticks int
 	for {
 		select {
 		case <-ts.runner.Done():
@@ -48,6 +52,20 @@ func (s *Server) watchCodexLive(ts *terminalSession) {
 			dir = "" // the thread may have moved; look again next time
 			continue
 		}
+		// Codex names the thread itself after the first message; follow it the
+		// way a Claude terminal follows its hook title. Renames are rare.
+		if ticks%codexTitleEvery == 0 {
+			if title := codex.NativeTitle(dir, thread); title != "" {
+				s.mu.Lock()
+				if x.Title != title {
+					if err := s.store.SetTitle(ts.id, title); err != nil {
+						log.Printf("Codex terminal %s title: %v", ts.id, err)
+					}
+				}
+				s.mu.Unlock()
+			}
+		}
+		ticks++
 		s.mu.Lock()
 		ts.codexLive = &live
 		ts.pruneCodexSendingLocked()
