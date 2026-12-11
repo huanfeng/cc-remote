@@ -129,7 +129,13 @@ export function foldCodexActivityEvents<T extends CodexEvent>(events: readonly T
  */
 export function readCodexUsage(events: readonly CodexEvent[], threadId?: string): CodexUsage | undefined {
   let latest: CodexEvent | undefined;
+  // /clear starts a new native thread: readings from before it describe a context that is gone.
+  let cleared = -1;
   for (const event of events) {
+    if (event.kind === 'compact' && record(event.payload) && event.payload.clear === true) cleared = Math.max(cleared, event.seq);
+  }
+  for (const event of events) {
+    if (event.seq < cleared) continue;
     if (event.kind !== 'status' || !record(event.payload) || !owns(event.payload, 'tokenUsage')) continue;
     if (threadId !== undefined && event.payload.threadId !== threadId) continue;
     if (!latest || event.seq >= latest.seq) latest = event;

@@ -252,6 +252,23 @@ func (s *Server) processEvent(rt *sessionRuntime, e claude.Event) error {
 		}
 		s.mu.Unlock()
 	}
+	if rt.provider == engine.Claude && e.Kind == "session" {
+		// Claude reports the model it resolved at start; nothing else in init is
+		// a setting the web can compare against.
+		var init struct {
+			Model string `json:"model"`
+		}
+		if json.Unmarshal(e.Payload, &init) == nil && init.Model != "" {
+			s.mu.Lock()
+			if s.procs[rt.id] == rt && !rt.stopping {
+				if rt.live == nil {
+					rt.live = &store.LiveStatus{}
+				}
+				rt.live.ModelID = init.Model
+			}
+			s.mu.Unlock()
+		}
+	}
 	if e.Kind == "session" {
 		var native struct {
 			SessionID string `json:"session_id"`
