@@ -207,3 +207,19 @@ func TestTrustedProxyNeedsHTTPSOrLoopback(t *testing.T) {
 		}
 	}
 }
+
+// "localhost" can resolve to ::1 first while the dev server listens on IPv4 only; the proxy
+// must fall back to the next address instead of failing on the first.
+func TestProxyFallsBackToTheNextAddressOfAName(t *testing.T) {
+	_, host, _ := setup(t, nil)
+	target := proxyTarget(t) // httptest listens on 127.0.0.1 only
+	port := target.URL[strings.LastIndex(target.URL, ":")+1:]
+	code, path := makeProxyLink(t, host.URL, "http://localhost:"+port+"/echo", false)
+	if code != 200 {
+		t.Fatalf("link %d %s", code, path)
+	}
+	resp, body := fetchNoAuth(t, host.URL+path)
+	if resp.StatusCode != 200 {
+		t.Fatalf("proxied page %d %s", resp.StatusCode, body)
+	}
+}

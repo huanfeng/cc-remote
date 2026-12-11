@@ -4,13 +4,14 @@
 // long press on the link opens the host in a tab of its own), add, edit or
 // forget hosts. On a host-served page it only shows which host this is.
 import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
-import { Check, ChevronsUpDown, Eye, EyeOff, LogOut, Pencil, Plus, X } from 'lucide-react';
+import { Check, ChevronsUpDown, Eye, EyeOff, LogOut, Pencil, Plus } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/components/lib/utils';
 import { useApp } from '@/store/app';
+import { moveItem } from '@/domain/hostOrder';
 import {
-  STANDALONE, apiBase, currentHost, forgetAllHosts, hostLink, onLan, pingAll, removeHost, shownAddress, switchHost, useHosts,
+  STANDALONE, apiBase, currentHost, forgetAllHosts, hostLink, moveHost, onLan, pingAll, removeHost, shownAddress, switchHost, useHosts,
   type HostEntry, type HostSummary,
 } from '@/lib/hosts';
 import { useIdentity } from '@/lib/identity';
@@ -22,6 +23,7 @@ import { HostGlyph } from '@/features/settings/parts';
 import { ConfirmDialog } from '@/features/dialogs/common';
 import { HostFormDialog } from '@/features/standalone/HostForm';
 import { MobileServerManagerButton } from '@/features/standalone/MobileServerManagerButton';
+import { HostRowMenu } from '@/features/standalone/HostRowMenu';
 import { useHiddenAddresses } from '@/features/standalone/parts';
 import { MOBILE_HOST } from '@/platform/runtime';
 
@@ -78,6 +80,8 @@ function HostMenu({ identity }: { identity: ReactNode }) {
   const [clearing, setClearing] = useState(false);
   const [hidden, setHidden] = useHiddenAddresses();
   const demo = !STANDALONE;
+  // The mock's demo hosts are only in the store; saved ones are reordered in the saved list.
+  const move = (id: string, delta: -1 | 1) => (demo ? setHosts({ hosts: moveItem(hosts, id, delta) }) : moveHost(id, delta));
 
   useEffect(() => {
     if (!open || demo) return;
@@ -130,7 +134,7 @@ function HostMenu({ identity }: { identity: ReactNode }) {
             )}
           </div>
           <div role="list" className="flex max-h-[min(60vh,420px)] flex-col gap-0.5 overflow-y-auto">
-            {hosts.map(h => (
+            {hosts.map((h, index) => (
               <div role="listitem" key={h.id} className={cn('group flex items-center gap-0.5 rounded-lg', h.id === currentId && 'bg-surface')}>
                 {/* The mock's demo hosts have no page to open: a link only for saved ones. */}
                 <a href={demo ? '#' : hostLink(h.id)} onClick={e => (demo ? (e.preventDefault(), pick(e, h)) : pick(e, h))}
@@ -143,20 +147,13 @@ function HostMenu({ identity }: { identity: ReactNode }) {
                   <PingState p={h.ping} />
                   {h.id === currentId && <Check className="size-3.5 shrink-0" aria-label={t('Current', '当前')} />}
                 </a>
-                {!demo && h.entry && (
-                  <>
-                    <Button variant="ghost" size="icon-sm" className="shrink-0 max-md:size-9"
-                      aria-label={t(`Edit ${h.name}`, `编辑 ${h.name}`)} title={t('Edit name, colour, icon, address or token', '编辑名称、颜色、图标、地址或令牌')}
-                      onClick={() => { setOpen(false); setForm({ editing: h.entry }); }}>
-                      <Pencil className="size-3.5" />
-                    </Button>
-                    <Button variant="ghost" size="icon-sm" className="shrink-0 max-md:size-9"
-                      aria-label={t(`Remove ${h.name}`, `移除 ${h.name}`)} title={t('Remove from this page', '从此页面移除')}
-                      onClick={() => { setOpen(false); setRemoving(h); }}>
-                      <X className="size-3.5" />
-                    </Button>
-                  </>
-                )}
+                <Button variant="ghost" size="icon-sm" className="shrink-0 max-md:size-9" disabled={!h.entry}
+                  aria-label={t(`Edit ${h.name}`, `编辑 ${h.name}`)} title={t('Edit name, colour, icon, address or token', '编辑名称、颜色、图标、地址或令牌')}
+                  onClick={() => { setOpen(false); setForm({ editing: h.entry }); }}>
+                  <Pencil className="size-3.5" />
+                </Button>
+                <HostRowMenu name={h.name} first={index === 0} last={index === hosts.length - 1} className="max-md:size-9"
+                  onMove={delta => move(h.id, delta)} onRemove={() => { setOpen(false); setRemoving(h); }} />
               </div>
             ))}
           </div>
@@ -181,7 +178,7 @@ function HostMenu({ identity }: { identity: ReactNode }) {
         description={t('Its token and drafts saved on this page are deleted.', '此页面保存的令牌和草稿会一并删除。')}
         confirmLabel={t('Remove', '移除')}
         destructive
-        onConfirm={() => { if (removing) removeHost(removing.id); setRemoving(undefined); }}
+        onConfirm={() => { if (removing) { if (demo) setHosts({ hosts: hosts.filter(h => h.id !== removing.id) }); else removeHost(removing.id); } setRemoving(undefined); }}
       />
       <ConfirmDialog
         open={clearing}

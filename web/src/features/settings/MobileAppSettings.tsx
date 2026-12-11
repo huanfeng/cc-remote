@@ -1,7 +1,9 @@
 import { Button } from '@/components/ui/button';
+import { Progress } from '@/components/ui/progress';
 import { Switch } from '@/components/ui/switch';
 import { SimpleSelect } from '@/features/dialogs/common';
 import { GroupCard, Row, Section, SurfaceShell } from '@/features/dialogs/SurfaceShell';
+import { formatBytes } from '@/features/files/fileView';
 import { useHiddenAddresses } from '@/features/standalone/parts';
 import { t } from '@/lib/i18n';
 import { shownName, type HostEntry } from '@/lib/hosts';
@@ -16,6 +18,10 @@ export function MobileAppSettings({ open, onOpenChange, hosts }: { open: boolean
   const [hidden, setHidden] = useHiddenAddresses();
   const { status, busy, error, autoCheck } = useMobileUpdate();
   const phase = status?.phase;
+  const downloading = status?.phase === 'downloading';
+  const installable = phase === 'ready' || phase === 'installer';
+  const percent = status && status.total > 0 ? Math.min(100, Math.round(status.downloaded / status.total * 100)) : undefined;
+  const failure = error || status?.error;
   const themeLabel = t('Theme', '主题');
   const autoCheckLabel = t('Check for updates automatically', '自动检查更新');
   const hideAddressesLabel = t('Hide server addresses', '隐藏服务器地址');
@@ -43,23 +49,24 @@ export function MobileAppSettings({ open, onOpenChange, hosts }: { open: boolean
             control={<Switch checked={autoCheck} onCheckedChange={setMobileAutoUpdateCheck} aria-label={autoCheckLabel} />} />
           <Row inline label={t('Installed version', '当前版本')} control={status?.currentVersion ?? '—'} />
           {status?.versionName && <Row inline label={t('Available version', '可用版本')} control={status.versionName} />}
+          {downloading && <Row label={t('Downloading…', '正在下载…')} control={percent === undefined ? undefined : `${percent}%`}>
+            <Progress className="h-1.5" value={percent ?? 0} aria-label={t('Update download progress', '更新下载进度')} />
+            {status.total > 0 && <p className="mt-1.5 text-ui-sm text-foreground-subtle">{formatBytes(status.downloaded)} / {formatBytes(status.total)}</p>}
+          </Row>}
+          {installable && <Row label={t('Update downloaded', '更新已下载')}
+            description={t('On first install Android asks you to allow installing from this app; after you allow it and return, installation continues automatically. Android then asks you to confirm.', '首次安装时 Android 会先请你允许本应用安装更新；授权后返回应用会自动继续，随后再由系统确认安装。')} />}
+          {status?.fileName && <Row label={t('Saved to', '保存位置')} description={<span className="break-all">Downloads/CC-Remote/{status.fileName}</span>} />}
+          {failure && <Row label={<span role="alert" className="text-destructive">{t('Update failed', '更新失败')}</span>}
+            description={<span className="break-words text-destructive">{failure}</span>} />}
+          <div className="flex flex-wrap gap-2 border-t border-border/60 px-4 py-3 max-sm:px-3">
+            <Button disabled={busy || downloading} onClick={() => void mobileUpdateAction('check')}>{t('Check updates', '检查更新')}</Button>
+            {(phase === 'available' || phase === 'error') && <Button disabled={busy} onClick={() => void mobileUpdateAction('download')}>{t('Download update', '下载更新')}</Button>}
+            {installable && <>
+              <Button disabled={busy} onClick={() => void mobileUpdateAction('install')}>{t('Install', '安装更新')}</Button>
+              <Button variant="outline" disabled={busy} onClick={() => void mobileUpdateAction('downloads')}>{t('Downloads', '下载目录')}</Button>
+            </>}
+          </div>
         </GroupCard>
-        {status?.phase === 'downloading' && <>
-          <progress className="w-full" aria-label={t('Update download progress', '更新下载进度')} value={status.downloaded} max={Math.max(status.total, 1)} />
-          <p className="text-ui-sm">{t('Downloading…', '正在下载…')}</p>
-        </>}
-        {status?.fileName && <p className="break-all text-ui-sm">Downloads/CC-Remote/{status.fileName}</p>}
-        {(error || status?.error) && <p role="alert" className="text-destructive">{error || status?.error}</p>}
-        <div className="flex flex-wrap gap-2">
-          <Button disabled={busy || phase === 'downloading'} onClick={() => void mobileUpdateAction('check')}>{t('Check updates', '检查更新')}</Button>
-          {(phase === 'available' || phase === 'error') && <Button disabled={busy} onClick={() => void mobileUpdateAction('download')}>{t('Download update', '下载更新')}</Button>}
-          {(status?.phase === 'ready' || status?.phase === 'installer') && <>
-            <Button disabled={busy} onClick={() => void mobileUpdateAction('install')}>{t('Install', '安装更新')}</Button>
-            <Button disabled={busy} onClick={() => void mobileUpdateAction('downloads')}>{t('Downloads', '下载目录')}</Button>
-          </>}
-        </div>
-        {(phase === 'ready' || phase === 'installer') &&
-          <p className="text-ui-sm text-foreground-subtle">{t('On first install Android asks you to allow installing from this app; after you allow it and return, installation continues automatically. Android then asks you to confirm.', '首次安装时 Android 会先请你允许本应用安装更新；授权后返回应用会自动继续，随后再由系统确认安装。')}</p>}
       </Section>
     </SurfaceShell>
   );

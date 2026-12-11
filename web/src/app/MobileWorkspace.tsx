@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, LogOut, Pencil, Plus, Settings, X } from 'lucide-react';
-import { forgetAllHosts, loadHosts, removeHost, shownAddress, shownColor, shownIcon, shownName, switchHost, type HostEntry } from '@/lib/hosts';
+import { Check, LogOut, Pencil, Plus, Settings } from 'lucide-react';
+import { HostRowMenu } from '@/features/standalone/HostRowMenu';
+import { forgetAllHosts, loadHosts, moveHost, removeHost, shownAddress, shownColor, shownIcon, shownName, switchHost, type HostEntry } from '@/lib/hosts';
 import { residentHosts } from '@/domain/mobileWorkspace';
 import { HostFormDialog } from '@/features/standalone/HostForm';
 import { HideAddressesButton, useHiddenAddresses } from '@/features/standalone/parts';
@@ -167,7 +168,7 @@ export function MobileWorkspace() {
       actions={<HideAddressesButton hidden={hidden} set={setHidden} />}
       footer={<>{settingsButton}<Button onClick={() => openForm()}><Plus className="size-4" />{t('Add server', '添加服务器')}</Button></>}>
       <ul className="space-y-1">
-        {list.hosts.map(host => {
+        {list.hosts.map((host, index) => {
           const name = shownName(host);
           const selected = host.id === active;
           return (
@@ -182,7 +183,8 @@ export function MobileWorkspace() {
                 {selected && <Check className="size-4" aria-label={t('Current', '当前')} />}
               </Button>
               <Button variant="ghost" size="icon-lg" aria-label={t(`Edit ${name}`, `编辑 ${name}`)} onClick={() => openForm(host)}><Pencil className="size-4" /></Button>
-              <Button variant="ghost" size="icon-lg" aria-label={t(`Remove ${name}`, `移除 ${name}`)} onClick={() => confirmRemoval(host)}><X className="size-4" /></Button>
+              <HostRowMenu name={name} size="icon-lg" first={index === 0} last={index === list.hosts.length - 1}
+                onMove={delta => moveHost(host.id, delta)} onRemove={() => confirmRemoval(host)} />
             </li>
           );
         })}

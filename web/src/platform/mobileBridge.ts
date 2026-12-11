@@ -69,7 +69,8 @@ export async function installMobileBridge() {
     const anchor = (event.target as Element)?.closest?.('a[href]') as HTMLAnchorElement | null;
     // A download link counts too: left alone, the WebView would navigate this frame to the remote
     // address, which frame-src rejects (a CSP error) and which leaves no page to go back to.
-    if (!anchor) return;
+    // A link the page opens through the host (data-cc-host-link) has its own handler.
+    if (!anchor || anchor.hasAttribute('data-cc-host-link')) return;
     const url = new URL(anchor.href);
     if (url.origin !== location.origin && /^(https?|mailto):$/.test(url.protocol)) { event.preventDefault(); bridge.external(url.href); }
   }, true);

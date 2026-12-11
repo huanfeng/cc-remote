@@ -102,7 +102,8 @@ export function StandaloneHome({ choose = false }: { choose?: boolean }) {
   return (
     <AuthFrame wide>
       <div className="flex flex-col gap-5">
-        <div className="flex items-center justify-between">
+        {/* The card's language switch sits in its top-right corner: keep the server button clear of it. */}
+        <div className="flex items-center justify-between pr-28">
           <span className="text-ui-xs font-medium text-foreground-subtlest">CC Remote</span>
           <MobileServerManagerButton />
         </div>

@@ -10,6 +10,7 @@ import { MOBILE, NATIVE } from '@/platform/runtime';
 import { mobileBridge } from '@/platform/mobileBridge';
 import { lang, t } from './i18n';
 import { DESKTOP, DESKTOP_TAB } from '@/platform/desktop';
+import { moveItem } from '@/domain/hostOrder';
 
 declare const __APP_VERSION__: string | undefined;
 
@@ -209,6 +210,13 @@ export function rememberHost(entry: Omit<HostEntry, 'id'> & { id?: string }): Ho
   list.current = host.id;
   saveHosts(list);
   return host;
+}
+
+/** Moves a host one place up (-1) or down (1) in the saved list, which is the order shown. */
+export function moveHost(id: string, delta: -1 | 1) {
+  const list = loadHosts();
+  const hosts = moveItem(list.hosts, id, delta);
+  if (hosts !== list.hosts) saveHosts({ ...list, hosts });
 }
 
 /** The host already at this address or entry, other than host `except`. */

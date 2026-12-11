@@ -20,10 +20,11 @@ export function MobileServerManagerButton({ children, className }: { children?: 
   }, [open]);
   if (!MOBILE_HOST) return null;
   const label = t('Switch server', '切换服务器');
-  const { hosts, current, recent } = open ? loadHosts() : { hosts: [], current: '', recent: [] };
+  const { hosts, current } = open ? loadHosts() : { hosts: [], current: '' };
   const active = currentHost?.id || current;
   const byId = new Map(hosts.map(host => [host.id, host]));
-  const ordered = [...new Set([active, ...(recent ?? []), ...byId.keys()])];
+  // The saved order, which the user sets by hand, so every device can show the same list.
+  const ordered = hosts.map(host => host.id);
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
