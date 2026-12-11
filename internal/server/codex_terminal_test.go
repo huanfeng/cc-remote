@@ -135,8 +135,8 @@ func TestCodexTerminalLaunchDetachAndResume(t *testing.T) {
 	if code, b := post(map[string]any{"resume": id}); code != 409 || !strings.Contains(string(b), "ccr session attach "+fresh.ID) {
 		t.Fatalf("resume while an unbound TUI runs: %d %s", code, b)
 	}
-	if code, b := call(t, server.URL, http.MethodPost, "/api/sessions/"+fresh.ID+"/messages", map[string]string{"text": "hi"}); code != 409 {
-		t.Fatalf("sent a structured message to Codex TUI: %d %s", code, b)
+	if code, b := call(t, server.URL, http.MethodPost, "/api/sessions/"+fresh.ID+"/messages", map[string]string{"text": "hi"}); code != 202 {
+		t.Fatalf("a message to an online Codex terminal is pasted into the TUI: %d %s", code, b)
 	}
 	if code, b := call(t, server.URL, http.MethodPost, "/api/sessions/"+fresh.ID+"/exit", nil); code != 200 {
 		t.Fatalf("exit Codex terminal: %d %s", code, b)
@@ -146,6 +146,9 @@ func TestCodexTerminalLaunchDetachAndResume(t *testing.T) {
 		defer s.mu.Unlock()
 		return s.terminals[fresh.ID] == nil
 	})
+	if code, b := call(t, server.URL, http.MethodPost, "/api/sessions/"+fresh.ID+"/messages", map[string]string{"text": "hi"}); code != 409 {
+		t.Fatalf("a message to an offline Codex terminal must ask to reconnect: %d %s", code, b)
+	}
 	ws := "ws" + strings.TrimPrefix(server.URL, "http") + "/api/terminals/" + fresh.ID + "/stream?attach=1"
 	if c, resp, err := websocket.Dial(ctx, ws, &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + testToken}}}); err == nil {
 		c.CloseNow()

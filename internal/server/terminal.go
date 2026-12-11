@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"cc-remote/internal/claude"
+	"cc-remote/internal/codex"
 	"cc-remote/internal/i18n"
 	"cc-remote/internal/store"
 	"cc-remote/internal/terminal"
@@ -101,6 +102,7 @@ type terminalSession struct {
 	ignoredModelError   string
 	ignoredModelVersion uint64
 	pendingError        string
+	codexLive           *codex.NativeLive // Codex terminals: read from the rollout, guarded by s.mu
 }
 
 type terminalSubmission struct {
@@ -116,6 +118,7 @@ type terminalQueued struct {
 	message      store.QueuedMessage
 	held         bool      // not pasted yet, editable in the host queue
 	dispatchedAt time.Time // when handed to the terminal writer
+	turnAtSend   string    // Codex: the turn that was current then; a new turn means the TUI took it
 	submittedAt  time.Time // when the writer finished pasting and pressing Enter
 }
 
@@ -991,7 +994,13 @@ func (s *Server) terminalStopLocked(w http.ResponseWriter, r *http.Request, id s
 		return
 	}
 	if ts.codex {
-		fail(w, 409, s.lang(r).T("Interrupt the turn from the Codex terminal", "请在 Codex 终端中中断当前轮次"))
+		// One Esc interrupts the turn; a second would not do more, and Ctrl+C
+		// twice quits the TUI.
+		if err := ts.runner.Interrupt(); err != nil {
+			fail(w, 409, err.Error())
+			return
+		}
+		respond(w, 200, map[string]string{"status": "stopping"})
 		return
 	}
 	var err error
@@ -1498,6 +1507,10 @@ func (s *Server) decorateTerminalLocked(x *store.Session) {
 		x.Online = ts != nil && !ts.closing && !ts.runner.Exited()
 		if x.Online {
 			x.Attached = ts.runner.Attached()
+			decorateCodexTerminal(x, ts.codexLive)
+			for _, q := range ts.queued {
+				x.Queued = append(x.Queued, q.message)
+			}
 		}
 		return
 	}

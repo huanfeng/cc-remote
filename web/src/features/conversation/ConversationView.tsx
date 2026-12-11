@@ -37,6 +37,8 @@ export interface ConversationViewProps {
   transcript: TranscriptState;
   /** Set for read-only native history. */
   native?: Provider;
+  /** The native transcript belongs to a running terminal: its status and sent messages show as live. */
+  liveTerminal?: boolean;
   mobile: boolean;
   quote?: (text: string) => void;
   referenceFile?: (file: FileReference) => void;
@@ -91,7 +93,7 @@ function Empty({ session, native }: { session: Session; native?: Provider }) {
   );
 }
 
-export function ConversationView({ tkey, session, transcript, native, mobile, quote, referenceFile }: ConversationViewProps) {
+export function ConversationView({ tkey, session, transcript, native, liveTerminal, mobile, quote, referenceFile }: ConversationViewProps) {
   const backend = useBackend();
   // Show the jump button past 240px from the bottom and hide it within 40px.
   const [away, setAway] = useState(false);
@@ -103,16 +105,16 @@ export function ConversationView({ tkey, session, transcript, native, mobile, qu
   // transcript shows it; the host drops it from `queued` when the real event arrives.
   const sending = session.queued;
   const events = useMemo(() => {
-    const pending = native ? [] : (sending ?? []).filter(m => m.sending);
+    const pending = native && !liveTerminal ? [] : (sending ?? []).filter(m => m.sending);
     if (!pending.length) return transcript.events;
     const last = transcript.events.at(-1)?.seq ?? 0;
     const at = new Date().toISOString();
     return [...transcript.events, ...pending.map((m, i) => ({
       seq: last + i + 1, kind: 'user', text: m.text, payload: m.payload, createdAt: at,
     }))];
-  }, [transcript.events, sending, native]);
-  const running = !native && session.status === 'running';
-  const live = !native && (session.status === 'running' || session.status === 'waiting');
+  }, [transcript.events, sending, native, liveTerminal]);
+  const running = (!native || !!liveTerminal) && session.status === 'running';
+  const live = (!native || !!liveTerminal) && (session.status === 'running' || session.status === 'waiting');
   const lastSeq = events.at(-1)?.seq ?? 0;
   const agentCount = useMemo(() => events.reduce((n, e) => n + (e.kind === 'tool' && (e.payload?.name === 'Agent' || e.payload?.name === 'Task') ? 1 : 0), 0), [events]);
   const tasks = useTasks(session, native, agentCount, lastSeq);
