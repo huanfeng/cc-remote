@@ -4,11 +4,12 @@
 // keyboard the screen would otherwise need. See terminalEngine.ts for the
 // connection and size logic.
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { ArrowUp, Copy, Minus, MonitorSmartphone, Plus, RotateCw, Smartphone } from 'lucide-react';
+import { ArrowUp, Copy, Maximize2, Minimize2, Minus, MonitorSmartphone, MousePointer2, Plus, RotateCw, Smartphone, TextCursorInput } from 'lucide-react';
 import { useBackend } from '@/backend/backend';
 import type { Session } from '@/backend/types';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
+import { toast } from '@/components/ui/toast';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/components/lib/utils';
 import { useApp } from '@/store/app';
@@ -29,6 +30,16 @@ export function TerminalView({ session, mobile }: { session: Session; mobile: bo
   const zoomRef = useRef(zoom); zoomRef.current = zoom;
   const fitRef = useRef(fitDevice); fitRef.current = fitDevice;
   const [ui, setUi] = useState<TerminalUi>(() => initialUi(mobile, fitDevice));
+  const [maximized, setMaximized] = useState(false);
+  // Below the desktop title bar, which holds the window controls.
+  const [top, setTop] = useState(0);
+  const toggleMaximized = useCallback(() => {
+    setMaximized(value => {
+      if (!value) setTop(Math.round(document.querySelector('.desktop-titlebar')?.getBoundingClientRect().bottom ?? 0));
+      return !value;
+    });
+    window.setTimeout(() => engine.current?.focus(), 50);
+  }, []);
   const sessionId = session.id;
   const latest = useCallback(() => {
     const el = box.current;
@@ -53,10 +64,20 @@ export function TerminalView({ session, mobile }: { session: Session; mobile: bo
       onUi: patch => setUi(old => ({ ...old, ...patch })),
     });
     engine.current = e;
-    return () => { e.dispose(); engine.current = undefined; };
+    // A new terminal takes the keyboard without a click. A dialog or menu that just closed
+    // gives focus back to its button a moment later, so ask again unless the user is typing elsewhere.
+    const timers = mobile ? [] : [0, 150, 450].map(ms => window.setTimeout(() => {
+      const active = document.activeElement;
+      const typing = active instanceof HTMLElement && !e.owns(active) && (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName));
+      if (!typing) e.focus();
+    }, ms));
+    return () => { timers.forEach(clearTimeout); e.dispose(); engine.current = undefined; };
   }, [backend, sessionId, mobile]);
 
   useEffect(() => { engine.current?.layout(); }, [zoom]);
+  useEffect(() => {
+    if (ui.copiedAt) toast(t('Copied from the terminal', '已复制终端内容'), { position: 'bottom-center', variant: 'success' });
+  }, [ui.copiedAt]);
   // Only a change of "fit device" switches modes (a mount, even StrictMode's second one, must not).
   const prevFit = useRef(fitDevice);
   useEffect(() => {
@@ -67,8 +88,8 @@ export function TerminalView({ session, mobile }: { session: Session; mobile: bo
 
   const open = ui.state === 'open';
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-background">
-      <TerminalToolbar ui={ui} mobile={mobile} fitDevice={fitDevice} zoom={zoom} engine={engine} />
+    <div className={cn('flex min-h-0 flex-1 flex-col bg-background', maximized && 'fixed inset-x-0 bottom-0 z-40', maximized && mobile && 'pt-safe')} style={maximized ? { top } : undefined}>
+      <TerminalToolbar ui={ui} mobile={mobile} fitDevice={fitDevice} zoom={zoom} engine={engine} maximized={maximized} onToggleMaximized={toggleMaximized} />
       {ui.copyError && <p role="alert" className="shrink-0 bg-warning-surface px-3 py-2 text-ui-sm text-warning-surface-foreground">{ui.copyError}</p>}
       <div className="relative min-h-0 flex-1 bg-terminal-bg">
         <div
@@ -91,8 +112,9 @@ export function TerminalView({ session, mobile }: { session: Session; mobile: bo
   );
 }
 
-function TerminalToolbar({ ui, mobile, fitDevice, zoom, engine }: {
+function TerminalToolbar({ ui, mobile, fitDevice, zoom, engine, maximized, onToggleMaximized }: {
   ui: TerminalUi; mobile: boolean; fitDevice: boolean; zoom: number; engine: React.RefObject<TerminalEngine | undefined>;
+  maximized: boolean; onToggleMaximized: () => void;
 }) {
   const setPrefs = usePrefs(s => s.set);
   const open = ui.state === 'open';
@@ -115,7 +137,11 @@ function TerminalToolbar({ ui, mobile, fitDevice, zoom, engine }: {
     : ui.controlling ? t('This view sets the terminal size', '终端尺寸由此处决定') : t('Showing the size another front end set', '显示的是其他端设定的尺寸');
 
   return (
-    <div className={cn('flex shrink-0 items-center gap-2 border-b border-border/60 bg-background text-ui-sm', mobile ? 'h-11 pr-1 pl-3' : 'h-9 px-3')}>
+    <div
+      className={cn('flex shrink-0 items-center gap-2 border-b border-border/60 bg-background text-ui-sm', mobile ? 'h-11 pr-1 pl-3' : 'h-9 px-3')}
+      title={maximized ? t('Double-click to restore', '双击还原') : t('Double-click to maximize', '双击最大化')}
+      onDoubleClick={event => { if (!(event.target as HTMLElement).closest('button')) onToggleMaximized(); }}
+    >
       <span className={cn('size-1.5 shrink-0 rounded-full', dot)} aria-hidden />
       <span className="shrink-0 text-foreground-subtle">{label}</span>
       {ui.size && (
@@ -129,6 +155,7 @@ function TerminalToolbar({ ui, mobile, fitDevice, zoom, engine }: {
         </Tooltip>
       )}
       <div className="ml-auto flex shrink-0 items-center gap-0.5">
+        <ToolButton mobile={mobile} label={ui.local ? t('Local mode: select text here. Click to give the keyboard and mouse back to the app', '本地模式：可直接选择文字，点击恢复对应用的键鼠输入') : t('Local mode: stop sending keys and mouse to the app so text can be selected', '本地模式：不再向应用发送键鼠，可直接选择文字')} pressed={ui.local} onClick={() => engine.current?.setLocal(!ui.local)}>{ui.local ? <TextCursorInput /> : <MousePointer2 />}</ToolButton>
         {ui.hasSelection && (
           <ToolButton mobile={mobile} label={t('Copy selection', '复制选中内容')} onClick={() => engine.current?.copySelection()}><Copy /></ToolButton>
         )}
@@ -159,16 +186,17 @@ function TerminalToolbar({ ui, mobile, fitDevice, zoom, engine }: {
           </Tooltip>
         )}
         <ToolButton mobile={mobile} label={t('Redraw the screen', '重绘整屏')} disabled={!open} onClick={() => engine.current?.redraw()}><RotateCw /></ToolButton>
+        <ToolButton mobile={mobile} label={maximized ? t('Restore', '还原') : t('Maximize', '最大化')} onClick={onToggleMaximized}>{maximized ? <Minimize2 /> : <Maximize2 />}</ToolButton>
       </div>
     </div>
   );
 }
 
-function ToolButton({ mobile = false, label, disabled, onClick, children }: { mobile?: boolean; label: string; disabled?: boolean; onClick: () => void; children: React.ReactNode }) {
+function ToolButton({ mobile = false, label, disabled, pressed, onClick, children }: { mobile?: boolean; label: string; disabled?: boolean; pressed?: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <Button variant="ghost" size={mobile ? 'icon-lg' : 'icon-sm'} aria-label={label} disabled={disabled} className={cn('text-foreground-subtle hover:text-foreground', mobile ? 'size-9 [&_svg]:size-4' : '[&_svg]:size-3.5')} onClick={onClick}>
+        <Button variant="ghost" size={mobile ? 'icon-lg' : 'icon-sm'} aria-label={label} aria-pressed={pressed} disabled={disabled} className={cn('text-foreground-subtle hover:text-foreground', pressed && 'bg-selected text-foreground', mobile ? 'size-9 [&_svg]:size-4' : '[&_svg]:size-3.5')} onClick={onClick}>
           {children}
         </Button>
       </TooltipTrigger>
