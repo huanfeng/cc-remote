@@ -28,7 +28,7 @@ import { copyText } from '@/domain/clipboard';
 import { desktopSessionHash, isSessionHash } from '@/domain/conversationLinks';
 import { t } from '@/lib/i18n';
 import { BackendContext } from '@/backend/backend';
-import { openLink, opensThroughHost } from '@/lib/openLink';
+import { openLink } from '@/lib/openLink';
 import { useIsMobile } from '@/lib/hooks';
 import { isLoopbackHost, isNetworkLocalHost } from '@/domain/hostLinks';
 import { toast } from '@/components/ui/toast';
@@ -66,21 +66,17 @@ function hostLocal(value: string): boolean {
   try { return isNetworkLocalHost(new URL(value).hostname); } catch { return false; }
 }
 
-/** A web link. One only the host can reach opens through the host when this page is on another machine. */
+/** A web link. It opens as written; going through the host is the user's choice, from the long-press menu. */
 function WebLink({ href, children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) {
   const backend = useContext(BackendContext);
   const phone = useIsMobile();
   const longPressed = useRef(0);
-  const proxied = !!href && !!backend?.createProxyLink && opensThroughHost(href);
   const anchor = (
     <a {...props} href={href} target="_blank" rel="noopener noreferrer" className="text-icon-blue underline-offset-2 hover:underline"
-      data-cc-host-link={proxied ? '' : undefined}
-      title={proxied ? t('Opens through the host', '经宿主打开') : props.title}
       onContextMenu={phone ? () => { longPressed.current = Date.now(); } : undefined}
       onClick={e => {
         // The press that opened the menu must not also follow the link.
         if (phone && Date.now() - longPressed.current < 800) { e.preventDefault(); return; }
-        if (proxied && backend && href) { e.preventDefault(); void openLink(backend, href, 'auto'); }
       }}>
       {children}
     </a>
@@ -92,14 +88,14 @@ function WebLink({ href, children, ...props }: React.AnchorHTMLAttributes<HTMLAn
   return (
     <ContextMenu modal={false}>
       <ContextMenuTrigger asChild>{anchor}</ContextMenuTrigger>
-      <ContextMenuContent>
-        {backend && <ContextMenuItem onSelect={() => void openLink(backend, href, 'auto')}><ExternalLinkIcon />{t('Open link', '打开链接')}</ContextMenuItem>}
+      {/* Held to the screen: a long press in the middle must not open a menu that runs off it. */}
+      <ContextMenuContent collisionPadding={12} className="max-h-(--radix-context-menu-content-available-height) overflow-y-auto">
+        {backend && <ContextMenuItem onSelect={() => void openLink(backend, href, 'direct')}><ExternalLinkIcon />{t('Open link', '打开链接')}</ContextMenuItem>}
         {backend && through && <>
-          <ContextMenuItem onSelect={() => void openLink(backend, href, 'proxy')}><ServerIcon />{t('Open through the host', '经宿主反代打开')}</ContextMenuItem>
-          {canTrust(href) && <ContextMenuItem onSelect={() => void openLink(backend, href, 'trusted')}><ShieldCheckIcon />{t('Open through the host (trusted site)', '经宿主反代打开（信任此站点）')}</ContextMenuItem>}
-          <ContextMenuItem onSelect={() => void openLink(backend, href, 'direct')}><ExternalLinkIcon />{t('Open directly', '直接打开')}</ContextMenuItem>
+          <ContextMenuItem onSelect={() => void openLink(backend, href, 'proxy')}><ServerIcon />{t('Open via host', '反代打开')}</ContextMenuItem>
+          {canTrust(href) && <ContextMenuItem onSelect={() => void openLink(backend, href, 'trusted')}><ShieldCheckIcon />{t('Open via host (trusted)', '反代打开（信任站点）')}</ContextMenuItem>}
         </>}
-        <ContextMenuItem onSelect={copy}><LinkIcon />{t('Copy link address', '复制链接地址')}</ContextMenuItem>
+        <ContextMenuItem onSelect={copy}><LinkIcon />{t('Copy link', '复制链接')}</ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>
   );

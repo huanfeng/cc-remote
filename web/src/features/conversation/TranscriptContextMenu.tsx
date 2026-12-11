@@ -87,20 +87,19 @@ function LinkContextItems({ anchor, link, quote, referenceFile }: Omit<MenuTarge
     {link.kind !== 'unsupported' && <>
       {link.open && <ContextMenuItem onSelect={() => {
         if (link.kind === 'heading') anchor.click();
-        else if (link.kind === 'web') void openLink(backend, link.value, 'auto');
+        else if (link.kind === 'web') void openLink(backend, link.value, 'direct');
         else window.open(link.value, '_blank', 'noopener,noreferrer');
       }}><ExternalLink />{link.kind === 'heading' ? t('Go to heading', '跳到标题')
         : link.kind === 'session' ? t('Open session in browser', '在浏览器打开会话') : t('Open link', '打开链接')}</ContextMenuItem>}
       {hostLocal(link) && backend.createProxyLink && <>
-        <ContextMenuItem onSelect={() => void openLink(backend, link.value, 'proxy')}><Server />{t('Open through the host', '经宿主反代打开')}</ContextMenuItem>
-        {canTrust(link.value) && <ContextMenuItem onSelect={() => void openLink(backend, link.value, 'trusted')}><ShieldCheck />{t('Open through the host (trusted site)', '经宿主反代打开（信任此站点）')}</ContextMenuItem>}
-        <ContextMenuItem onSelect={() => void openLink(backend, link.value, 'direct')}><ExternalLink />{t('Open directly', '直接打开')}</ContextMenuItem>
+        <ContextMenuItem onSelect={() => void openLink(backend, link.value, 'proxy')}><Server />{t('Open via host', '反代打开')}</ContextMenuItem>
+        {canTrust(link.value) && <ContextMenuItem onSelect={() => void openLink(backend, link.value, 'trusted')}><ShieldCheck />{t('Open via host (trusted)', '反代打开（信任站点）')}</ContextMenuItem>}
       </>}
       {link.kind === 'session' && <ContextMenuItem onSelect={() => {
         const target = parseHash(new URL(link.value).hash);
         if (target) select(target);
       }}><Link />{t('Open in current tab', '在当前标签页打开')}</ContextMenuItem>}
-      <ContextMenuItem onSelect={() => copy(link.value)}><Link />{link.kind === 'heading' ? t('Copy heading anchor', '复制标题锚点') : t('Copy link address', '复制链接地址')}</ContextMenuItem>
+      <ContextMenuItem onSelect={() => copy(link.value)}><Link />{link.kind === 'heading' ? t('Copy heading anchor', '复制标题锚点') : t('Copy link', '复制链接')}</ContextMenuItem>
       <ContextMenuItem onSelect={() => copy(markdownLink(text, link.value))}><FileCode />{t('Copy as Markdown link', '复制为 Markdown 链接')}</ContextMenuItem>
       {quote && link.kind !== 'heading' && <ContextMenuItem onSelect={() => quote(markdownLink(text, link.value))}><Quote />{t('Quote link in prompt', '在输入框中引用链接')}</ContextMenuItem>}
     </>}

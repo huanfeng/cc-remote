@@ -33,7 +33,11 @@ window.addEventListener('vite:preloadError', event => {
     const last = Number(sessionStorage.getItem('ccn-chunk-reload') || 0);
     if (Date.now() - last < 30_000) return;
     sessionStorage.setItem('ccn-chunk-reload', String(Date.now()));
-  } catch { /* storage unavailable: reload anyway, at worst once per failure */ }
+  } catch {
+    // Storage is blocked (a sandboxed page, say): nothing would remember the reload, so a chunk
+    // that keeps failing would reload the page forever. Leave the failure to show.
+    return;
+  }
   event.preventDefault();
   location.reload();
 });

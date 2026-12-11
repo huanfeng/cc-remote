@@ -252,7 +252,17 @@ var xo=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u)
 ['pushState','replaceState'].forEach(function(n){var h=history[n];history[n]=function(s,t,u){if(u){var x=fix(u);if(x)u=x.pathname+x.search+x.hash}return h.call(this,s,t,u)}});
 })();</script>`
 
-func rewriteProxyBody(kind string, body []byte, prefix string) []byte {
+// proxyStorageShim gives a sandboxed page (an opaque origin) in-memory localStorage,
+// sessionStorage and cookies. The browser throws a SecurityError on touching them there, which
+// stops most pages before they draw anything. Nothing is kept across a reload and the page
+// still cannot read the web app's saved token.
+const proxyStorageShim = `<script>(function(){
+function mem(){var d={};return{get length(){return Object.keys(d).length},key:function(i){var k=Object.keys(d)[i];return k===undefined?null:k},getItem:function(k){k=String(k);return Object.prototype.hasOwnProperty.call(d,k)?d[k]:null},setItem:function(k,v){d[String(k)]=String(v)},removeItem:function(k){delete d[String(k)]},clear:function(){d={}}}}
+['localStorage','sessionStorage'].forEach(function(n){try{window[n].getItem('x');return}catch(e){}try{var s=mem();Object.defineProperty(window,n,{configurable:true,get:function(){return s}})}catch(e){}});
+try{void document.cookie}catch(e){var jar={};try{Object.defineProperty(document,'cookie',{configurable:true,get:function(){return Object.keys(jar).map(function(k){return k+'='+jar[k]}).join('; ')},set:function(v){var p=String(v).split(';'),kv=p[0],i=kv.indexOf('=');if(i<0)return;var k=kv.slice(0,i).trim(),val=kv.slice(i+1).trim(),gone=/max-age=0|max-age=-/i.test(v)||p.some(function(x){var m=/^\s*expires\s*=(.*)$/i.exec(x);return m&&Date.parse(m[1])<Date.now()});if(gone)delete jar[k];else jar[k]=val}})}catch(e2){}}
+})();</script>`
+
+func rewriteProxyBody(kind string, body []byte, prefix string, sandboxed bool) []byte {
 	add := func(re *regexp.Regexp, b []byte) []byte {
 		return re.ReplaceAll(b, []byte("${1}"+prefix+"/${2}"))
 	}
@@ -260,6 +270,9 @@ func rewriteProxyBody(kind string, body []byte, prefix string) []byte {
 	case "html":
 		body = htmlAttr.ReplaceAll(body, []byte("${1}${2}"+prefix+"/${3}"))
 		shim := fmt.Sprintf(proxyShim, prefix)
+		if sandboxed {
+			shim = proxyStorageShim + shim
+		}
 		if loc := headOpen.FindIndex(body); loc != nil {
 			return append(append(append([]byte{}, body[:loc[1]]...), shim...), body[loc[1]:]...)
 		}
@@ -362,7 +375,7 @@ func (s *Server) proxyPage(w http.ResponseWriter, r *http.Request) {
 			if err != nil || len(body) > maxRewriteBytes {
 				return errors.New("page too large to proxy")
 			}
-			body = rewriteProxyBody(kind, body, prefix)
+			body = rewriteProxyBody(kind, body, prefix, !link.trusted)
 			resp.Body = io.NopCloser(bytes.NewReader(body))
 			resp.ContentLength = int64(len(body))
 			h.Set("Content-Length", strconv.Itoa(len(body)))
