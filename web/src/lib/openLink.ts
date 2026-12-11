@@ -1,27 +1,19 @@
 import type { Backend } from '@/backend/backend';
 import { toast } from '@/components/ui/toast';
-import { needsHostProxy } from '@/domain/hostLinks';
 import { apiBase } from '@/lib/hosts';
 
 /**
- * auto: through the host when the link only the host can reach and this page is elsewhere;
- * proxy: always through the host (the page is sandboxed);
- * trusted: through the host without the sandbox, so the site may keep cookies and storage;
- * direct: as written.
+ * direct: as written (the default: only the user knows whether this device can reach the address);
+ * proxy: through the host (the page is sandboxed);
+ * trusted: through the host without the sandbox, so the site may keep cookies and storage.
+ * A link goes through the host only when the user picks it from the link's menu.
  */
-export type LinkMode = 'auto' | 'proxy' | 'trusted' | 'direct';
-
-const pageHost = () => {
-  try { return new URL(apiBase || location.href).hostname; } catch { return location.hostname; }
-};
-
-/** Whether a link would go through the host in auto mode. */
-export const opensThroughHost = (link: string) => needsHostProxy(link, pageHost());
+export type LinkMode = 'direct' | 'proxy' | 'trusted';
 
 const direct = (link: string) => { window.open(link, '_blank', 'noopener,noreferrer'); };
 
-export async function openLink(backend: Backend, link: string, mode: LinkMode = 'auto'): Promise<void> {
-  const proxied = mode === 'proxy' || mode === 'trusted' || (mode === 'auto' && opensThroughHost(link));
+export async function openLink(backend: Backend, link: string, mode: LinkMode = 'direct'): Promise<void> {
+  const proxied = mode === 'proxy' || mode === 'trusted';
   if (!proxied || !backend.createProxyLink) { direct(link); return; }
   // Opened before the request: a window opened after an await is taken for a pop-up and blocked.
   const tab = window.open('about:blank', '_blank');

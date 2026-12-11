@@ -61,6 +61,7 @@ export const hostInfo: HostInfo = {
 const s1 = new Script(3)
   .user('用量轮询每 60 秒一次太频繁了，能不能改成按页面可见性和活动情况自适应？顺便把 stale 状态的显示修一下。')
   .assistant('我先看一下现在 `useUsage` 的轮询实现和后端 `/api/usage` 的缓存策略。')
+  .assistant('开发服务器已启动：http://localhost:5173/ ，局域网地址 `http://192.168.1.20:5173/` ，内网服务 [devbox](http://devbox:3000/)，外网文档 [Vite](https://vite.dev/)。长按链接可以选择打开方式，本机和内网的链接还能选择经宿主反代打开。')
   .tool('t1', 'Grep', { pattern: 'useUsage|/api/usage', path: 'web/src' })
   .result('t1', 'web/src/Usage.tsx:41: export function useUsage(\nweb/src/Usage.tsx:58:   const r = await api(`/api/usage${q}`)\nweb/src/StatusPanel.tsx:22: import { useUsage } from \'./Usage\'')
   .tool('t2', 'Read', { file_path: 'D:/Develop/workspace/cc-remote/web/src/Usage.tsx', offset: 30, limit: 60 })

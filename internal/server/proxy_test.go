@@ -223,3 +223,23 @@ func TestProxyFallsBackToTheNextAddressOfAName(t *testing.T) {
 		t.Fatalf("proxied page %d %s", resp.StatusCode, body)
 	}
 }
+
+// A sandboxed page throws on localStorage and cookies, so it gets in-memory ones; a trusted page
+// shares the host's origin and keeps the real ones.
+func TestSandboxedProxyPagesGetInMemoryStorage(t *testing.T) {
+	_, host, _ := setup(t, nil)
+	target := proxyTarget(t)
+	for _, trusted := range []bool{false, true} {
+		code, path := makeProxyLink(t, host.URL, target.URL+"/", trusted)
+		if code != 200 {
+			t.Fatalf("link %d %s", code, path)
+		}
+		_, body := fetchNoAuth(t, host.URL+path)
+		if got := strings.Contains(body, "Object.defineProperty(window,n"); got == trusted {
+			t.Errorf("trusted=%v: storage shim present=%v\n%s", trusted, got, body)
+		}
+		if !strings.Contains(body, "<script>(function(){var P='") {
+			t.Errorf("trusted=%v: path shim missing", trusted)
+		}
+	}
+}

@@ -24,15 +24,3 @@ export function isNetworkLocalHost(hostname: string): boolean {
   if (host.includes(':')) return /^(fe80|fc|fd)/.test(host); // link-local and unique-local IPv6
   return !host.includes('.') || /\.(local|lan|internal|home\.arpa)$/.test(host);
 }
-
-/**
- * Whether opening `link` from a page served by `pageHost` needs the host's help.
- * A page that is itself on the host's machine (loopback) can follow the link directly.
- */
-export function needsHostProxy(link: string, pageHost: string): boolean {
-  let url: URL;
-  try { url = new URL(link); } catch { return false; }
-  if (!/^https?:$/.test(url.protocol) || url.username || url.password) return false;
-  if (!isNetworkLocalHost(url.hostname)) return false;
-  return !isLoopbackHost(pageHost.replace(/^\[|\]$/g, ''));
-}
