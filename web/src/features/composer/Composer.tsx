@@ -30,6 +30,7 @@ import {
   MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, admitFiles, appendConversationQuote, canSteer, commandName, filterCommands, historyDirection, isCommand, isSendKey, modelArgument,
   needsSteerConfirmation, quickSwitchCommand, sendContent, slashQuery,
 } from './composerLogic';
+import { FOLLOW_LATEST_EVENT } from '@/features/conversation/useTranscriptScroll';
 import { sendIds } from './sendIds';
 import { useDraft, useDrafts } from './drafts';
 import { AttachmentStrip, ContextRing, InlineMenu, PendingQueue, SuggestionBar, mentionItem, type Uploading } from './parts';
@@ -250,6 +251,8 @@ export function Composer({ session, transcript, mobile, referenceTarget, quoteTa
   const sendIdBody = (key: string, content: string) => (hasFeature(info, 'sendId') ? { sendId: sendIds.idFor(key, content) } : {});
 
   const finishSend = (body: string, attachmentIds: string[]) => {
+    // What the user just sent is shown at the end, wherever they had scrolled to.
+    window.dispatchEvent(new Event(FOLLOW_LATEST_EVENT));
     if (!recall) {
       clear(id, { text: body, attachmentIds });
       return;
@@ -339,6 +342,7 @@ export function Composer({ session, transcript, mobile, referenceTarget, quoteTa
     try {
       await backend.send(id, { text: suggestion, ...deferBody, ...sendIdBody(key, suggestion) });
       sendIds.clear(key);
+      window.dispatchEvent(new Event(FOLLOW_LATEST_EVENT));
     } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   }
 

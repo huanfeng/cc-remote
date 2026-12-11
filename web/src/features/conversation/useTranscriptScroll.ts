@@ -1,6 +1,11 @@
 import { useCallback, useLayoutEffect, useRef } from 'react';
 
-const BOTTOM_TOLERANCE = 1;
+// A pixel or two of slack: scroll positions are fractional on scaled screens, so "at the end"
+// can be a little short of scrollHeight - clientHeight.
+const BOTTOM_TOLERANCE = 2;
+
+/** Fired by the composer after the user sends: the conversation jumps to the end and follows it again. */
+export const FOLLOW_LATEST_EVENT = 'cc-transcript-follow-latest';
 
 export function useTranscriptScroll(onDistanceChange: (distance: number) => void) {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -40,10 +45,12 @@ export function useTranscriptScroll(onDistanceChange: (distance: number) => void
     resize.observe(el);
     resize.observe(content);
     el.addEventListener('scroll', sync, { passive: true });
+    window.addEventListener(FOLLOW_LATEST_EVENT, scrollToBottom);
     sync();
     return () => {
       resize.disconnect();
       el.removeEventListener('scroll', sync);
+      window.removeEventListener(FOLLOW_LATEST_EVENT, scrollToBottom);
     };
   }, [onDistanceChange, scrollToBottom]);
 
