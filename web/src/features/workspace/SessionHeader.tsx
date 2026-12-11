@@ -67,7 +67,7 @@ export function SessionHeader({ session, dockKey, mobile, terminalView, native, 
   const isTerminal = session.mode === 'terminal';
   const codexTerminal = isTerminal && session.provider === 'codex';
   const canToggleView = isTerminal && (!codexTerminal || !!onToggleCodexHistory);
-  const chatLabel = codexTerminal ? t('Conversation history', '对话历史') : t('Chat', '对话');
+  const chatLabel = t('Chat', '对话');
   const branch = useForkConversation(session, native ? session.provider ?? 'claude' : undefined);
 
   const toggleView = onToggleCodexHistory ?? (() => setTerminalView(session.id, !terminalView));
@@ -120,6 +120,12 @@ export function SessionHeader({ session, dockKey, mobile, terminalView, native, 
           </div>
         )}
         {!mobile && !native && !codexTerminal && <ModelChips session={session} />}
+        {!mobile && codexTerminal && session.live?.model && (
+          <span className="flex max-w-[45%] shrink-0 items-center gap-1.5 px-1.5 text-ui-sm text-foreground-subtle" title={t('Reported by the Codex terminal; change it in the terminal.', '来自 Codex 终端；如需切换请在终端中操作。')}>
+            <span className="truncate">{session.live.model}</span>
+            {session.live.effort && <span className="shrink-0">{session.live.effort}</span>}
+          </span>
+        )}
         {!mobile && session.cwd && <PathChip cwd={session.cwd} />}
       </div>
 

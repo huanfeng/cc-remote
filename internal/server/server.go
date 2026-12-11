@@ -935,8 +935,16 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 	}
 	if x.Mode == "terminal" {
 		if x.Provider == "codex" {
+			prompt, payload, e := s.messageAttachments(s.lang(r), x.ID, req.Text, req.AttachmentIDs)
+			if e != nil {
+				s.mu.Unlock()
+				fail(w, 400, e.Error())
+				return
+			}
+			if status, ok := s.codexTerminalMessageLocked(w, r, x, prompt, queueMessage(req.Text, payload, req.SendID, false)); ok {
+				s.sent.remember(id, req.SendID, status)
+			}
 			s.mu.Unlock()
-			fail(w, 409, s.lang(r).T("Send messages through the Codex terminal", "请在 Codex 终端中发送消息"))
 			return
 		}
 		// Claude Code's own terminal runs every command and skill itself.

@@ -8,19 +8,20 @@ import { ConversationView } from '@/features/conversation/ConversationView';
 import { useForkConversation } from '@/features/conversation/useForkConversation';
 import { useNativeSessions } from '@/features/sidebar/useNativeSessions';
 import { t } from '@/lib/i18n';
-import { select, selectionKey, useApp } from '@/store/app';
-import { useTranscript } from '@/store/transcripts';
+import { select, useApp } from '@/store/app';
+import type { TranscriptState } from '@/store/transcripts';
 
-export function CodexTerminalHistory({ session, mobile, thread, onSelectThread, onResume }: {
-  session: Session; mobile: boolean; thread?: string; onSelectThread: (id: string) => void; onResume: () => void;
+export function CodexTerminalHistory({ session, mobile, thread, tkey: key, transcript, own, onSelectThread, onResume }: {
+  session: Session; mobile: boolean; thread?: string; tkey: string; transcript: TranscriptState; own: boolean;
+  onSelectThread: (id: string) => void; onResume: () => void;
 }) {
   const backend = useBackend();
   const [pickerOpen, setPickerOpen] = useState(false);
   const [resuming, setResuming] = useState(false);
-  const threadId = thread ?? session.codexLaunchThreadId;
-  const key = threadId ? selectionKey({ kind: 'native', provider: 'codex', id: threadId }) : '';
-  const transcript = useTranscript(key, threadId, 'codex');
+  const threadId = thread;
   const branch = useForkConversation(transcript.session ?? { ...session, canFork: false }, 'codex');
+  // The terminal's own status and sent messages decorate its thread's history.
+  const view = { ...(transcript.session ?? { ...session, id: threadId ?? session.id }), ...(own ? { status: session.status, queued: session.queued, live: session.live } : {}) };
   const title = transcript.session?.title;
   const saved = transcript.session;
 
@@ -54,11 +55,13 @@ export function CodexTerminalHistory({ session, mobile, thread, onSelectThread, 
         <div className="min-w-0 flex-1 text-ui-sm">
           {threadId && (
             <p className="truncate text-foreground" title={threadId}>
-              {thread ? t('Selected thread', '已选对话') : t('Launch thread', '启动时的对话')}
+              {own ? t('This terminal', '此终端的对话') : t('Selected thread', '已选对话')}
               {title && <> · {title}</>}
             </p>
           )}
-          <p className="text-foreground-subtle">{t('Read-only. Use the Terminal tab to send messages and answer prompts.', '历史为只读。请在「终端」中发送消息和处理交互。')}</p>
+          <p className="text-foreground-subtle">{own
+            ? t('Messages are typed into the Codex terminal. Answer approvals and prompts in the Terminal tab.', '消息会输入到 Codex 终端。审批和选择类提示请在「终端」中处理。')
+            : t('Read-only view of another thread. Pick this terminal\'s thread to send messages.', '正在只读查看其它对话，选回此终端的对话后才能发送消息。')}</p>
         </div>
         {session.online === false && saved && !transcript.error && (
           <Button variant="outline" size="sm" disabled={resuming || branch.busy} onClick={() => void resume()}>
@@ -84,7 +87,7 @@ export function CodexTerminalHistory({ session, mobile, thread, onSelectThread, 
         </Dialog>
       </div>
       {threadId && (!transcript.error || transcript.loaded) ? (
-        <ConversationView key={key} tkey={key} session={transcript.session ?? { ...session, id: threadId }}
+        <ConversationView key={key} tkey={key} session={view} liveTerminal={own}
           transcript={transcript} native="codex" mobile={mobile} />
       ) : (
         <div role="status" className="flex flex-1 items-center justify-center px-6 text-center text-ui-base text-foreground-subtle">
