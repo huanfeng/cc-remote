@@ -8,7 +8,8 @@ import { ConversationView } from '@/features/conversation/ConversationView';
 import { useForkConversation } from '@/features/conversation/useForkConversation';
 import { useNativeSessions } from '@/features/sidebar/useNativeSessions';
 import { t } from '@/lib/i18n';
-import { select, useApp } from '@/store/app';
+import { switchSessionMode } from '@/features/session/switchMode';
+import { hasFeature, select, useApp } from '@/store/app';
 import type { TranscriptState } from '@/store/transcripts';
 
 export function CodexTerminalHistory({ session, mobile, thread, tkey: key, transcript, own, onSelectThread, onResume }: {
@@ -18,6 +19,8 @@ export function CodexTerminalHistory({ session, mobile, thread, tkey: key, trans
   const backend = useBackend();
   const [pickerOpen, setPickerOpen] = useState(false);
   const [resuming, setResuming] = useState(false);
+  const [switching, setSwitching] = useState(false);
+  const canManage = useApp(s => hasFeature(s.info, 'codex-terminal-managed'));
   const threadId = thread;
   const branch = useForkConversation(transcript.session ?? { ...session, canFork: false }, 'codex');
   // The terminal's own status and sent messages decorate its thread's history.
@@ -63,6 +66,14 @@ export function CodexTerminalHistory({ session, mobile, thread, tkey: key, trans
             ? t('Messages are typed into the Codex terminal. Answer approvals and prompts in the Terminal tab.', '消息会输入到 Codex 终端。审批和选择类提示请在「终端」中处理。')
             : t('Read-only view of another thread. Pick this terminal\'s thread to send messages.', '正在只读查看其它对话，选回此终端的对话后才能发送消息。')}</p>
         </div>
+        {own && !!threadId && canManage && session.status !== 'running' && (
+          <Button variant="outline" size="sm" disabled={switching} onClick={() => {
+            setSwitching(true);
+            void switchSessionMode(backend, session.id, 'managed').finally(() => setSwitching(false));
+          }}>
+            {switching ? t('Switching…', '正在切换…') : t('Switch to managed', '转为托管对话')}
+          </Button>
+        )}
         {session.online === false && saved && !transcript.error && (
           <Button variant="outline" size="sm" disabled={resuming || branch.busy} onClick={() => void resume()}>
             {resuming ? t('Resuming…', '正在恢复…') : t('Resume terminal', '恢复终端')}

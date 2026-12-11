@@ -46,6 +46,7 @@ export function SessionHeader({ session, dockKey, mobile, terminalView, native, 
   const open = useApp(s => s.open);
   const canSearch = useApp(s => hasFeature(s.info, 'message-search'));
   const canExit = useApp(s => hasFeature(s.info, 'queueControls'));
+  const codexToManaged = useApp(s => hasFeature(s.info, 'codex-terminal-managed'));
   const info = useApp(s => s.info);
   const [exiting, setExiting] = useState(false);
   const [confirmBranch, setConfirmBranch] = useState(false);
@@ -230,7 +231,7 @@ export function SessionHeader({ session, dockKey, mobile, terminalView, native, 
                     <DropdownMenuItem disabled={codexTerminal} disabledReason={t('Codex terminal sessions cannot be converted', 'Codex 终端会话暂不支持转换类型')} onSelect={() => open({ type: 'convert-session', id: session.id })}>
                       <Repeat /> {t('Convert session type…', '转换会话类型…')}
                     </DropdownMenuItem>
-                    {engineSupports(info, session.provider, 'modeSwitch') && <DropdownMenuItem disabled={running || tasks > 0}
+                    {(engineSupports(info, session.provider, 'modeSwitch') || codexTerminal && codexToManaged) && <DropdownMenuItem disabled={running || tasks > 0}
                       disabledReason={running ? t('The session is running. Switch mode after the current turn finishes or stop it', '会话正在运行，请等当前回合结束或先停止后再切换模式') : t('Background tasks are still running. Switch mode after they finish or stop them', '仍有后台任务在运行，请等任务结束或先停止后再切换模式')}
                       onSelect={() => void switchSessionMode(backend, session.id, isTerminal ? 'managed' : 'terminal')}>
                       {isTerminal ? <MessageSquare /> : <SquareTerminal />} {isTerminal ? t('Switch to managed mode', '切换为托管模式') : t('Switch to terminal mode', '切换为终端模式')}

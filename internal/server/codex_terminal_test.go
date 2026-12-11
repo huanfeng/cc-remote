@@ -472,3 +472,72 @@ func TestClaudeCLICreateEagerAndAttachStrict(t *testing.T) {
 		t.Fatal("strict attach unexpectedly changed the runner set")
 	}
 }
+
+func TestCodexTerminalSwitchesToManagedWithItsHistory(t *testing.T) {
+	s, server, st := setup(t, nil)
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.cfg.CodexExecutable = exe
+	s.cfg.CodexConfigDir = t.TempDir()
+	s.cfg.DataDir = t.TempDir()
+	t.Setenv("FAKE_CODEX_TERMINAL", "1")
+	cwd := filepath.Join(t.TempDir(), "project")
+	if err := os.Mkdir(cwd, 0700); err != nil {
+		t.Fatal(err)
+	}
+	thread := store.ID()
+	dir := filepath.Join(s.cfg.CodexConfigDir, "sessions")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	var rollout []byte
+	for _, line := range []any{
+		map[string]any{"type": "session_meta", "payload": map[string]string{"id": thread, "cwd": cwd, "timestamp": "2026-10-24T00:00:00Z"}},
+		map[string]any{"type": "response_item", "timestamp": "2026-10-24T00:00:01Z", "payload": map[string]any{"type": "message", "role": "user", "content": []map[string]string{{"type": "input_text", "text": "list the files"}}}},
+		map[string]any{"type": "response_item", "timestamp": "2026-10-24T00:00:02Z", "payload": map[string]any{"type": "message", "role": "assistant", "content": []map[string]string{{"type": "output_text", "text": "There are two files."}}}},
+	} {
+		b, _ := json.Marshal(line)
+		rollout = append(append(rollout, b...), '\n')
+	}
+	if err := os.WriteFile(filepath.Join(dir, "rollout-2026-10-24T00-00-00-"+thread+".jsonl"), rollout, 0600); err != nil {
+		t.Fatal(err)
+	}
+	code, raw := call(t, server.URL, http.MethodPost, "/api/sessions", map[string]any{"provider": "codex", "mode": "terminal", "cwd": cwd, "resume": thread})
+	var x store.Session
+	if code != 201 || json.Unmarshal(raw, &x) != nil || x.Mode != "terminal" {
+		t.Fatalf("create Codex terminal: %d %s", code, raw)
+	}
+	if code, b := call(t, server.URL, http.MethodPost, "/api/sessions/"+x.ID+"/mode", map[string]string{"mode": "managed"}); code != 200 {
+		t.Fatalf("switch to managed: %d %s", code, b)
+	}
+	got, err := st.Get(x.ID)
+	if err != nil || got.Mode != "managed" || !got.Resume || got.ClaudeSessionID != thread {
+		t.Fatalf("session after switch: %+v %v", got, err)
+	}
+	events, _ := st.Events(x.ID, 0)
+	var user, assistant bool
+	for _, e := range events {
+		user = user || e.Kind == "user" && e.Text == "list the files"
+		assistant = assistant || e.Kind == "assistant" && strings.Contains(e.Text, "two files")
+	}
+	if !user || !assistant {
+		t.Fatalf("the conversation was not brought into the session: %+v", events)
+	}
+	s.mu.Lock()
+	left := s.terminals[x.ID]
+	s.mu.Unlock()
+	if left != nil {
+		t.Fatal("the terminal must be closed")
+	}
+	// A terminal that never learned its thread has nothing to switch yet.
+	code, raw = call(t, server.URL, http.MethodPost, "/api/sessions", map[string]any{"provider": "codex", "mode": "terminal", "cwd": cwd})
+	var fresh store.Session
+	if code != 201 || json.Unmarshal(raw, &fresh) != nil {
+		t.Fatalf("create fresh terminal: %d %s", code, raw)
+	}
+	if code, b := call(t, server.URL, http.MethodPost, "/api/sessions/"+fresh.ID+"/mode", map[string]string{"mode": "managed"}); code != 409 {
+		t.Fatalf("an unbound terminal switched: %d %s", code, b)
+	}
+}
