@@ -171,6 +171,13 @@ export function parseFileHref(href: string | undefined): FileRef | undefined {
 
 type MdNode = { type: string; value?: string; url?: string; title?: null; children?: MdNode[] };
 
+/** An inline code span that is nothing but one http(s) address, such as `http://192.168.1.5:5173/`. */
+function webAddressInCode(value: string): string | undefined {
+  const text = value.trim();
+  if (!/^https?:\/\/[^\s<>`]+$/i.test(text)) return undefined;
+  try { return new URL(text).hostname ? text : undefined; } catch { return undefined; }
+}
+
 // Text and inline code that name a file become links; existing links stay as they are.
 function linkPaths(node: MdNode): void {
   if (!node.children || node.type === 'link' || node.type === 'linkReference') return;
@@ -178,6 +185,8 @@ function linkPaths(node: MdNode): void {
   for (const child of node.children) {
     if (child.type === 'text' && child.value) {
       for (const part of splitPaths(child.value)) children.push(typeof part === 'string' ? { type: 'text', value: part } : { type: 'link', url: fileHref(part), title: null, children: [{ type: 'text', value: part.text }] });
+    } else if (child.type === 'inlineCode' && child.value && webAddressInCode(child.value)) {
+      children.push({ type: 'link', url: webAddressInCode(child.value)!, title: null, children: [child] });
     } else if (child.type === 'inlineCode' && child.value && pathInCode(child.value)) {
       children.push({ type: 'link', url: fileHref(pathInCode(child.value)!), title: null, children: [child] });
     } else {

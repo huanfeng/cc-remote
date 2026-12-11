@@ -142,6 +142,9 @@ func (s *Server) proxyTransport(trusted bool) *http.Transport {
 			if err != nil {
 				return nil, err
 			}
+			// A name often resolves to both ::1 and 127.0.0.1 while the server listens on
+			// one of them, so every allowed address is tried in turn, not just the first.
+			var failure error
 			for _, ip := range ips {
 				if !proxyableIP(ip) {
 					continue
@@ -150,7 +153,19 @@ func (s *Server) proxyTransport(trusted bool) *http.Transport {
 					return nil, errors.New("the host's own port cannot be proxied")
 				}
 				var d net.Dialer
-				return d.DialContext(ctx, network, net.JoinHostPort(ip.Unmap().String(), port))
+				conn, err := d.DialContext(ctx, network, net.JoinHostPort(ip.Unmap().String(), port))
+				if err == nil {
+					return conn, nil
+				}
+				if failure == nil {
+					failure = err
+				}
+				if ctx.Err() != nil {
+					break
+				}
+			}
+			if failure != nil {
+				return nil, failure
 			}
 			return nil, errors.New("only loopback, private and local network addresses can be proxied")
 		},

@@ -128,3 +128,18 @@ test('the rehype pass preserves host image paths for the file viewer', () => {
   assert.equal(linked.properties.href, 'https://example.com/');
   assert.deepEqual(other.map(node => node.properties.src), ['https://example.com/a.png', '//example.com/a.png', 'data:image/png;base64,xxx']);
 });
+
+test('an inline code span that is only a web address becomes a web link', () => {
+  const code = value => ({ type: 'inlineCode', value });
+  const tree = { type: 'root', children: [{ type: 'paragraph', children: [
+    code('http://192.168.5.30:5174/'), code(' https://example.com/a?b=1 '), code('curl http://x.test/'), code('http://'),
+    { type: 'link', url: 'https://x.test/', children: [code('https://x.test/')] },
+  ] }] };
+  remarkFilePaths()(tree);
+  const nodes = tree.children[0].children;
+  assert.deepEqual(nodes.map(node => node.type), ['link', 'link', 'inlineCode', 'inlineCode', 'link']);
+  assert.equal(nodes[0].url, 'http://192.168.5.30:5174/');
+  assert.equal(nodes[0].children[0].type, 'inlineCode');
+  assert.equal(nodes[1].url, 'https://example.com/a?b=1');
+  assert.equal(nodes[4].children[0].type, 'inlineCode', 'an existing link is not wrapped again');
+});
