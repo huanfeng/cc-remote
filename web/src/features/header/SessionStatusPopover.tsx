@@ -13,10 +13,10 @@ import type { Session } from '@/backend/types';
 import { useApp } from '@/store/app';
 import { useTranscripts } from '@/store/transcripts';
 import { useIsMobile } from '@/lib/hooks';
-import { lang, locale, t } from '@/lib/i18n';
+import { lang, t } from '@/lib/i18n';
 import { sessionRetry } from '@/domain/sessionRetry';
 import { providerName, providerOf } from '@/domain/providers';
-import { contextReading } from '@/domain/contextReading';
+import { contextReading, formatTokens } from '@/domain/contextReading';
 import { modeLabel, sessionStatusLabel, statusTone, toneDot } from '@/features/session/status';
 import { permissionLabel, shortModel } from '@/features/pickers/options';
 import { SupplierQuickSwitch } from '@/features/pickers/SupplierQuickSwitch';
@@ -78,7 +78,7 @@ function StatusBody({ session: s, mobile, onSwitch, onDone }: { session: Session
   const retry = sessionRetry(s, lang);
   const terminal = s.mode === 'terminal';
   const ctx = contextReading(provider, live, events);
-  const n = (v?: number) => (v === undefined ? '—' : v.toLocaleString(locale));
+  const n = (v?: number) => (v === undefined ? '—' : formatTokens(v));
 
   const reportedModel = live?.model || shortModel(live?.modelId);
   const configuredModel = s.model ? shortModel(s.model) : '';
@@ -124,7 +124,7 @@ function StatusBody({ session: s, mobile, onSwitch, onDone }: { session: Session
       <Divider />
       <dl className="flex flex-col">
         <Row label={t('Context', '上下文')}>
-          {ctx.percent === undefined ? t('Not reported', '未报告') : `${Math.round(ctx.percent)}% · ${n(ctx.tokens)} / ${n(ctx.capacity)}`}
+          {ctx.percent === undefined ? t('Not reported', '未报告') : `${Math.round(ctx.percent)}% · ${n(ctx.tokens)} / ${n(ctx.capacity)}${ctx.compactWindow ? ` · ${t('compact window', '压缩窗口')} ≈${n(ctx.compactWindow)}` : ''}`}
         </Row>
         {live && live.costUSD > 0 && <Row label={t('Cost', '费用')}>${live.costUSD.toFixed(2)}</Row>}
         {queued > 0 && <Row label={t('Queued', '排队')}>{t(`${queued} message(s)`, `${queued} 条消息`)}</Row>}
