@@ -29,3 +29,27 @@ test('the host-reported reading wins, and other engines are unaffected', () => {
   assert.equal(contextReading('claude', { contextTokens: 50, contextSize: 100 }, events).percent, 50);
   assert.deepEqual(contextReading('agy', undefined, events), {});
 });
+
+test('after a compaction the context is the boundary size, not the compacting turn\'s result', () => {
+  const big = result(1, { ...call(0, 0, 0), iterations: [call(1, 0, 180000)] }, { m: { contextWindow: 200000 } });
+  const compact = { seq: 2, kind: 'compact', payload: { compact_metadata: { trigger: 'manual', pre_tokens: 180001, post_tokens: 9000 } } };
+  const closing = result(3, { ...call(0, 0, 0), iterations: [call(1, 0, 180001)] }, { m: { contextWindow: 200000 } });
+  assert.deepEqual(contextReading('claude', undefined, [big, compact, closing]), { tokens: 9000, capacity: 200000, percent: 4.5 });
+  // A later answer replaces the boundary size.
+  const next = result(5, { ...call(0, 0, 0), iterations: [call(1, 0, 20000)] }, { m: { contextWindow: 200000 } });
+  assert.equal(contextReading('claude', undefined, [big, compact, closing, { seq: 4, kind: 'assistant' }, next]).tokens, 20001);
+});
+
+test('/clear drops the earlier Codex usage reading', () => {
+  const usage = { seq: 1, kind: 'status', payload: { tokenUsage: { last: { totalTokens: 90000 }, modelContextWindow: 200000 } } };
+  const clear = { seq: 2, kind: 'compact', payload: { clear: true } };
+  assert.equal(contextReading('codex', undefined, [usage]).tokens, 90000);
+  assert.equal(contextReading('codex', undefined, [usage, clear]).tokens, undefined);
+  const fresh = { ...usage, seq: 3, payload: { tokenUsage: { last: { totalTokens: 5000 }, modelContextWindow: 200000 } } };
+  assert.equal(contextReading('codex', undefined, [usage, clear, fresh]).tokens, 5000);
+});
+
+test('/clear resets the Claude reading until the next answer', () => {
+  const big = result(1, { ...call(0, 0, 0), iterations: [call(1, 0, 180000)] }, { m: { contextWindow: 200000 } });
+  assert.deepEqual(contextReading('claude', undefined, [big, { seq: 2, kind: 'compact', payload: { clear: true } }]), {});
+});

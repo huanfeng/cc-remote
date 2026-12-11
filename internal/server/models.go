@@ -42,6 +42,7 @@ type modelList struct {
 	Restricted        bool              `json:"restricted"`
 	Warnings          []string          `json:"warnings,omitempty"`
 	DefaultModel      string            `json:"defaultModel,omitempty"`
+	DefaultEffort     string            `json:"defaultEffort,omitempty"`
 	DefaultPermission string            `json:"defaultPermission,omitempty"`
 	AliasModels       map[string]string `json:"aliasModels,omitempty"`
 }
@@ -101,6 +102,7 @@ var managedSettingsPath = func() string {
 
 type modelSettings struct {
 	Model                  string                     `json:"model"`
+	Effort                 string                     `json:"effortLevel"`
 	AvailableModels        *[]string                  `json:"availableModels"`
 	EnforceAvailableModels bool                       `json:"enforceAvailableModels"`
 	Env                    map[string]json.RawMessage `json:"env"`

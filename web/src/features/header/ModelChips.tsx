@@ -17,13 +17,15 @@ export function ModelChips({ session }: { session: Session }) {
   const [open, setOpen] = useState<QuickKind | 'supplier' | null>(null);
   const mobile = useIsMobile();
   const reportedModel = session.live?.model || shortModel(session.live?.modelId);
-  const { list } = useModels(providerOf(session), { sessionId: session.id }, !reportedModel);
+  const setEffort = session.live?.effort || session.effort;
+  const { list } = useModels(providerOf(session), { sessionId: session.id }, !reportedModel || !setEffort);
   const configured = session.model || list?.defaultModel || '';
   const alias = aliasTarget(configured, list?.aliasModels);
   const model = reportedModel || (session.model
     ? withTarget(shortModel(configured), alias)
     : withTarget(t('Default model', '默认模型'), alias ?? configured));
-  const effort = session.live?.effort || session.effort;
+  // Without a reported or per-session value the launch uses the configured default.
+  const effort = setEffort || list?.defaultEffort;
   // Always shown: which supplier a session runs on matters as much as its model.
   const supplier = session.profileName || session.profileId || t('Host configuration', '宿主原生配置');
   const toggle = (k: QuickKind | 'supplier') => (o: boolean) => setOpen(o ? k : null);

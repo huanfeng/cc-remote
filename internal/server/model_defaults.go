@@ -16,8 +16,9 @@ import (
 // Preview the launch without the session overrides. Preferences and supplier
 // mappings are read separately from the cached model catalog.
 func (s *Server) previewModelDefaults(l i18n.Lang, x store.Session, list *modelList) {
-	x.Model, x.PermissionMode = "", ""
+	x.Model, x.Effort, x.PermissionMode = "", "", ""
 	p := s.effectivePreferences(x)
+	list.DefaultEffort = p.Effort
 	o := claude.Options{Model: p.Model, PermissionMode: p.PermissionMode}
 	if len(x.ClaudeArgs) > 0 || s.profileOptions(x, &o) != nil {
 		list.DefaultModel, list.DefaultPermission = "", ""
@@ -107,6 +108,14 @@ func (s *Server) previewModelDefaults(l i18n.Lang, x store.Session, list *modelL
 		for _, layer := range settings {
 			if layer.Model != "" {
 				model = layer.Model
+				break
+			}
+		}
+	}
+	if list.DefaultEffort == "" && !x.Resume {
+		for _, layer := range settings {
+			if layer.Effort != "" {
+				list.DefaultEffort = layer.Effort
 				break
 			}
 		}

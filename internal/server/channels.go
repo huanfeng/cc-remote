@@ -1,7 +1,6 @@
 package server
 
 import (
-	"cc-remote/internal/engine"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -42,7 +41,7 @@ func (s *Server) channelLive(c *channelConnection) bool {
 func (s *Server) decorate(x *store.Session) {
 	x.CanFork = canForkSession(*x)
 	x.CodexAccountLocked = x.Provider == "codex" && (x.Resume || s.procs[x.ID] != nil)
-	if rt := s.procs[x.ID]; rt != nil && rt.live != nil && x.Provider != engine.Claude {
+	if rt := s.procs[x.ID]; rt != nil && rt.live != nil {
 		live := *rt.live
 		x.Live = &live
 	}

@@ -13,9 +13,20 @@ const num = (value: unknown): number => (count(value) ? value : 0);
  * (`usage.iterations`), and the window comes from the model that did the most work.
  */
 export function claudeResultContext(events: readonly CodexEvent[]): ContextReading {
-  for (let i = events.length - 1; i >= 0; i--) {
-    const event = events[i];
-    if (event.kind !== 'result' || !event.payload || typeof event.payload !== 'object') continue;
+  let reading: ContextReading = {};
+  // Between a compaction and the next model output, the `result` that closes the
+  // compacting turn still reports the pre-compaction call; the boundary's
+  // post_tokens is the real size.
+  let compacted = false;
+  for (const event of events) {
+    if (event.kind === 'compact') {
+      const meta = (event.payload as { compact_metadata?: { post_tokens?: unknown } } | undefined)?.compact_metadata;
+      reading = count(meta?.post_tokens) ? { tokens: meta.post_tokens, capacity: reading.capacity, percent: reading.capacity ? Math.min(100, meta.post_tokens / reading.capacity * 100) : undefined } : {};
+      compacted = true;
+      continue;
+    }
+    if (event.kind === 'assistant' || event.kind === 'tool') compacted = false;
+    if (event.kind !== 'result' || compacted || !event.payload || typeof event.payload !== 'object') continue;
     const { usage, modelUsage } = event.payload as { usage?: { iterations?: unknown }; modelUsage?: Record<string, { contextWindow?: unknown; costUSD?: unknown }> };
     const calls = Array.isArray(usage?.iterations) ? usage.iterations : [];
     const last = calls[calls.length - 1] as Record<string, unknown> | undefined;
@@ -26,9 +37,9 @@ export function claudeResultContext(events: readonly CodexEvent[]): ContextReadi
       const window = num(m?.contextWindow);
       if (window > 0 && (num(m?.costUSD) > cost || capacity === 0)) { capacity = window; cost = num(m?.costUSD); }
     }
-    return capacity > 0 ? { tokens, capacity, percent: Math.min(100, tokens / capacity * 100) } : { tokens };
+    reading = capacity > 0 ? { tokens, capacity, percent: Math.min(100, tokens / capacity * 100) } : { tokens };
   }
-  return {};
+  return reading;
 }
 
 /** Cumulative session tokens are never a measure of the current context window. */

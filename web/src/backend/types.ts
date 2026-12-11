@@ -320,6 +320,8 @@ export interface ModelList {
   restricted: boolean;
   warnings?: string[];
   defaultModel?: string;
+  /** The effort a launch uses when neither the session nor the terminal says. */
+  defaultEffort?: string;
   defaultPermission?: string;
   aliasModels?: Record<string, string>;
 }

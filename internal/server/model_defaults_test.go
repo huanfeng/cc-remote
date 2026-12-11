@@ -113,3 +113,17 @@ func TestClaudeDefaultPreviewsLeaveRuntimeDecisionsOpen(t *testing.T) {
 		t.Fatal(list)
 	}
 }
+
+func TestPreviewReportsTheConfiguredDefaultEffort(t *testing.T) {
+	isolateModels(t)
+	s, _, _ := setup(t, nil)
+	path := filepath.Join(s.cfg.ClaudeConfigDir, "settings.json")
+	if err := os.WriteFile(path, []byte(`{"effortLevel":"high"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var list modelList
+	s.previewModelDefaults(i18n.EN, store.Session{Provider: "claude", Mode: "managed", Effort: "low"}, &list)
+	if list.DefaultEffort != "high" {
+		t.Fatalf("the session override must not hide the default: %q", list.DefaultEffort)
+	}
+}
