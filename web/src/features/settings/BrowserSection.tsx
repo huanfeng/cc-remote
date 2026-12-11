@@ -25,6 +25,7 @@ export function BrowserSection({ mobile }: { mobile: boolean }) {
   const sendKey = usePrefs(s => s.sendKey);
   const shellShortcut = usePrefs(s => s.projectShellShortcut);
   const copyOnSelect = usePrefs(s => s.terminalCopyOnSelect);
+  const clipboardWrite = usePrefs(s => s.terminalClipboardWrite);
   const [language] = useState(langOverride());
   return (
     <div>
@@ -98,6 +99,11 @@ export function BrowserSection({ mobile }: { mobile: boolean }) {
           label={t('Copy terminal selection automatically', '终端选中后自动复制')}
           description={t('Copies selected text when you release the mouse in a project or session terminal.', '在项目终端或会话终端用鼠标选中文字后，松开即复制。')}
           control={<Switch checked={copyOnSelect} onCheckedChange={value => set({ terminalCopyOnSelect: value })} aria-label={t('Copy terminal selection automatically', '终端选中后自动复制')} />}
+        />
+        <Row inline={mobile}
+          label={t('Let terminal programs copy to the clipboard', '允许终端内的程序写入剪贴板')}
+          description={t('Programs that handle the mouse themselves (OSC 52) can put the text they copy on this device\'s clipboard. Turn off if you do not trust what the terminal shows.', '自行处理鼠标的程序（OSC 52）复制的文字会同步到本机剪贴板。如果不信任终端里显示的内容，请关闭。')}
+          control={<Switch checked={clipboardWrite} onCheckedChange={value => set({ terminalClipboardWrite: value })} aria-label={t('Let terminal programs copy to the clipboard', '允许终端内的程序写入剪贴板')} />}
         />
       </GroupCard>
 

@@ -4,7 +4,7 @@ import { decodePreferences, mergePreferencePatch } from '../src/domain/preferenc
 
 const defaults = {
   theme:'system', palette:'graphite', terminalPalette:'dark', sendKey:'enter', sidebarCollapsed:false, sidebarWidth:272,
-  collapsedProjects:{}, pinnedProjects:{}, toolsExpanded:false, terminalView:{}, terminalZoom:1, terminalFit:false, terminalCopyOnSelect:true,
+  collapsedProjects:{}, pinnedProjects:{}, toolsExpanded:false, terminalView:{}, terminalZoom:1, terminalFit:false, terminalCopyOnSelect:true, terminalClipboardWrite:true,
   newSessionMode:'terminal', hiddenRecaps:[], notify:{on:false,waiting:true,done:true,failed:true},
 };
 

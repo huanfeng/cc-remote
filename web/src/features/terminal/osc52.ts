@@ -1,5 +1,5 @@
 /** Largest text an application may put on the clipboard through OSC 52. */
-const LIMIT = 1 << 20;
+const LIMIT = 100 * 1024;
 
 /**
  * The text of an OSC 52 write ("c;BASE64"). Reads ("?") and malformed data give
