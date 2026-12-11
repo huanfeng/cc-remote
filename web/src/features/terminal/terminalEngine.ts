@@ -15,6 +15,7 @@ import { copyText } from '@/domain/clipboard';
 import { mergeTerminalTheme } from '@/terminal/terminalTheme';
 import { desktopTerminalLinks } from '@/platform/desktop';
 import { t } from '@/lib/i18n';
+import { decodeOsc52 } from './osc52.ts';
 import { watchTerminalSelection } from './terminalSelection.ts';
 import {
   BASE_FONT_DESKTOP, BASE_FONT_PHONE, MAX_ATTEMPTS, OPEN_TIMEOUT_MS, RESIZE_THROTTLE_MS, SentSizes,
@@ -31,6 +32,10 @@ export interface TerminalUi {
   held: boolean;
   controlling: boolean;
   hasSelection: boolean;
+  /** Local mode: mouse and keys stay in the page so text can be selected; the app is not told. */
+  local: boolean;
+  /** When an application last put text on the clipboard through OSC 52. */
+  copiedAt?: number;
   /** Clipboard access can be denied; keep the selection available for retry. */
   copyError?: string;
 }
@@ -46,9 +51,12 @@ export interface TerminalEngine {
   layout(): void;
   reconnect(): void;
   copySelection(): void;
+  setLocal(on: boolean): void;
   appCursor(): boolean;
   bracketedPaste(): boolean;
   focus(): void;
+  /** Whether the element belongs to the terminal itself. */
+  owns(element: Element): boolean;
   dispose(): void;
 }
 
@@ -66,7 +74,7 @@ export interface EngineOptions {
 }
 
 export const initialUi = (mobile: boolean, fitDevice: boolean): TerminalUi => ({
-  state: 'connecting', reason: '', attempt: 0, held: false, controlling: initialControl(mobile, fitDevice), hasSelection: false,
+  state: 'connecting', reason: '', attempt: 0, held: false, controlling: initialControl(mobile, fitDevice), hasSelection: false, local: false,
 });
 
 function monoFont() {
@@ -116,6 +124,19 @@ export function createTerminalEngine(o: EngineOptions): TerminalEngine {
     term.textarea.readOnly = true;
     term.textarea.setAttribute('inputmode', 'none');
   }
+
+  // Apps that draw their own selection (and so take the mouse) copy through OSC 52;
+  // carry that to the browser clipboard. Only writes are honoured, never reads.
+  term.parser?.registerOscHandler(52, data => {
+    const text = decodeOsc52(data);
+    if (text) {
+      void copyText(text).then(
+        () => { if (!disposed) o.onUi({ copiedAt: Date.now(), copyError: '' }); },
+        () => { if (!disposed) o.onUi({ copyError: t('The app in the terminal asked to copy, but the browser blocked it. Select the text in local mode and copy it manually.', '终端里的应用请求复制，但被浏览器拦截。可切换到本地模式选中文字后手动复制。') }); },
+      );
+    }
+    return true;
+  });
 
   const setMode = (value: boolean) => {
     controlling = value;
@@ -263,10 +284,16 @@ export function createTerminalEngine(o: EngineOptions): TerminalEngine {
     selectionVersion++;
     o.onUi({ hasSelection: term.hasSelection(), ...(!term.hasSelection() ? { copyError: '' } : {}) });
   });
+  let local = false;
+  const nativeSelection = () => {
+    const sel = window.getSelection();
+    return sel && !sel.isCollapsed && sel.anchorNode && screen.contains(sel.anchorNode) ? sel.toString() : '';
+  };
   const copySelection = () => {
-    if (disposed || !term.hasSelection()) return;
+    const text = local ? nativeSelection() : term.hasSelection() ? term.getSelection() : '';
+    if (disposed || !text) return;
     const version = ++copyVersion;
-    void copyText(term.getSelection()).then(() => {
+    void copyText(text).then(() => {
       if (!disposed && version === copyVersion) o.onUi({ copyError: '' });
     }, () => {
       if (!disposed && version === copyVersion) o.onUi({ copyError: t('Could not copy the selection. It is still selected; try the copy button or your system copy shortcut.', '无法复制选中内容。选区已保留，请尝试复制按钮或系统复制快捷键。') });
@@ -276,6 +303,28 @@ export function createTerminalEngine(o: EngineOptions): TerminalEngine {
     shiftSelectionVersion = selectionVersion;
     copySelection();
   });
+  // Local mode: the page keeps every pointer event, so the app never sees the mouse
+  // and the browser selects the terminal's text as it would any page text.
+  const localEvents = ['pointerdown', 'pointermove', 'pointerup', 'mousedown', 'mousemove', 'mouseup', 'click', 'dblclick', 'contextmenu'];
+  const keepLocal = (event: Event) => event.stopImmediatePropagation();
+  const onNativeSelection = () => { if (local) o.onUi({ hasSelection: !!nativeSelection() }); };
+  const setLocal = (on: boolean) => {
+    if (disposed || on === local) return;
+    local = on;
+    screen.toggleAttribute('data-local', on);
+    term.options.disableStdin = on || mobile;
+    if (on) {
+      term.clearSelection();
+      for (const type of localEvents) screen.addEventListener(type, keepLocal, true);
+      document.addEventListener('selectionchange', onNativeSelection);
+    } else {
+      for (const type of localEvents) screen.removeEventListener(type, keepLocal, true);
+      document.removeEventListener('selectionchange', onNativeSelection);
+      window.getSelection()?.removeAllRanges();
+      if (!mobile) term.focus();
+    }
+    o.onUi({ local: on, hasSelection: false, copyError: '' });
+  };
   const protectSelection = (event: MouseEvent | PointerEvent) => {
     if (!term.hasSelection() || event.type !== 'contextmenu' && event.button !== 2) return;
     // Claude's terminal mouse reporting otherwise receives the right button
@@ -344,9 +393,11 @@ export function createTerminalEngine(o: EngineOptions): TerminalEngine {
     layout: schedule,
     reconnect: () => { exited = false; refused = false; attempt = 0; o.onUi({ reason: '', attempt: 0 }); connect(); },
     copySelection,
+    setLocal,
     appCursor: () => !!term.modes.applicationCursorKeysMode,
     bracketedPaste: () => !!term.modes.bracketedPasteMode,
     focus: () => { if (!mobile) term.focus(); },
+    owns: element => screen.contains(element),
     dispose: () => {
       disposed = true;
       clearTimeout(retryTimer);
@@ -360,6 +411,8 @@ export function createTerminalEngine(o: EngineOptions): TerminalEngine {
       screen.removeEventListener('mouseup', protectSelection, true);
       screen.removeEventListener('contextmenu', protectSelection, true);
       stopCopyOnSelect();
+      document.removeEventListener('selectionchange', onNativeSelection);
+      for (const type of localEvents) screen.removeEventListener(type, keepLocal, true);
       term.dispose();
     },
   };

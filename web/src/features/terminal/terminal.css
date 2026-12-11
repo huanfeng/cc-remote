@@ -25,3 +25,11 @@
 .terminal-xterm-shell .xterm-decoration-overview-ruler {
   display: none !important;
 }
+
+/* Local mode: the terminal's text is ordinary page text that the browser can select. */
+.terminal-xterm-shell [data-local] .xterm,
+.terminal-xterm-shell [data-local] .xterm * {
+  -webkit-user-select: text !important;
+  user-select: text !important;
+  cursor: text;
+}
