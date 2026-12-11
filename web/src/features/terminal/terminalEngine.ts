@@ -69,6 +69,8 @@ export interface EngineOptions {
   zoom: () => number;
   fitDevice: () => boolean;
   copyOnSelect: () => boolean;
+  /** Whether a program may write the clipboard (OSC 52). */
+  clipboardWrite: () => boolean;
   openFile: (ref: FileRef) => void;
   onUi: (patch: Partial<TerminalUi>) => void;
 }
@@ -128,7 +130,7 @@ export function createTerminalEngine(o: EngineOptions): TerminalEngine {
   // Apps that draw their own selection (and so take the mouse) copy through OSC 52;
   // carry that to the browser clipboard. Only writes are honoured, never reads.
   term.parser?.registerOscHandler(52, data => {
-    const text = decodeOsc52(data);
+    const text = o.clipboardWrite() ? decodeOsc52(data) : '';
     if (text) {
       void copyText(text).then(
         () => { if (!disposed) o.onUi({ copiedAt: Date.now(), copyError: '' }); },

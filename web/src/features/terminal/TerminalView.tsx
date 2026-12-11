@@ -60,6 +60,7 @@ export function TerminalView({ session, mobile }: { session: Session; mobile: bo
       zoom: () => zoomRef.current,
       fitDevice: () => fitRef.current,
       copyOnSelect: () => usePrefs.getState().terminalCopyOnSelect,
+      clipboardWrite: () => usePrefs.getState().terminalClipboardWrite,
       openFile: ref => useApp.getState().open({ type: 'file', sessionId, path: ref.line ? `${ref.path}:${ref.line}` : ref.path }),
       onUi: patch => setUi(old => ({ ...old, ...patch })),
     });

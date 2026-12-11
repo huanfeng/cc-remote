@@ -21,6 +21,8 @@ export interface PreferenceValues {
   terminalZoom: number;
   terminalFit: boolean;
   terminalCopyOnSelect: boolean;
+  /** Let a program in a session terminal put text on the clipboard (OSC 52). */
+  terminalClipboardWrite: boolean;
   newSessionMode: 'terminal' | 'managed';
   hiddenRecaps: string[];
   notify: { on: boolean; waiting: boolean; done: boolean; failed: boolean };
