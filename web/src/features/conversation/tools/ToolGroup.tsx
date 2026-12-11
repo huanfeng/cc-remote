@@ -116,7 +116,7 @@ export const ToolRow = memo(function ToolRow({ call, defaultOpen }: { call: Tool
             {elapsed && <span className="text-ui-sm tabular-nums text-foreground-subtlest">{elapsed}</span>}
             <Status call={call} />
           </>}
-          <span className="opacity-0 transition-opacity group-hover/row:opacity-100 group-focus-visible/row:opacity-100 data-[open=true]:opacity-100" data-open={open}><Chevron open={open} /></span>
+          <span className="opacity-0 [@media(hover:none)]:opacity-100 transition-opacity group-hover/row:opacity-100 group-focus-visible/row:opacity-100 data-[open=true]:opacity-100" data-open={open}><Chevron open={open} /></span>
         </span>
       </button>
       <Expand open={open}><ToolDetail call={call} /></Expand>
