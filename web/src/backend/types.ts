@@ -35,7 +35,7 @@ export type SessionStatus =
   | 'running' | 'waiting' | 'idle' | 'completed' | 'interrupted' | 'failed' | 'stopped' | 'error';
 
 /** Features a host declares in /api/info; request bodies may only use fields a host declares. */
-export type HostFeature = 'sendId' | 'mentions' | 'codex' | 'codexSteer' | 'queueControls' | 'archive' | 'session-rename' | 'session-pin' | 'project-shell' | 'project-shell-tabs' | 'project-shell-pane-groups' | 'project-shell-pane-layout' | 'message-search' | 'session-fork' | 'project-files' | 'host-files' | 'host-directories' | 'host-text-edit' | 'project-text-edit' | 'project-file-search' | 'project-git' | 'codex-terminal';
+export type HostFeature = 'sendId' | 'mentions' | 'codex' | 'codexSteer' | 'queueControls' | 'archive' | 'session-rename' | 'session-pin' | 'project-shell' | 'project-shell-tabs' | 'project-shell-pane-groups' | 'project-shell-pane-layout' | 'message-search' | 'session-fork' | 'project-files' | 'host-files' | 'host-directories' | 'host-text-edit' | 'project-text-edit' | 'project-file-search' | 'project-git' | 'codex-terminal' | 'codex-terminal-managed';
 
 export interface MessageSearchQuery {
   q: string;

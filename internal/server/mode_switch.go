@@ -36,9 +36,15 @@ func (s *Server) switchMode(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, l.T("Session not found", "会话不存在"))
 		return
 	}
-	if x.Provider != "claude" {
+	codexToManaged := x.Provider == "codex" && x.Mode == "terminal" && req.Mode == "managed"
+	if x.Provider != "claude" && !codexToManaged {
 		s.mu.Unlock()
-		fail(w, 409, l.T("Only Claude Code sessions can switch mode", "目前只有 Claude Code 会话支持切换模式"))
+		fail(w, 409, l.T("Only Claude Code sessions can switch mode, and Codex terminals can switch to managed", "只有 Claude Code 会话支持切换模式；Codex 终端可以切换为托管"))
+		return
+	}
+	if codexToManaged && (!x.Resume || !channelUUID.MatchString(x.ClaudeSessionID)) {
+		s.mu.Unlock()
+		fail(w, 409, l.T("This Codex terminal has no conversation yet; send the first message before switching", "这个 Codex 终端还没有对话，请先发出第一条消息再切换"))
 		return
 	}
 	if x.Mode == req.Mode {
@@ -50,6 +56,11 @@ func (s *Server) switchMode(w http.ResponseWriter, r *http.Request) {
 	if s.switching[id] {
 		s.mu.Unlock()
 		fail(w, 409, "正在切换配置")
+		return
+	}
+	if ts := s.terminals[id]; codexToManaged && ts != nil && ts.codexLive != nil && ts.codexLive.Running {
+		s.mu.Unlock()
+		fail(w, 409, l.T("Stop the running work before switching mode: ", "请先停止运行中的任务再切换模式：")+"Codex 正在运行")
 		return
 	}
 	if reason := s.modeSwitchBusyLocked(x); reason != "" {
@@ -109,9 +120,40 @@ func (s *Server) switchMode(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// A Codex terminal keeps no events of its own: its conversation lives in the
+	// rollout. Bring it into the session so the managed view shows it.
+	var imported []claude.Event
+	if codexToManaged {
+		_, events, err := s.codexNativeHistory(r.Context(), strings.ToLower(x.ClaudeSessionID))
+		if err != nil {
+			s.mu.Lock()
+			delete(s.switching, id)
+			s.mu.Unlock()
+			fail(w, 502, l.T("Could not read the Codex conversation: ", "无法读取 Codex 对话：")+err.Error())
+			return
+		}
+		imported = events
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.switching, id)
+	if len(imported) > 0 {
+		if have, err := s.store.Events(id, 0); err == nil {
+			for _, e := range have {
+				if e.Kind == "user" || e.Kind == "assistant" {
+					imported = nil
+					break
+				}
+			}
+		}
+		for _, v := range imported {
+			if _, err := s.store.AppendAt(id, v.Kind, v.Text, v.Payload, v.CreatedAt); err != nil {
+				fail(w, 500, l.T("Could not save the history", "无法保存历史"))
+				return
+			}
+		}
+	}
 	if err := s.store.SwitchMode(id, req.Mode, keys); err != nil {
 		fail(w, 500, l.T("Could not save the mode", "无法保存会话模式"))
 		return
