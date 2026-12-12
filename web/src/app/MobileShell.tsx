@@ -14,12 +14,15 @@ import { Sidebar } from '@/features/sidebar/Sidebar';
 import { SessionWorkspace } from '@/features/workspace/SessionWorkspace';
 import { useProjectShellWorkspace } from '@/features/projectShell/ProjectShellWorkspace';
 import { ProjectShellPanel } from '@/features/projectShell/ProjectShellPanel';
+import { useSwipeDismiss } from '@/components/mobile-ui/swipeDismiss';
 
 export function MobileShell() {
   const selection = useApp(s => s.selection);
   const drawerOpen = useApp(s => s.drawerOpen);
   const set = useApp(s => s.set);
   const terminal = useProjectShellWorkspace();
+  // 抽屉内向左滑动关闭；容器 touch-action: pan-y 让竖向滚动仍归浏览器。
+  const swipe = useSwipeDismiss(() => set({ drawerOpen: false }));
   return (
     <div className="relative h-full min-h-0 overflow-hidden bg-background">
       <div className="h-full" inert={!!terminal.target}>
@@ -33,8 +36,9 @@ export function MobileShell() {
           />
           <DialogPrimitive.Content
             aria-describedby={undefined}
+            {...swipe}
             onCloseAutoFocus={event => { if (terminal.target) event.preventDefault(); }}
-            className="fixed inset-y-0 left-0 z-50 w-[min(86vw,22rem)] shadow-xl outline-none data-open:animate-in data-open:slide-in-from-left data-closed:animate-out data-closed:slide-out-to-left duration-200"
+            className="fixed inset-y-0 left-0 z-50 w-[min(86vw,22rem)] touch-pan-y shadow-xl outline-none data-open:animate-in data-open:slide-in-from-left data-closed:animate-out data-closed:slide-out-to-left data-[dragged=true]:!animate-none duration-200"
           >
             <DialogPrimitive.Title className="sr-only">{t('Sessions', '会话')}</DialogPrimitive.Title>
             <Sidebar variant="mobile" onClose={() => set({ drawerOpen: false })} />
