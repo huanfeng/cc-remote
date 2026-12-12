@@ -6,11 +6,14 @@ import { cn } from '@/components/lib/utils';
 import { FRONTEND_VERSION, STANDALONE } from '@/lib/hosts';
 import { hostLang, lang, setLang, t, type Lang } from '@/lib/i18n';
 import { HostGlyph } from '@/features/settings/parts';
+import { StuckEscape } from './StuckEscape';
+import { MOBILE_HOST } from '@/platform/runtime';
 
 export function AuthFrame({ children, wide }: { children: ReactNode; wide?: boolean }) {
   return (
     <main className="flex h-full min-h-0 flex-col overflow-y-auto bg-background-win-alt pt-safe pb-safe text-foreground">
-      <div className="m-auto flex w-full flex-col items-center gap-3 px-4 py-8">
+      <StuckEscape />
+      <div className={cn('m-auto flex w-full flex-col items-center gap-3 px-4 py-8', MOBILE_HOST && 'pt-14')}>
         <div className={cn('relative w-full rounded-2xl border border-border/70 bg-card p-6 shadow-sm max-sm:p-5', wide ? 'max-w-[520px]' : 'max-w-[420px]')}>
           <LangSwitch className="absolute right-4 top-4" />
           {children}

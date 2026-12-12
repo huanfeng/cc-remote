@@ -26,6 +26,26 @@ export interface RequestOptions {
   signal?: AbortSignal;
   /** Set to false when the caller owns the response's cache lifetime. */
   revalidate?: boolean;
+  /** Gives up after this long (0 = never). GETs default to 30 s; a write may legitimately take longer. */
+  timeoutMs?: number;
+}
+
+const GET_TIMEOUT_MS = 30_000;
+
+/** An abort signal that also fires after ms. A connection cut by a network switch can leave fetch
+ * pending for minutes; without this the page sits on a spinner and its poll loop never ticks again. */
+function withTimeout(signal: AbortSignal | undefined, ms: number) {
+  if (!ms) return { signal, timedOut: () => false, done() {} };
+  const controller = new AbortController();
+  let fired = false;
+  const timer = setTimeout(() => { fired = true; controller.abort(); }, ms);
+  const onAbort = () => controller.abort();
+  if (signal?.aborted) controller.abort(); else signal?.addEventListener('abort', onAbort, { once: true });
+  return {
+    signal: controller.signal,
+    timedOut: () => fired && !signal?.aborted,
+    done() { clearTimeout(timer); signal?.removeEventListener('abort', onAbort); },
+  };
 }
 
 /** Cursor queries change every time; revalidating them would only fill the cache. */
@@ -64,6 +84,19 @@ export class HttpClient {
 
   /** A JSON request. A cursorless GET revalidates with its ETag and returns the cached object on 304. */
   async json<T>(path: string, o: RequestOptions = {}): Promise<T> {
+    const ms = o.timeoutMs ?? ((o.method ?? 'GET').toUpperCase() === 'GET' ? GET_TIMEOUT_MS : 0);
+    const guard = withTimeout(o.signal, ms);
+    try {
+      return await this.request<T>(path, { ...o, signal: guard.signal });
+    } catch (err) {
+      if (guard.timedOut()) throw new BackendError(this.t('The host did not answer in time', '宿主响应超时'), 0);
+      throw err;
+    } finally {
+      guard.done();
+    }
+  }
+
+  private async request<T>(path: string, o: RequestOptions): Promise<T> {
     const method = (o.method ?? 'GET').toUpperCase();
     const cacheable = method === 'GET' && o.revalidate !== false && !CURSOR.test(path);
     const cached = cacheable ? this.etags.get(path) : undefined;
