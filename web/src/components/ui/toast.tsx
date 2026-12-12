@@ -10,7 +10,8 @@ import { CircleCheck, Info, LoaderCircle, TriangleAlert, X } from "lucide-react"
 import { cn } from "@/components/lib/utils.js";
 import { Progress } from "@/components/ui/progress.js";
 
-export type ToastPosition = "top-center" | "top-right" | "bottom-left" | "bottom-center";
+/** visible-center：按软键盘留下的可见区域（--app-top / --app-height）居中偏上，键盘弹出时仍在顶栏和输入框之间。 */
+export type ToastPosition = "top-center" | "top-right" | "bottom-left" | "bottom-center" | "visible-center";
 type ToastVariant = "default" | "update" | "source-server-update" | "info" | "warning" | "success";
 
 /** 长耗时操作的进度：value 取 0..1，label 为进度条下方的数量说明。只在 notice 样式中渲染。 */
@@ -61,6 +62,8 @@ export function resolveToastStackClassName(position: ToastPosition): string {
       return "fixed top-16 left-1/2 z-[9999] flex -translate-x-1/2 flex-col items-center gap-2";
     case "top-right":
       return "fixed right-4 top-16 z-[9999] flex max-w-[calc(100vw-2rem)] flex-col items-end gap-2";
+    case "visible-center":
+      return "fixed top-[calc(var(--app-top)+var(--app-height)*0.38)] left-1/2 z-[9999] flex w-max max-w-[calc(100vw-1.5rem)] -translate-x-1/2 flex-col items-center gap-2";
     case "bottom-center":
       return `fixed ${bottomInset} left-1/2 z-[9999] flex -translate-x-1/2 flex-col items-center gap-2`;
     case "bottom-left":
@@ -131,6 +134,7 @@ function ToastContainer() {
   const topRightItems = items.filter((item) => item.position === "top-right");
   const bottomLeftItems = items.filter((item) => item.position === "bottom-left");
   const bottomCenterItems = items.filter((item) => item.position === "bottom-center");
+  const visibleCenterItems = items.filter((item) => item.position === "visible-center");
   const anchoredTopCenterItems = new Map<string, ToastItem[]>();
   for (const item of items) {
     if (item.position !== "top-center" || !item.anchorId) continue;
@@ -157,6 +161,12 @@ function ToastContainer() {
       <div className={resolveToastStackClassName("bottom-left")}>
         {bottomLeftItems.map((item) => (
           <ToastMessage key={item.id} item={item} onDone={handleRemove} isBottom />
+        ))}
+      </div>
+      {/* 可见区域居中：输入时要提示又不能被键盘盖住的内容。 */}
+      <div className={resolveToastStackClassName("visible-center")}>
+        {visibleCenterItems.map((item) => (
+          <ToastMessage key={item.id} item={item} onDone={handleRemove} />
         ))}
       </div>
       {/* 底部居中：保存和连通性等操作结果固定在窗口底部，不随设置内容滚动。 */}

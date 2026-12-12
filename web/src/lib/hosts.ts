@@ -11,6 +11,7 @@ import { mobileBridge } from '@/platform/mobileBridge';
 import { lang, t } from './i18n';
 import { DESKTOP, DESKTOP_TAB } from '@/platform/desktop';
 import { moveItem } from '@/domain/hostOrder';
+import { reloadWhenIdle } from '@/lib/reloadPrompt';
 
 declare const __APP_VERSION__: string | undefined;
 
@@ -267,7 +268,15 @@ function moveToLan(on: boolean) {
   if (!currentHost) return;
   store(LAN_KEY + currentHost.id, on ? '1' : undefined);
   store(LAN_LEFT_KEY + currentHost.id, on ? undefined : String(Date.now()));
-  reopen();
+  reopenWhenIdle(on
+    ? t('Back on your home network.\nRefresh to use the faster local address.', '已回到家庭网络。\n刷新后改用更快的内网地址。')
+    : t('The home network is not reachable.\nRefresh to use the outside address.', '家庭网络已不可达。\n刷新后改用外网地址。'));
+}
+
+/** An automatic move reloads the page: at once when nothing is being typed; otherwise a toast offers
+ * the refresh (the keyboard would close and the text could be lost) and the page follows once the box is empty. */
+function reopenWhenIdle(message: string) {
+  reloadWhenIdle(() => reopen(), message);
 }
 
 /** While on the outside address: checks the home-network one when the page opens, comes
@@ -322,10 +331,13 @@ export function relocateHost(): Promise<boolean | string> {
     const url = await resolveEntry(host.entry!);
     if (url === host.url) return false;
     if (!samePlace(host.url, url)) return t(`${host.entry} now leads to ${url}, not ${host.url}. Only a new port is followed by itself; add the host again to trust the new address.`, `${host.entry} 现在指向 ${url}，而不是 ${host.url}。只有端口变化会自动跟随；如信任新地址，请重新添加该宿主。`);
-    const list = loadHosts();
-    list.hosts = list.hosts.map(x => (x.id === host.id ? { ...x, url } : x));
-    saveHosts(list);
-    reopen();
+    // Saving the new address is what reloads a phone's page (the shell watches the host list), so it waits too.
+    reloadWhenIdle(() => {
+      const list = loadHosts();
+      list.hosts = list.hosts.map(x => (x.id === host.id ? { ...x, url } : x));
+      saveHosts(list);
+      reopen();
+    }, t('The server address changed.\nRefresh to reconnect.', '服务器地址已变化。\n刷新后重新连接。'));
     return true;
   }).catch(() => false).finally(() => { relocating = undefined; });
   return relocating;
