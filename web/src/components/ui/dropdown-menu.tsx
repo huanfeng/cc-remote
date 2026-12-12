@@ -1,12 +1,28 @@
 import * as React from "react";
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui";
+import { useControllableState } from "@radix-ui/react-use-controllable-state";
 import { CheckIcon, ChevronRightIcon } from "lucide-react";
 
 import { DisabledReason } from "./disabled-reason.js";
+import { createTouchOpenGate, type TouchOpenGate } from "./touchOpenGate.js";
 import { cn } from "../lib/utils.js";
 
-function DropdownMenu({ ...props }: React.ComponentProps<typeof DropdownMenuPrimitive.Root>) {
-  return <DropdownMenuPrimitive.Root data-slot="dropdown-menu" {...props} />;
+const DropdownMenuStateContext = React.createContext<{ open: boolean; setOpen: (open: boolean) => void } | null>(null);
+
+// 自己持有 open 状态（兼容受控/非受控），供 Trigger 在触屏抬手时切换。
+function DropdownMenu({
+  open: openProp,
+  defaultOpen,
+  onOpenChange,
+  ...props
+}: React.ComponentProps<typeof DropdownMenuPrimitive.Root>) {
+  const [open = false, setOpen] = useControllableState({ prop: openProp, defaultProp: defaultOpen ?? false, onChange: onOpenChange });
+  const state = React.useMemo(() => ({ open, setOpen }), [open, setOpen]);
+  return (
+    <DropdownMenuStateContext.Provider value={state}>
+      <DropdownMenuPrimitive.Root data-slot="dropdown-menu" open={open} onOpenChange={setOpen} {...props} />
+    </DropdownMenuStateContext.Provider>
+  );
 }
 
 function DropdownMenuPortal({
@@ -16,9 +32,31 @@ function DropdownMenuPortal({
 }
 
 function DropdownMenuTrigger({
+  onPointerDown,
+  onPointerCancel,
+  onClick,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Trigger>) {
-  return <DropdownMenuPrimitive.Trigger data-slot="dropdown-menu-trigger" {...props} />;
+  const state = React.useContext(DropdownMenuStateContext);
+  const gate = React.useRef<TouchOpenGate>(null);
+  gate.current ??= createTouchOpenGate();
+  return (
+    <DropdownMenuPrimitive.Trigger
+      data-slot="dropdown-menu-trigger"
+      {...props}
+      onPointerDown={event => {
+        onPointerDown?.(event);
+        // preventDefault 会让 Radix 跳过它按下即开的内置处理；click 仍会在抬手时触发。
+        if (!event.defaultPrevented && gate.current!.pointerDown(event.pointerType, state?.open ?? false)) event.preventDefault();
+      }}
+      onPointerCancel={event => { onPointerCancel?.(event); gate.current!.pointerCancel(); }}
+      onClick={event => {
+        onClick?.(event);
+        const next = gate.current!.click();
+        if (next !== null && !event.defaultPrevented) state?.setOpen(next);
+      }}
+    />
+  );
 }
 
 // 圆角规范迁移：旧菜单沿用 xl/lg，统一为独立外壳 lg、内部选项 md；子菜单重新起算。
