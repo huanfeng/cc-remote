@@ -4,6 +4,8 @@ import { installMobileBridge } from './platform/mobileBridge';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles/index.css';
+import { reloadWhenIdle } from './lib/reloadPrompt';
+import { t } from './lib/i18n';
 
 
 // Another site must not frame the page to have its buttons (approvals) clicked.
@@ -39,7 +41,8 @@ window.addEventListener('vite:preloadError', event => {
     return;
   }
   event.preventDefault();
-  location.reload();
+  // Not while something typed is still unsent: a toast offers the refresh instead.
+  reloadWhenIdle(() => location.reload(), t('A new version is available.\nRefresh to update.', '有新版本。\n刷新后更新。'));
 });
 
 // The service worker caches the app's own assets and shows notifications on
