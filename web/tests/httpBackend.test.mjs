@@ -123,7 +123,8 @@ test('host file listings and previews use separate authenticated routes and pres
   } });
   try {
     assert.deepEqual(await backend.hostFiles('s1', 'D:/other folder', controller.signal), listing);
-    assert.equal(log[0].init.signal, controller.signal);
+    // The request carries a signal derived from the caller's (it also times out); abort propagation is covered in httpTimeout.test.mjs.
+    assert.ok(log[0].init.signal instanceof AbortSignal);
     assert.equal((await backend.readFile('s1', entries[0].path, ['/unused'], 'host')).text, 'hello');
     const binary = await backend.readFile('s1', 'D:/binary', undefined, 'host');
     try {

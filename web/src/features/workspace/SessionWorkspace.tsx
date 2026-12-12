@@ -17,6 +17,7 @@ import type { FileReference } from '@/features/files/fileReference';
 import { NativeFooter } from './NativeFooter';
 import { TerminalView } from '@/features/terminal/TerminalView';
 import { CodexTerminalHistory } from './CodexTerminalHistory';
+import { StuckEscape } from '@/features/auth/StuckEscape';
 
 export function SessionWorkspace({ mobile }: { mobile: boolean }) {
   const selection = useApp(s => s.selection);
@@ -27,6 +28,7 @@ export function SessionWorkspace({ mobile }: { mobile: boolean }) {
   if (!session) {
     return (
       <div className="flex h-full items-center justify-center p-6 text-center text-ui-base text-foreground-subtle">
+        <StuckEscape delayMs={loaded ? 0 : 5000} />
         {loaded ? t('The session does not exist or was deleted.', '会话不存在或已被删除。') : t('Loading…', '加载中…')}
       </div>
     );

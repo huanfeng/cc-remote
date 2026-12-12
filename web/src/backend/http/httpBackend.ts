@@ -182,7 +182,8 @@ export class HttpBackend implements Backend {
 
   // ---------- host ----------
   async info(): Promise<HostInfo> {
-    const info = await this.get<HostInfo>('/api/info');
+    // The first check of a page decides what the user sees: answer within 15 s or fall back to the retry screen.
+    const info = await this.client.json<HostInfo>('/api/info', { timeoutMs: 15_000 });
     this.infoValue = info;
     return info;
   }
