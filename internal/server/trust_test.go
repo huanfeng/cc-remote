@@ -64,6 +64,38 @@ func TestHelloProof(t *testing.T) {
 	}
 }
 
+// A client on another machine asks for the proof that does not name the
+// listening address; another token or the old, address-bound proof never matches.
+func TestHelloNetworkProof(t *testing.T) {
+	_, ts, _ := setup(t, noRun)
+	const nonce = "0123456789abcdef0123456789abcdef"
+	get := func(query string) (int, map[string]string) {
+		resp, err := http.Get(ts.URL + hostauth.Path + "?" + query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var v map[string]string
+		_ = json.NewDecoder(resp.Body).Decode(&v)
+		return resp.StatusCode, v
+	}
+	code, v := get("nonce=" + nonce + "&scope=network")
+	if code != 200 || v["scope"] != hostauth.NetworkScope || v["proof"] != hostauth.NetworkProof(testToken, nonce) {
+		t.Fatalf("network proof: %d %v", code, v)
+	}
+	if v["proof"] == hostauth.NetworkProof("another-token-0123456789", nonce) {
+		t.Fatal("proof does not depend on the token")
+	}
+	// Without the scope the reply is the address-bound proof and carries no scope.
+	code, v = get("nonce=" + nonce)
+	if code != 200 || v["scope"] != "" || v["proof"] == hostauth.NetworkProof(testToken, nonce) {
+		t.Fatalf("plain proof: %d %v", code, v)
+	}
+	if code, _ = get("nonce=xyz&scope=network"); code != 400 {
+		t.Fatalf("bad nonce: %d", code)
+	}
+}
+
 // A terminal session's hook files hold a token of its own, accepted only on
 // its own hook endpoints.
 func TestHookTokenOnlyForItsSession(t *testing.T) {

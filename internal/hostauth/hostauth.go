@@ -60,6 +60,24 @@ func Proof(token, nonce, addr string) string {
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
+// NetworkScope is the value of ?scope= that asks for a proof a client on another
+// machine can check. Proof names the address the host accepted the connection
+// on, which such a client cannot know (behind a reverse proxy or NAT it is
+// not the address it dialled); this one names only the nonce. It stops a
+// device that merely sits at the same address on another network from being
+// taken for the host; it does not stop one that relays the challenge to the
+// real host, which only TLS does. Hosts before it answer Proof under the same
+// path and leave "scope" out of the reply, so a client can tell them apart.
+const NetworkScope = "network"
+
+// NetworkProof is what a host holding token answers for nonce when asked for
+// NetworkScope. Its own prefix keeps it from ever equalling a Proof.
+func NetworkProof(token, nonce string) string {
+	mac := hmac.New(sha256.New, []byte(token))
+	mac.Write([]byte("cc-remote network proof\x00" + nonce))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
 var (
 	// ErrWrongToken: a CC Remote host answers but holds another token.
 	ErrWrongToken = errors.New("the host does not hold this access token")

@@ -360,10 +360,16 @@ func sameOrigin(origin string, r *http.Request) bool {
 
 // hello is GET /api/hello?nonce=N, without the token: the proof that this host
 // holds it, which local clients check before sending it (hostauth.Check).
+// With ?scope=network the proof does not name the listening address, so a client
+// on another machine can check it too (a page choosing among a host's addresses).
 func (s *Server) hello(w http.ResponseWriter, r *http.Request) {
 	nonce := r.URL.Query().Get("nonce")
 	if !hostauth.ValidNonce(nonce) {
 		fail(w, 400, s.lang(r).T("Invalid nonce", "无效的 nonce"))
+		return
+	}
+	if r.URL.Query().Get("scope") == hostauth.NetworkScope {
+		respond(w, 200, map[string]string{"proof": hostauth.NetworkProof(s.cfg.Token, nonce), "scope": hostauth.NetworkScope})
 		return
 	}
 	local, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr)
