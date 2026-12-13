@@ -670,6 +670,10 @@ export class HttpBackend implements Backend {
     return this.get<HostFileListing>(`${this.session(id)}/host-files?${new URLSearchParams({ path })}`, signal);
   }
 
+  createHostDirectory(path: string) {
+    return this.call<{ path: string; created: boolean }>('POST', '/api/host-directories', { path });
+  }
+
   hostDirectories(path: string, signal?: AbortSignal) {
     return this.get<HostDirectoryListing>(`/api/host-directories?${new URLSearchParams({ path })}`, signal);
   }

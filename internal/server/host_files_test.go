@@ -155,3 +155,40 @@ func TestHostDirectoriesWithoutSession(t *testing.T) {
 		t.Fatalf("child directory listing: %d %s", code, body)
 	}
 }
+
+func TestCreateHostDirectory(t *testing.T) {
+	s, ts, _ := setup(t, nil)
+	root, err := filepath.EvalSymlinks(s.cfg.Cwd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(root, "plain.txt")
+	writeFile(t, file, "not a folder")
+	post := func(path, token string) (int, []byte) {
+		return request(t, ts, http.MethodPost, "/api/host-directories", map[string]string{"path": path}, token)
+	}
+	deep := filepath.Join(root, "新 项目", "sub", "leaf")
+	if code, body := post(deep, testToken); code != http.StatusCreated {
+		t.Fatalf("create nested: %d %s", code, body)
+	}
+	if info, err := os.Stat(deep); err != nil || !info.IsDir() {
+		t.Fatalf("folder not created: %v", err)
+	}
+	if code, body := post(deep, testToken); code != http.StatusOK {
+		t.Fatalf("create existing: %d %s", code, body)
+	}
+	for _, tc := range []struct {
+		path, token string
+		status      int
+	}{
+		{deep, "", http.StatusUnauthorized},
+		{"relative/dir", testToken, http.StatusBadRequest},
+		{"//server/share/x", testToken, http.StatusBadRequest},
+		{file, testToken, http.StatusConflict},
+		{filepath.Join(file, "child"), testToken, http.StatusConflict},
+	} {
+		if code, body := post(tc.path, tc.token); code != tc.status {
+			t.Errorf("create %q: %d %s; want %d", tc.path, code, body, tc.status)
+		}
+	}
+}
