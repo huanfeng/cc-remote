@@ -140,10 +140,12 @@ export function ConversationView({ tkey, session, transcript, native, liveTermin
   const images = useImageResolver(native ? undefined : session.id);
   const openMarkdownFile = useCallback<OpenFile>((ref, bases) => openFile(ref.path, bases, ref.line), [openFile]);
 
+  const busy = !native && (session.status === 'running' || session.status === 'waiting' || !!session.activeTasks || !!session.queued?.length);
+  const liveFromSeq = useMemo(() => busy ? events.findLast(e => e.kind === 'user')?.seq ?? 0 : undefined, [busy, events]);
   const ctx = useMemo<ConversationContextValue>(() => ({
     tkey, session, native, mobile, tasks, requestsByCall: placement.byCall, interactions,
-    streamingSeq: built.streamingSeq, openers, openFile: native ? undefined : openFile, quote, referenceFile,
-  }), [tkey, session, native, mobile, tasks, placement.byCall, interactions, built.streamingSeq, openers, openFile, quote, referenceFile]);
+    streamingSeq: built.streamingSeq, liveFromSeq, openers, openFile: native ? undefined : openFile, quote, referenceFile,
+  }), [tkey, session, native, mobile, tasks, placement.byCall, interactions, built.streamingSeq, liveFromSeq, openers, openFile, quote, referenceFile]);
 
   // ---- Locate a call (task panel): open its group/card, scroll to it and flash it. ----
   const itemsRef = useRef(items);

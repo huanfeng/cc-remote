@@ -85,7 +85,8 @@ function HostApp() {
     const b = new HttpBackend({
       baseUrl: apiBase, token, lang, onUnauthorized: () => useConnection.getState().unauthorized(),
       // Over plain http away from this machine, the host proves it holds the token before the token is sent.
-      ...(hostFetch ? { fetch: hostFetch } : {}),
+      // Uploads go through that fetch too: an XMLHttpRequest would not be held back.
+      ...(hostFetch ? { fetch: hostFetch, XMLHttpRequest: null } : {}),
       // Native clients reach hosts through Rust for HTTP, terminal sockets and uploads.
       ...(NATIVE ? { WebSocket: MOBILE ? MobileSocket : DesktopSocket, XMLHttpRequest: null } : {}),
     });

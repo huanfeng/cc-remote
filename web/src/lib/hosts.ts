@@ -309,7 +309,16 @@ export async function tokenAllowed(url: string, token: string): Promise<boolean>
 
 /** The page's own fetch on a host that is not on this machine over plain http: nothing goes out until the host proved itself. */
 export const hostFetch: typeof fetch | undefined = STANDALONE && apiBase && needsProof(apiBase)
-  ? guardedFetch(apiBase, base => verifier.verify(base, currentHost?.token ?? ''), refusal) : undefined;
+  ? guardedFetch(apiBase, (base, token) => verifier.verify(base, token), refusal, { fallbackToken: () => currentHost?.token ?? '', forget: base => verifier.drop(base) }) : undefined;
+
+// A proof is about the network it was given on. The page may not be told when that changes (a Wi-Fi switch while
+// it is in the background), so coming back into view or any change of connection starts it over.
+if (STANDALONE && browser) {
+  const forgetProofs = () => verifier.clear();
+  window.addEventListener('online', forgetProofs);
+  window.addEventListener('offline', forgetProofs);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') forgetProofs(); });
+}
 
 export interface AddrView extends HostAddr { standing: Standing; status?: Status; ms?: number }
 /** What the page knows of the current host's addresses, for the switcher. */

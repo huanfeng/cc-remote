@@ -15,6 +15,8 @@ export interface ConversationContextValue {
   requestsByCall: Map<number, PendingRequest>;
   interactions: Map<number, Interaction>;
   streamingSeq?: number;
+  /** While the session is busy: seq of the latest user message; that round (and later) cannot be branched yet. */
+  liveFromSeq?: number;
   /** Assistant messages that open a turn (they carry the provider label). */
   openers: Set<number>;
   /** Opens a host file in the viewer; undefined for read-only history. */

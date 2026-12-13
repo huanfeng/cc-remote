@@ -133,3 +133,56 @@ func TestNativeForkBeforeFirstMessageUsesFreshContext(t *testing.T) {
 		t.Fatalf("fresh history: %+v / %v", events, err)
 	}
 }
+
+func TestForkWhileTurnRunningOnlyAllowsSettledHistory(t *testing.T) {
+	s, ts, st := setup(t, noRun)
+	parent := createSession(t, ts)
+	if err := st.SetResume(parent.ID); err != nil {
+		t.Fatal(err)
+	}
+	stamp := time.Now().UTC().Format(time.RFC3339Nano)
+	firstID, answerID, secondID := store.ID(), store.ID(), store.ID()
+	first := map[string]any{"type": "user", "uuid": firstID, "parentUuid": nil, "timestamp": stamp, "message": map[string]any{"content": "first question"}}
+	answer := map[string]any{"type": "assistant", "uuid": answerID, "parentUuid": firstID, "timestamp": stamp, "message": map[string]any{"content": []any{map[string]any{"type": "text", "text": "first answer"}}}}
+	second := map[string]any{"type": "user", "uuid": secondID, "parentUuid": answerID, "timestamp": stamp, "message": map[string]any{"content": "second question"}}
+	writeBranchFixture(t, s, parent.ClaudeSessionID, parent.Cwd, first, answer, second)
+	for _, msg := range []store.Event{{Kind: "user", Text: "first question"}, {Kind: "assistant", Text: "first answer"}, {Kind: "user", Text: "second question"}} {
+		if _, err := st.AppendAt(parent.ID, msg.Kind, msg.Text, msg.Payload, stamp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.SetStatus(parent.ID, "running"); err != nil {
+		t.Fatal(err)
+	}
+	childNative := store.ID()
+	writeBranchFixture(t, s, childNative, parent.Cwd, first, answer)
+	var calls int
+	s.cfg.ForkNativeSession = func(_ context.Context, o claude.Options, boundary string) (string, error) {
+		calls++
+		return childNative, nil
+	}
+	path := "/api/sessions/" + parent.ID
+	code, raw := request(t, ts, http.MethodGet, path+"?tail=10", nil, testToken)
+	var source struct {
+		Events []store.Event
+	}
+	if code != 200 || json.Unmarshal(raw, &source) != nil || len(source.Events) != 3 {
+		t.Fatalf("source history: %d %s", code, raw)
+	}
+	// 正在运行的这一轮（最后一条用户消息之后）不能分支。
+	inflight := forkRequest{AnchorSeq: source.Events[2].Seq, AnchorToken: source.Events[2].BranchAnchor, RequestID: "fork-inflight"}
+	if code, raw := request(t, ts, http.MethodPost, path+"/fork", inflight, testToken); code != 409 || calls != 0 {
+		t.Fatalf("branched inside running round: %d %s", code, raw)
+	}
+	// 已结束的更早消息可以分支，源会话不受影响。
+	settled := forkRequest{AnchorSeq: source.Events[1].Seq, AnchorToken: source.Events[1].BranchAnchor, RequestID: "fork-settled"}
+	code, raw = request(t, ts, http.MethodPost, path+"/fork", settled, testToken)
+	var result forkResponse
+	if code != 201 || json.Unmarshal(raw, &result) != nil || calls != 1 || result.Session.ForkedFromID != parent.ID {
+		t.Fatalf("settled fork: %d %s (calls %d)", code, raw, calls)
+	}
+	// 没有锚点的原生历史不能在运行中分支（无法确认边界）。
+	if code, _ := request(t, ts, http.MethodPost, path+"/fork", forkRequest{AnchorSeq: 999, RequestID: "fork-bad"}, testToken); code == 201 {
+		t.Fatal("unanchored fork accepted while running")
+	}
+}
