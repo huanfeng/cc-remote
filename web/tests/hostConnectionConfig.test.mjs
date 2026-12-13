@@ -44,3 +44,29 @@ test('rejects unknown formats, unsafe addresses and oversized import data', () =
     assert.throws(() => parseHostConnectionConfig(invalid));
   }
 });
+
+test('a list of addresses round-trips with the main one by position, and a lone main address exports nothing', async () => {
+  const { exportedAddrs, importedAddrs } = await import('../src/domain/hostConnectionConfig.ts');
+  const host = { url: 'https://tunnel.example.com', addrs: [{ id: 'a', label: '家里', url: 'https://home.example.com' }, { id: 'main', main: true, url: '' }, { id: 'b', url: 'http://10.8.0.2:8787' }] };
+  const config = { via: 'direct', url: host.url, ...exportedAddrs(host) };
+  assert.equal(config.lan, 'https://home.example.com');
+  const parsed = parseHostConnectionConfig(serializeHostConnectionConfig(config, 'text'));
+  assert.deepEqual(parsed, config);
+  let n = 0;
+  assert.deepEqual(importedAddrs(parsed, () => `new${++n}`).map(a => [a.id, a.label, a.url, a.main]),
+    [['new1', '家里', 'https://home.example.com', false], ['main', '', host.url, true], ['new2', '', 'http://10.8.0.2:8787', false]]);
+  assert.deepEqual(exportedAddrs({ url: host.url }), {});
+});
+
+test('an older export with only a home-network address lists it before the main one', async () => {
+  const { importedAddrs } = await import('../src/domain/hostConnectionConfig.ts');
+  const parsed = parseHostConnectionConfig(JSON.stringify({ type: 'cc-remote-host', version: 1, via: 'direct', url: 'https://a.example.com', lan: 'https://lan.example.com' }));
+  assert.deepEqual(importedAddrs(parsed, () => 'x').map(a => [a.url, a.main]), [['https://lan.example.com', false], ['https://a.example.com', true]]);
+});
+
+test('rejects malformed address lists', () => {
+  const valid = { type: 'cc-remote-host', version: 1, via: 'direct', url: 'https://a.example.com' };
+  for (const addrs of ['x', [1], [{ url: '/local' }], [{ url: 'file:///x' }], [{ url: 'https://a.example.com', label: 'x'.repeat(21) }], [{ url: 'https://a.example.com', label: 'a\nb' }], Array(9).fill({ main: true })]) {
+    assert.throws(() => parseHostConnectionConfig(JSON.stringify({ ...valid, addrs })));
+  }
+});

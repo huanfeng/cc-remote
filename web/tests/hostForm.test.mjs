@@ -5,6 +5,8 @@ import { runInNewContext } from 'node:vm';
 import { setImmediate } from 'node:timers/promises';
 import { transpileModule, ModuleKind, JsxEmit } from 'typescript';
 import * as jsx from 'react/jsx-runtime';
+import * as hostConfig from '../src/domain/hostConnectionConfig.ts';
+import * as hostRoute from '../src/domain/hostRoute.ts';
 
 const source = readFileSync(new URL('../src/features/standalone/HostForm.tsx', import.meta.url), 'utf8');
 const { outputText } = transpileModule(source, { compilerOptions: { module: ModuleKind.CommonJS, jsx: JsxEmit.ReactJSX } });
@@ -26,6 +28,9 @@ function formHarness({ editing = existing, ack = false, reachable = true } = {})
     '@/components/ui/spinner': { Spinner: 'spinner' },
     '@/components/ui/tabs': { Tabs: 'tabs', TabsContent: 'tab-panel', TabsList: 'tab-list', TabsTrigger: 'tab' },
     '@/components/lib/utils': { cn: () => '' },
+    '@/domain/hostConnectionConfig': hostConfig,
+    '@/domain/hostRoute': hostRoute,
+    './HostAddressEditor': { HostAddressEditor: 'address-editor', newAddrId: () => 'new-id' },
     '@/lib/hosts': {
       PALETTE: ['#123456'], blockedHttp: () => false,
       normalizeHostUrl: value => { try { return new URL(value).origin; } catch { return ''; } },
@@ -69,6 +74,7 @@ function formHarness({ editing = existing, ack = false, reachable = true } = {})
     calls, render,
     tab: () => render().props.value,
     selectTab: value => render().props.onValueChange(value),
+    addresses: () => find(render(), node => node.type === 'address-editor')?.props,
     exportHost: () => find(render(), node => node.type === 'host-config-export')?.props.host,
     save: () => find(render(), node => node.type === 'button' && node.props.type === 'submit'),
     notice: () => find(render(), node => node.type === 'safety-notice'),
@@ -196,4 +202,40 @@ test('editing with a tokenless import can update a name on the same host', async
   assert.equal(form.calls[0]?.[0], 'update');
   assert.equal(form.calls[0]?.[2].alias, 'Office');
   assert.equal(Object.hasOwn(form.calls[0]?.[2], 'token'), false);
+});
+
+test('addresses are listed in the order set, the main one by position, and saved without the old lan field', async () => {
+  const form = formHarness();
+  const rows = form.addresses().rows;
+  assert.deepEqual(rows.map(row => [row.main, row.url]), [[true, existing.url]]);
+  form.addresses().onChange([{ id: 'v', label: ' VPN ', url: 'http://10.8.0.2:8787', main: false }, ...rows]);
+  form.addresses().onChange([...form.addresses().rows, { id: 'blank', label: '', url: '', main: false }]);
+  await form.submit();
+  const update = form.calls.find(call => call[0] === 'update');
+  assert.deepEqual(update?.[2].addrs, [{ id: 'v', url: 'http://10.8.0.2:8787', label: 'VPN' }, { id: 'main', main: true, url: '' }]);
+  assert.equal(Object.hasOwn(update[2], 'lan'), true);
+  assert.equal(update[2].lan, undefined);
+});
+
+test('an address that is not an address is refused before anything is checked', async () => {
+  const form = formHarness();
+  form.addresses().onChange([{ id: 'x', label: 'Home', url: 'not a url', main: false }, ...form.addresses().rows]);
+  await form.submit();
+  assert.deepEqual(form.calls, []);
+  assert.match(form.error(), /Enter the address/);
+});
+
+test('an imported list of addresses fills the editor, and a new one needs the token again', async () => {
+  const form = formHarness();
+  form.import({ via: 'direct', url: existing.url, addrs: [{ url: 'https://new.example.com', label: 'Home' }, { main: true }] });
+  assert.deepEqual(form.addresses().rows.map(row => [row.id, row.label, row.main]), [['new-id', 'Home', false], ['main', '', true]]);
+  await form.submit();
+  assert.deepEqual(form.calls, []);
+  assert.match(form.error(), /Enter an access token/);
+  // Reordering or renaming addresses already saved sends the token nowhere new.
+  const same = formHarness({ editing: { ...existing, addrs: [{ id: 'h', url: 'https://home.example.com' }, { id: 'main', main: true, url: '' }] } });
+  same.import({ via: 'direct', url: existing.url, addrs: [{ main: true }, { url: 'https://home.example.com', label: 'Home' }] });
+  await same.submit();
+  assert.equal(same.calls[0]?.[0], 'update');
+  assert.deepEqual(same.calls[0][2].addrs.map(a => a.main ? 'main' : a.url), ['main', 'https://home.example.com']);
 });

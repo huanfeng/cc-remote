@@ -28,7 +28,7 @@ export function MobileWorkspace() {
   const pendingRoutes = useRef(new Map<string, string>());
   const visible = useRef({ active, panel, form, removing });
   const lastViewed = useRef<{ hostId: string; sessionId: string } | undefined>(undefined);
-  const signatures = useRef(new Map(list.hosts.map(h => [h.id, JSON.stringify([h.url, h.token, h.lan])])));
+  const signatures = useRef(new Map(list.hosts.map(h => [h.id, JSON.stringify([h.url, h.token, h.addrs, h.lan])])));
   const updateAvailable = useMobileUpdate(state => state.status?.phase === 'available' || state.status?.phase === 'ready');
   const [hidden, setHidden] = useHiddenAddresses();
   const viewedSession = useCallback(() => {
@@ -53,7 +53,7 @@ export function MobileWorkspace() {
     const sync = () => {
       const next = loadHosts();
       for (const host of next.hosts) {
-        const signature = JSON.stringify([host.url, host.token, host.lan]);
+        const signature = JSON.stringify([host.url, host.token, host.addrs, host.lan]);
         if (signatures.current.has(host.id) && signatures.current.get(host.id) !== signature) {
           frames.current.get(host.id)?.contentWindow?.__CC_MOBILE_FLUSH__?.();
           setRevisions(r => ({ ...r, [host.id]: (r[host.id] || 0) + 1 }));

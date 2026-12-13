@@ -9,7 +9,8 @@ import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/components/lib/utils';
-import type { HostConnectionConfig } from '@/domain/hostConnectionConfig';
+import { importedAddrs, type HostConnectionConfig } from '@/domain/hostConnectionConfig';
+import { MAIN_ID, addedUrls, candidates, storedAddrs, type HostAddr } from '@/domain/hostRoute';
 import {
   PALETTE, blockedHttp, checkHost, connectError, findHost, loadHosts, normalizeHostUrl, randomColor, rememberHost, reopen,
   resolveEntry, shownColor, shownName, updateHost, type HostEntry, type HostVia,
@@ -20,6 +21,7 @@ import { ErrorText } from '@/features/dialogs/common';
 import { SafetyNotice, useSafetyAck } from '@/features/auth/SafetyNotice';
 import { AllowHint, ColorChoices, IconChoices } from './parts';
 import { HostConfigExport, HostConfigImport } from './HostFormTransfer';
+import { HostAddressEditor, newAddrId } from './HostAddressEditor';
 import { NATIVE } from '@/platform/runtime';
 
 const VIA_LABEL: Record<HostVia, () => string> = { direct: () => t('Direct', '直连'), text: () => t('Address URL', '文本地址') };
@@ -61,7 +63,7 @@ function HostForm({ editing, mobile, onDone }: Pick<HostFormDialogProps, 'editin
   const [url, setUrl] = useState(editing?.entry ?? editing?.url ?? '');
   const [via, setVia] = useState<HostVia>(editing?.via ?? 'direct');
   const [token, setToken] = useState('');
-  const [lan, setLan] = useState(editing?.lan ?? '');
+  const [addrs, setAddrs] = useState<HostAddr[]>(() => (editing ? candidates(editing) : [{ id: MAIN_ID, label: '', url: '', main: true }]));
   const [alias, setAlias] = useState(editing?.alias ?? '');
   const [tint, setTint] = useState(editing?.tint ?? '');
   const [emblem, setEmblem] = useState(editing?.emblem ?? '');
@@ -76,7 +78,7 @@ function HostForm({ editing, mobile, onDone }: Pick<HostFormDialogProps, 'editin
   function importConfig(config: HostConnectionConfig) {
     setVia(config.via);
     setUrl(config.url);
-    setLan(config.lan ?? '');
+    setAddrs(importedAddrs(config, newAddrId));
     setAlias(config.alias ?? '');
     setTint(config.tint ?? '');
     setEmblem(config.emblem ?? '');
@@ -97,11 +99,18 @@ function HostForm({ editing, mobile, onDone }: Pick<HostFormDialogProps, 'editin
     }
     // The entry keeps its query (a token for the address service, say); a bare one gets https.
     const entry = /^[a-z][a-z0-9+.-]*:\/\//i.test(url.trim()) ? url.trim() : `${location.protocol === 'http:' ? 'http' : 'https'}://${url.trim()}`;
-    const lanUrl = lan.trim() ? normalizeHostUrl(lan) : '';
-    if (lan.trim() && !lanUrl) { setError(t('Enter the home-network address, such as https://lan.example.com', '请输入内网地址，例如 https://lan.example.com')); return; }
-    if (lanUrl && blockedHttp(lanUrl)) { setError(t('The home-network address must be https://: this page is served over HTTPS and cannot reach a plain http:// address. Point a domain name at the private address and get it a certificate.', '内网地址必须是 https://：本页面通过 HTTPS 提供，无法访问 http:// 的地址。可以让一个域名指向内网 IP，并为它申请证书。')); return; }
+    // The addresses besides the main one: empty rows are dropped, the rest must be addresses this page can call.
+    const list: HostAddr[] = [];
+    for (const row of addrs) {
+      if (row.main) { list.push(row); continue; }
+      if (!row.url.trim() && !row.label.trim()) continue;
+      const address = normalizeHostUrl(row.url);
+      if (!address) { setError(t('Enter the address, such as https://lan.example.com', '请输入地址，例如 https://lan.example.com')); return; }
+      if (blockedHttp(address)) { setError(t(`${address} cannot be used: this page is served over HTTPS and cannot reach a plain http:// address. Use an https:// address (a domain name pointing at the private address, with a certificate), or the desktop or phone app.`, `无法使用 ${address}：本页面通过 HTTPS 提供，无法访问 http:// 的地址。请用 https:// 地址（让域名指向内网 IP 并配证书），或使用桌面端/手机端。`)); return; }
+      list.push({ ...row, label: row.label.trim(), url: address });
+    }
     const sameAddress = editing && (via === 'direct' ? !editing.via && entered === editing.url : via === editing.via && entry === editing.entry);
-    if (imported && editing && !token.trim() && (!sameAddress || (lanUrl && lanUrl !== editing.lan))) {
+    if (imported && editing && !token.trim() && (!sameAddress || addedUrls(candidates(editing), list).length)) {
       setError(t('Enter an access token before saving imported changes to the addresses.', '导入的连接地址有变化，请填写访问令牌后再保存。'));
       return;
     }
@@ -110,8 +119,8 @@ function HostForm({ editing, mobile, onDone }: Pick<HostFormDialogProps, 'editin
       return;
     }
     // Checked when it is used: away from home it cannot answer now.
-    const look = { alias: alias.trim() || undefined, tint: tint || undefined, emblem: emblem || undefined, lan: lanUrl || undefined };
-    // Only the name, colour, icon or home-network address changed: nothing to check on the host, which may be offline.
+    const look = { alias: alias.trim() || undefined, tint: tint || undefined, emblem: emblem || undefined, addrs: storedAddrs(list.map(a => (a.main ? { ...a, label: a.label.trim() } : a))), lan: undefined };
+    // Only the name, colour, icon or the other addresses changed: nothing to check on the host, which may be offline.
     if (editing && !token.trim() && sameAddress) {
       updateHost(editing.id, look); // reopens the page when it is the current host
       onDone();
@@ -137,7 +146,7 @@ function HostForm({ editing, mobile, onDone }: Pick<HostFormDialogProps, 'editin
         onDone();
         return;
       }
-      reopen(rememberHost({ ...record, ...(imported ? look : { lan: look.lan }) }).id);
+      reopen(rememberHost({ ...record, ...(imported ? look : { addrs: look.addrs }) }).id);
     } finally {
       setBusy(false);
     }
@@ -172,10 +181,12 @@ function HostForm({ editing, mobile, onDone }: Pick<HostFormDialogProps, 'editin
           autoComplete={editing ? 'new-password' : 'current-password'} required={!editing} className={input} />
       </Field>
 
-      <Field label={t('Home-network address (optional)', '内网地址（可选）')}
-        hint={t('An https name pointing at this host on your home network. While it answers, this page uses it; away from home it goes back to the address above by itself.', '指向内网中这台宿主的 https 域名。能连上时优先使用它，离开内网后自动切回上面的地址。')}>
-        <Input size="lg" value={lan} onChange={e => setLan(e.target.value)} placeholder="https://lan.example.com" autoComplete="off" inputMode="url" className={input} />
-      </Field>
+      {/* Not a Field: its label would make a click on the hint focus the first row. */}
+      <div className="flex flex-col gap-1.5">
+        <span className="text-ui-sm font-medium text-foreground-subtle">{t('Other addresses (optional)', '其他地址（可选）')}</span>
+        <HostAddressEditor rows={addrs} onChange={setAddrs} mainUrl={url.trim()} mobile={mobile} />
+        <span className="text-ui-xs leading-5 text-foreground-subtlest">{t('The same host reached another way: home network, VPN, a tunnel. They are tried in this order, the first that answers is used, and a better one is taken only once it answers steadily. The main address is the one above; move it to set where it ranks. Fix one on this device later in Settings → Server.', '同一台宿主的其他访问方式：家里内网、VPN、隧道等。按这个顺序使用第一个能连上的地址；更靠前的地址要稳定应答后才会切换过去。「主地址」就是上面填的那个，可以调整它的位置。之后可在 设置 → 服务器 里在本设备上固定某个地址。')}</span>
+      </div>
 
       {(editing || imported) && (
         <div className="flex flex-col gap-4 rounded-xl border border-border/70 p-4">

@@ -138,7 +138,8 @@ export class HttpClient {
     try {
       return await this.fetchImpl(this.url(path), { ...init, cache: 'no-store' });
     } catch (err) {
-      if ((err as { name?: string })?.name === 'AbortError' || init.signal?.aborted) throw err;
+      // An abort, or a host that would not prove itself (its own message says why), passes as it is.
+      if (['AbortError', 'ProofError'].includes((err as { name?: string })?.name ?? '') || init.signal?.aborted) throw err;
       const detail = err instanceof Error ? err.message : String(err);
       throw new BackendError(this.t(`Could not reach the host: ${detail}`, `无法连接宿主：${detail}`), 0);
     }
