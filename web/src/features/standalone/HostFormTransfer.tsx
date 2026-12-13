@@ -4,7 +4,7 @@ import { Copy, Download, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { copyText } from '@/domain/clipboard';
-import { HOST_CONNECTION_CONFIG_LIMIT, parseHostConnectionConfig, serializeHostConnectionConfig, type HostConnectionConfig } from '@/domain/hostConnectionConfig';
+import { HOST_CONNECTION_CONFIG_LIMIT, exportedAddrs, parseHostConnectionConfig, serializeHostConnectionConfig, type HostConnectionConfig } from '@/domain/hostConnectionConfig';
 import { ErrorText } from '@/features/dialogs/common';
 import type { HostEntry } from '@/lib/hosts';
 import { t } from '@/lib/i18n';
@@ -70,7 +70,7 @@ export function HostConfigExport({ host }: { host: HostEntry }) {
   const [error, setError] = useState('');
   const config: HostConnectionConfig = {
     via: host.via || 'direct', url: host.via === 'text' ? host.entry || host.url : host.url,
-    lan: host.lan, alias: host.alias, tint: host.tint, emblem: host.emblem, token: host.token,
+    ...exportedAddrs(host), alias: host.alias, tint: host.tint, emblem: host.emblem, token: host.token,
   };
 
   async function download() {

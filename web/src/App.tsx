@@ -15,7 +15,7 @@ import { HttpBackend } from '@/backend/http/httpBackend';
 import { useApp } from '@/store/app';
 import { useCompletionRead } from '@/store/completionRead';
 import { releaseMissing, releaseSessionCache, releaseTranscriptWatches } from '@/store/transcripts';
-import { STANDALONE, apiBase, connectError, hostKey, relocateHost, useHosts } from '@/lib/hosts';
+import { ProofError, STANDALONE, apiBase, connectError, hostFetch, hostKey, relocateHost, useHosts } from '@/lib/hosts';
 import { applyIdentity } from '@/lib/identity';
 import { useApplyTheme } from '@/lib/theme';
 import { useIsMobile } from '@/lib/hooks';
@@ -84,6 +84,8 @@ function HostApp() {
     if (!token) { setBackend(undefined); return; }
     const b = new HttpBackend({
       baseUrl: apiBase, token, lang, onUnauthorized: () => useConnection.getState().unauthorized(),
+      // Over plain http away from this machine, the host proves it holds the token before the token is sent.
+      ...(hostFetch ? { fetch: hostFetch } : {}),
       // Native clients reach hosts through Rust for HTTP, terminal sockets and uploads.
       ...(NATIVE ? { WebSocket: MOBILE ? MobileSocket : DesktopSocket, XMLHttpRequest: null } : {}),
     });
@@ -108,7 +110,7 @@ function HostApp() {
       // No answer, or a proxy in front of the host saying it is down: both pass, so try again.
       const unreachable = !status || status === 502 || status === 503 || status === 504;
       const show = (message: string) => useConnection.getState().failed(message, unreachable);
-      show(unreachable && !NATIVE ? connectError() : e instanceof Error ? e.message : connectError(status || undefined, e));
+      show(e instanceof ProofError ? e.message : unreachable && !NATIVE ? connectError() : e instanceof Error ? e.message : connectError(status || undefined, e));
       if (!unreachable) return;
       // A host found through an entry may have moved (a tunnel's port changed), or the LAN address
       // may have stopped answering: ask again; the page reopens there when it moved.

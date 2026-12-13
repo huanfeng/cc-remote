@@ -4,7 +4,7 @@ import { poll } from '@/backend/http/poll';
 import type { Session } from '@/backend/types';
 import { isCompletionPending } from '@/domain/completionRead';
 import { sessionChanges, type NotifyEvent } from '@/domain/notify';
-import { loadHosts, notificationHostUrls } from '@/lib/hosts';
+import { hostUrls, loadHosts, tokenAllowed } from '@/lib/hosts';
 import { lang, t } from '@/lib/i18n';
 import { mobileBridge } from './mobileBridge';
 
@@ -88,8 +88,9 @@ export function subscribeMobileNotifications(open: (target: Target) => void, isV
       };
       try {
         let response: Response | undefined;
-        for (const url of notificationHostUrls(host)) {
+        for (const url of hostUrls(host)) {
           if (!current()) return;
+          if (!(await tokenAllowed(url, host.token))) continue;
           response = await bridge.fetch(`${url}/api/sessions`, {
             headers: { Authorization: `Bearer ${host.token}`, 'X-CC-Lang': lang },
             cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(5_000),

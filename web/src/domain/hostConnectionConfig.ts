@@ -1,11 +1,20 @@
+import { MAIN_ID, candidates, type HostAddr, type StoredAddr } from './hostRoute.ts';
+
 const prefix = 'cc-remote#';
 const type = 'cc-remote-host';
 export const HOST_CONNECTION_CONFIG_LIMIT = 64 * 1024;
 
+/** One address of the host, in the order to prefer them: the main one (the `url` above) has no address of its own. */
+export interface HostConnectionAddr { url?: string; label?: string; main?: boolean }
+export const MAX_ADDRS = 8;
+export const MAX_LABEL = 20;
+
 export interface HostConnectionConfig {
   via: 'direct' | 'text';
   url: string;
+  /** The first of `addrs` that is not the main one, for older versions that only know one home-network address. */
   lan?: string;
+  addrs?: HostConnectionAddr[];
   alias?: string;
   tint?: string;
   emblem?: string;
@@ -13,8 +22,8 @@ export interface HostConnectionConfig {
 }
 
 export function serializeHostConnectionConfig(config: HostConnectionConfig, format: 'json' | 'text', includeToken = false): string {
-  const { via, url, lan, alias, tint, emblem, token } = config;
-  const data = { type, version: 1, via, url, lan, alias, tint, emblem, token: includeToken ? token || undefined : undefined };
+  const { via, url, lan, addrs, alias, tint, emblem, token } = config;
+  const data = { type, version: 1, via, url, lan, addrs, alias, tint, emblem, token: includeToken ? token || undefined : undefined };
   if (format === 'json') return JSON.stringify(data, null, 2) + '\n';
   const bytes = new TextEncoder().encode(JSON.stringify(data));
   const base64 = btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join(''));
@@ -43,6 +52,16 @@ export function parseHostConnectionConfig(input: string): HostConnectionConfig {
   if (!data || data.type !== type || data.version !== 1 || (data.via !== 'direct' && data.via !== 'text')) throw invalid();
   const config: HostConnectionConfig = { via: data.via, url: address(data.url) };
   if (data.lan !== undefined) config.lan = address(data.lan);
+  if (data.addrs !== undefined) {
+    if (!Array.isArray(data.addrs) || data.addrs.length > MAX_ADDRS) throw invalid();
+    config.addrs = data.addrs.map((item: unknown): HostConnectionAddr => {
+      if (!item || typeof item !== 'object') throw invalid();
+      const { url: place, label, main } = item as Record<string, unknown>;
+      if (label !== undefined && (typeof label !== 'string' || label.length > MAX_LABEL || /[\u0000-\u001f\u007f]/.test(label))) throw invalid();
+      const named = label ? { label: label as string } : {};
+      return main === true ? { main: true, ...named } : { url: address(place), ...named };
+    });
+  }
   for (const key of ['alias', 'tint', 'emblem', 'token'] as const) {
     const value = data[key];
     if (value === undefined) continue;
@@ -51,4 +70,24 @@ export function parseHostConnectionConfig(input: string): HostConnectionConfig {
   }
   if ((config.alias?.length ?? 0) > 40 || (config.tint && !/^#[0-9a-f]{6}$/i.test(config.tint))) throw invalid();
   return config;
+}
+
+/** What a saved host exports of its addresses: nothing for a host with only its main one. */
+export function exportedAddrs(host: { url: string; addrs?: StoredAddr[]; lan?: string }): Pick<HostConnectionConfig, 'addrs' | 'lan'> {
+  const list = candidates(host);
+  if (list.length < 2) return {};
+  return {
+    lan: list.find(a => !a.main)?.url,
+    addrs: list.map(a => (a.main ? { main: true, ...(a.label ? { label: a.label } : {}) } : { url: a.url, ...(a.label ? { label: a.label } : {}) })),
+  };
+}
+
+/** The addresses an imported configuration stands for, main one included (the others get ids from newId). */
+export function importedAddrs(config: HostConnectionConfig, newId: () => string): HostAddr[] {
+  const items: HostConnectionAddr[] = config.addrs ?? (config.lan ? [{ url: config.lan }, { main: true }] : [{ main: true }]);
+  const list = items.map((item): HostAddr => (item.main
+    ? { id: MAIN_ID, label: item.label ?? '', url: config.url, main: true }
+    : { id: newId(), label: item.label ?? '', url: item.url ?? '', main: false }));
+  if (!list.some(a => a.main)) list.push({ id: MAIN_ID, label: '', url: config.url, main: true });
+  return list;
 }

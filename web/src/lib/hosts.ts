@@ -2,9 +2,9 @@
 // standalone`) and the desktop app keep a list of hosts. Each page/WebView
 // talks to one host; the browser needs its origin allowed (cc-remote --allow-origin). The
 // host-served page is the same app with STANDALONE false: one host, relative
-// URLs, plain storage keys. Ported from the old client's hosts.ts: LAN
-// switching, relocation that only follows a port change, per-host storage keys,
-// `?host=` per tab, tokens.
+// URLs, plain storage keys. Ported from the old client's hosts.ts: address
+// switching (a host may have several: home network, VPN, tunnel ...), relocation that
+// only follows a port change, per-host storage keys, `?host=` per tab, tokens.
 import { create } from 'zustand';
 import { MOBILE, NATIVE } from '@/platform/runtime';
 import { mobileBridge } from '@/platform/mobileBridge';
@@ -12,6 +12,11 @@ import { lang, t } from './i18n';
 import { DESKTOP, DESKTOP_TAB } from '@/platform/desktop';
 import { moveItem } from '@/domain/hostOrder';
 import { reloadWhenIdle } from '@/lib/reloadPrompt';
+import {
+  FAIL_LIMIT, MAIN_ID, UPGRADE_OK, candidates, decide, livePin, makePin, moved, newState, parsePin, ranked, record, standing,
+  type HostAddr, type Pin, type PinDuration, type RouteState, type Status, type StoredAddr, type Standing,
+} from '@/domain/hostRoute';
+import { createVerifier, guardedFetch, isLocalName, needsProof, probeAddress, type ProbeStatus } from '@/lib/hostProbe';
 
 declare const __APP_VERSION__: string | undefined;
 
@@ -24,14 +29,15 @@ export const STANDALONE = multiHost();
  * (a tunnel whose public port changes). */
 export type HostVia = 'direct' | 'text';
 
-/** url is the address the page talks to; an indirect host also keeps the entry it
- * was found through, asked again when the address stops answering. lan is a second
- * address on the home network (an https name pointing at a private address), used
- * while it answers. name, color and icon are the host's own (it reports them); alias,
- * tint and emblem are this page's, shown over them. */
+/** url is the main address; an indirect host also keeps the entry it was found through,
+ * asked again when the address stops answering. addrs is the list of addresses in the order to
+ * prefer them (home network, VPN, tunnel ...), the main one among them; without it the host has
+ * only the main address, or, saved before the list, an optional home-network one in lan. name,
+ * color and icon are the host's own (it reports them); alias, tint and emblem are this page's,
+ * shown over them. */
 export type HostEntry = {
   id: string; url: string; token: string; name?: string; color?: string; icon?: string;
-  alias?: string; tint?: string; emblem?: string; entry?: string; via?: Exclude<HostVia, 'direct'>; lan?: string;
+  alias?: string; tint?: string; emblem?: string; entry?: string; via?: Exclude<HostVia, 'direct'>; addrs?: StoredAddr[]; lan?: string;
 };
 
 /** The colours offered for a host: dark tones that keep the light glyph readable. */
@@ -87,8 +93,6 @@ export function normalizeHostUrl(text: string): string {
     return `${url.protocol}//${url.host}${url.pathname.replace(/\/+$/, '')}`;
   } catch { return ''; }
 }
-
-const isLocalName = (hostname: string) => { const host = hostname.replace(/^\[|\]$/g, ''); return host === 'localhost' || host === '::1' || /^127\./.test(host); };
 
 /** Whether this page may not call address url: an https page cannot reach a plain
  * http host, except on this machine. */
@@ -165,14 +169,47 @@ if (STANDALONE && browser && (!DESKTOP || DESKTOP_TAB) && hostURL(currentHost?.i
   history.replaceState(history.state, '', hostURL(currentHost?.id) + location.hash);
 }
 
-/** Whether this page talks to the current host at its home-network address: the last
- * page did and found it answering (remembered per host, as the network is the device's). */
-const LAN_KEY = 'cc-lan@', LAN_LEFT_KEY = 'cc-lan-left@';
-const prefersLan = (host: HostEntry) => !!host.lan && stored(LAN_KEY + host.id) === '1';
-export const onLan = !!currentHost && prefersLan(currentHost);
-export function notificationHostUrls(host: HostEntry) {
-  if (!host.lan || host.lan === host.url) return [host.url];
-  return prefersLan(host) ? [host.lan, host.url] : [host.url, host.lan];
+// ---- The host's addresses: the one this page uses ----
+
+const ROUTE_KEY = 'cc-route@', PIN_KEY = 'cc-pin@', OLD_LAN_KEY = 'cc-lan@';
+type Memory = { current?: string; moves: number[] };
+
+/** What this device remembers of a host's route (the network is the device's): the address last
+ * used, where the page opens, and when it last moved. */
+function readMemory(id: string): Memory {
+  try {
+    const value = JSON.parse(stored(ROUTE_KEY + id) || 'null');
+    const moves = Array.isArray(value?.moves) ? value.moves.filter((n: unknown) => typeof n === 'number') : [];
+    // Before the list of addresses the page only remembered whether it was on the home network.
+    return { current: typeof value?.current === 'string' ? value.current : stored(OLD_LAN_KEY + id) === '1' ? 'lan' : undefined, moves };
+  } catch { return { moves: [] }; }
+}
+const writeMemory = (id: string, memory: Memory) => store(ROUTE_KEY + id, JSON.stringify(memory));
+const readPin = (id: string) => parsePin(stored(PIN_KEY + id));
+
+/** The addresses of a host this page can call: an https page cannot reach a plain http one. */
+export const hostAddresses = (host: HostEntry): HostAddr[] => candidates(host).filter(a => !blockedHttp(a.url));
+
+/** How an address is called: its label, else its place. */
+export const addrName = (addr: HostAddr) => addr.label || (addr.main ? t('Main address', '主地址') : addr.url.replace(/^https?:\/\//, ''));
+
+const routes: HostAddr[] = currentHost ? hostAddresses(currentHost) : [];
+
+/** The address this page talks to, fixed for its lifetime (a move reopens the page): a manual choice, else
+ * the one used last, else the main one. */
+export const activeAddr: HostAddr | undefined = currentHost && (() => {
+  const want = livePin(readPin(currentHost.id), routes, Date.now())?.addr ?? readMemory(currentHost.id).current;
+  return routes.find(a => a.id === want) ?? routes.find(a => a.main) ?? routes[0] ?? { id: MAIN_ID, label: '', url: currentHost.url, main: true };
+})();
+
+/** Where to try a host that is not open: a forced address alone, else the one used last, then the rest in order. */
+export function hostUrls(host: HostEntry): string[] {
+  const list = hostAddresses(host);
+  if (!list.length) return [host.url];
+  const pin = livePin(readPin(host.id), list, Date.now());
+  if (pin?.force) return [list.find(a => a.id === pin.addr)!.url];
+  const first = pin?.addr ?? readMemory(host.id).current;
+  return [...new Set(ranked(list, first ? { addr: first, force: false } : undefined).map(a => a.url))];
 }
 
 /** This page's version (the release tag it was built from). */
@@ -196,7 +233,7 @@ export function onHiddenAddresses(listener: () => void) {
 export const shownAddress = (address: string, hidden: boolean) => (hidden ? t('Address hidden', '地址已隐藏') : address);
 
 /** Prefix of every API path: the current host's address, or nothing on the host's own page. */
-export const apiBase = (onLan ? currentHost?.lan : currentHost?.url) || '';
+export const apiBase = activeAddr?.url ?? '';
 
 /** A storage key of the current host: hosts never see each other's tabs, drafts or tokens. */
 export const hostKey = (key: string) => (currentHost ? `${key}@${currentHost.id}` : key);
@@ -229,7 +266,6 @@ export function findHost(url: string, entry?: string, except?: string): HostEntr
  * reopens the page on its new address: the API base is fixed for a page's lifetime. */
 export function updateHost(id: string, change: Partial<Omit<HostEntry, 'id'>>) {
   const list = loadHosts();
-  if ('lan' in change && change.lan !== list.hosts.find(x => x.id === id)?.lan) store(LAN_KEY + id); // a new one is checked first
   list.hosts = list.hosts.map(x => (x.id === id ? { ...x, ...change } : x));
   saveHosts(list);
   if (id === currentHost?.id) reopen();
@@ -250,86 +286,189 @@ export function samePlace(from: string, to: string): boolean {
   try { const a = new URL(from), b = new URL(to); return a.protocol === b.protocol && a.hostname === b.hostname; } catch { return false; }
 }
 
-/** Whether host answers at its home-network address with its token. Only https names
- * are saved there, so the token reaches no other machine: one that merely has the same
- * private address (on another network) fails the TLS handshake first. */
-export async function lanAnswers(host: HostEntry, fetcher: typeof fetch = fetch, timeout = 1500): Promise<boolean> {
-  if (!host.lan) return false;
-  const response = await fetcher(`${host.lan}/api/info`, { headers: { Authorization: `Bearer ${host.token}` }, cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(timeout) }).catch(() => undefined);
-  return !!response?.ok;
-}
+// ---- Keeping to the right address ----
 
-/** lanAnswers, except for a minute after the page left that address, so a flaky one
- * cannot bounce the page back and forth. */
-const backHome = (host: HostEntry) => (Date.now() - Number(stored(LAN_LEFT_KEY + host.id)) < 60_000 ? Promise.resolve(false) : lanAnswers(host));
-
-/** Moves the current host to its home-network address, or off it, by reopening the page. */
-function moveToLan(on: boolean) {
-  if (!currentHost) return;
-  store(LAN_KEY + currentHost.id, on ? '1' : undefined);
-  store(LAN_LEFT_KEY + currentHost.id, on ? undefined : String(Date.now()));
-  reopenWhenIdle(on
-    ? t('Back on your home network.\nRefresh to use the faster local address.', '已回到家庭网络。\n刷新后改用更快的内网地址。')
-    : t('The home network is not reachable.\nRefresh to use the outside address.', '家庭网络已不可达。\n刷新后改用外网地址。'));
-}
-
-/** An automatic move reloads the page: at once when nothing is being typed; otherwise a toast offers
- * the refresh (the keyboard would close and the text could be lost) and the page follows once the box is empty. */
-function reopenWhenIdle(message: string) {
-  reloadWhenIdle(() => reopen(), message);
-}
-
-/** While on the outside address: checks the home-network one when the page opens, comes
- * back into view, the network changes, and every two minutes; moves there when it answers. */
-if (STANDALONE && browser && (!DESKTOP || DESKTOP_TAB) && currentHost?.lan && !onLan) {
-  const host = currentHost;
-  let checked = 0;
-  const check = () => {
-    if (document.visibilityState !== 'visible' || Date.now() - checked < 10_000) return;
-    checked = Date.now();
-    void backHome(host).then(yes => { if (yes) moveToLan(true); });
-  };
-  check();
-  window.setInterval(check, 120_000);
-  window.addEventListener('online', check);
-  document.addEventListener('visibilitychange', check);
-  (navigator as Navigator & { connection?: EventTarget }).connection?.addEventListener('change', check);
-}
-
-/** After the current host stopped answering: leaves the home-network address, when it no
- * longer answers either, for the outside one; on the outside one, moves home when that
- * answers, else asks the entry for the address again (a tunnel's port changed) and, when
- * it moved, reopens the page there. Resolves true when it moved, a message when the entry
- * led elsewhere, false otherwise; at most once a minute, across reloads, so a bad entry
- * cannot loop. */
-let relocating: Promise<boolean | string> | undefined;
 // Requests the browser cuts off as the page reloads or leaves fail like an unreachable host.
 let leaving = false;
 if (browser) window.addEventListener('pagehide', () => { leaving = true; });
+
+/** An address that does not hold up as this host: asking the token to go there is refused. */
+export class ProofError extends TypeError { override name = 'ProofError'; }
+const refusal = (status: ProbeStatus) => new ProofError(status === 'old'
+  ? t('This host is too old to be reached over plain http: it cannot prove it holds the token, so the token is not sent. Update the host (cc-remote update) or use an https address.', '这台宿主版本过旧，无法通过明文 http 连接：它不能证明自己持有令牌，所以不会发送令牌。请升级宿主（cc-remote update），或改用 https 地址。')
+  : status === 'mismatch'
+    ? t('Something else answers at this address: it does not hold this host\'s token, so the token is not sent.', '这个地址上应答的不是这台宿主（它不持有该令牌），所以不会发送令牌。')
+    : t('Cannot reach the host at this address.', '无法连接这个地址上的宿主。'));
+
+const verifier = createVerifier((url, token) => probeAddress(url, token));
+
+/** Whether the token may go to url: it needs no proof there (https, this machine), or the host gave it. */
+export async function tokenAllowed(url: string, token: string): Promise<boolean> {
+  return !needsProof(url) || (await verifier.verify(url, token)).status === 'ok';
+}
+
+/** The page's own fetch on a host that is not on this machine over plain http: nothing goes out until the host proved itself. */
+export const hostFetch: typeof fetch | undefined = STANDALONE && apiBase && needsProof(apiBase)
+  ? guardedFetch(apiBase, base => verifier.verify(base, currentHost?.token ?? ''), refusal) : undefined;
+
+export interface AddrView extends HostAddr { standing: Standing; status?: Status; ms?: number }
+/** What the page knows of the current host's addresses, for the switcher. */
+export const useRoute = create<{ addrs: AddrView[]; active: string; pin?: Pin; checking: boolean }>(() => ({ addrs: [], active: '', pin: undefined, checking: false }));
+
+let state: RouteState = newState(currentHost ? readMemory(currentHost.id).moves : []);
+const lastProbe: Record<string, number> = {};
+const token = () => currentHost?.token ?? '';
+const sleep = (ms: number) => new Promise<void>(resolve => window.setTimeout(resolve, ms));
+
+function publish() {
+  if (!currentHost || !activeAddr) return;
+  useRoute.setState({
+    active: activeAddr.id, pin: livePin(readPin(currentHost.id), routes, Date.now()),
+    addrs: routes.map(a => { const h = state.health[a.id]; return { ...a, standing: standing(h), status: h?.status, ms: h?.ms }; }),
+  });
+}
+publish();
+
+async function probeOne(addr: HostAddr) {
+  lastProbe[addr.id] = Date.now();
+  const result = await probeAddress(addr.url, token());
+  if (!leaving) { state = record(state, addr.id, result, Date.now()); publish(); }
+  return result;
+}
+
+/** The current address missed an answer: asks again before calling it down, so a blip is not an outage. */
+async function checkCurrent() {
+  const here = activeAddr!;
+  for (let attempt = 0; attempt < FAIL_LIMIT; attempt++) {
+    if ((await probeOne(here)).status === 'ok' || standing(state.health[here.id]) === 'down') return;
+    await sleep(1500);
+  }
+}
+
+/** An address ranked above the current one answered: asks a few more times, seconds apart, before it is trusted. */
+async function confirmBetter(addr: HostAddr) {
+  const order = ranked(routes, livePin(readPin(currentHost!.id), routes, Date.now()));
+  if (order.findIndex(a => a.id === addr.id) >= order.findIndex(a => a.id === activeAddr!.id)) return;
+  for (let have = state.health[addr.id]?.ok ?? 0; have < UPGRADE_OK; have++) {
+    await sleep(3000);
+    if ((await probeOne(addr)).status !== 'ok') return;
+  }
+}
+
+let pendingMove = '';
+function moveTo(id: string, reason: 'pinned' | 'down' | 'better') {
+  const host = currentHost, target = routes.find(a => a.id === id);
+  if (!host || !target || !activeAddr || pendingMove === id) return;
+  pendingMove = id;
+  if (reason !== 'pinned') state = moved(state, Date.now());
+  writeMemory(host.id, { current: id, moves: state.moves });
+  const from = addrName(activeAddr), to = addrName(target);
+  reopenWhenIdle(reason === 'down'
+    ? t(`${from} is not reachable.\nRefresh to use ${to}.`, `${from} 已不可达。\n刷新后改用 ${to}。`)
+    : reason === 'better' ? t(`${to} is reachable again.\nRefresh to use it.`, `${to} 已可用。\n刷新后改用它。`)
+      : t(`Refresh to use ${to}.`, `刷新后改用 ${to}。`));
+}
+
+function evaluate(): boolean {
+  if (!currentHost || !activeAddr || leaving) return false;
+  const decision = decide({ list: routes, current: activeAddr.id, state, pin: readPin(currentHost.id), now: Date.now() });
+  if (decision) moveTo(decision.to, decision.reason);
+  return !!decision;
+}
+
+const OTHERS_EVERY = 90_000, CURRENT_EVERY = 30_000;
+let checking: Promise<void> | undefined;
+/** Asks the addresses of the current host and follows what the answers say: all of them, or only those
+ * not asked lately (the current one always). */
+export function checkRoutes(all = true): Promise<void> {
+  if (!currentHost || !activeAddr || leaving) return Promise.resolve();
+  return checking ??= (async () => {
+    useRoute.setState({ checking: true });
+    const now = Date.now();
+    const others = routes.filter(a => a.id !== activeAddr.id && (all || now - (lastProbe[a.id] ?? 0) >= OTHERS_EVERY));
+    await Promise.all([checkCurrent(), ...others.map(async a => { if ((await probeOne(a)).status === 'ok') await confirmBetter(a); })]);
+    evaluate();
+  })().finally(() => { checking = undefined; useRoute.setState({ checking: false }); });
+}
+
+/** Fixes an address for this device (force: nothing else is used, even when it does not answer; otherwise it goes
+ * first and the others are the way out), for an hour, until the network changes, or until removed. */
+export function pinAddress(addr: string, force: boolean, duration: PinDuration) {
+  if (!currentHost) return;
+  store(PIN_KEY + currentHost.id, JSON.stringify(makePin(addr, force, duration, Date.now())));
+  applyPin();
+}
+export function clearPin() {
+  if (!currentHost) return;
+  store(PIN_KEY + currentHost.id);
+  applyPin();
+}
+function applyPin() {
+  publish();
+  if (!currentHost || !activeAddr) return;
+  const pin = livePin(readPin(currentHost.id), routes, Date.now());
+  if (!pin) { void checkRoutes(true); return; }
+  // A manual choice is acted on at once. A preferred address that did not answer waits for it to come back.
+  const known = state.health[pin.addr];
+  if (pin.addr !== activeAddr.id && (pin.force || !known || known.ok > 0)) {
+    writeMemory(currentHost.id, { current: pin.addr, moves: state.moves });
+    reopen();
+  }
+}
+
+/** What was learned about the addresses is about the old network: starts again, and drops what was fixed until it changed. */
+function networkChanged() {
+  if (!currentHost) return;
+  verifier.clear();
+  state = newState(state.moves);
+  if (readPin(currentHost.id)?.net) store(PIN_KEY + currentHost.id);
+  publish();
+  void checkRoutes(true);
+}
+
+/** While the page is open: asks the addresses when it opens, comes back into view, the network changes, and
+ * every half minute (the others less often). */
+if (STANDALONE && browser && (!DESKTOP || DESKTOP_TAB) && currentHost && routes.length > 1) {
+  let woke = 0;
+  const wake = () => {
+    if (document.visibilityState !== 'visible' || Date.now() - woke < 10_000) return;
+    woke = Date.now();
+    void checkRoutes(true);
+  };
+  const connection = (navigator as Navigator & { connection?: EventTarget & { type?: string } }).connection;
+  let type = connection?.type;
+  void checkRoutes(true);
+  window.setInterval(() => { if (document.visibilityState === 'visible') void checkRoutes(false); }, CURRENT_EVERY);
+  window.addEventListener('offline', () => { type = ''; });
+  window.addEventListener('online', () => networkChanged());
+  document.addEventListener('visibilitychange', wake);
+  // The connection reports many small changes; only a different kind of network is another network.
+  connection?.addEventListener('change', () => { if (connection.type !== type) { type = connection.type; networkChanged(); } else wake(); });
+}
+
+/** After the current host stopped answering: asks every address and moves where the answers lead (the
+ * page reopens there); on a host found through an entry whose main address does not answer either, asks the
+ * entry for the address again (a tunnel's port changed) and, when it moved, reopens the page there.
+ * Resolves true when it moved, a message when the entry led elsewhere, false otherwise; the entry at most
+ * once a minute, across reloads, so a bad entry cannot loop. */
+let relocating: Promise<boolean | string> | undefined;
 export function relocateHost(): Promise<boolean | string> {
   const host = currentHost;
   if (!host || leaving) return Promise.resolve(false);
   if (relocating) return relocating;
-  // One failed request is not the network changing: the home address is checked first.
-  if (onLan) {
-    return relocating = lanAnswers(host)
-      .then(yes => { if (yes || leaving) return false; moveToLan(false); return true; })
-      .finally(() => { relocating = undefined; });
-  }
-  if (!host.entry || !host.via) {
-    return relocating = backHome(host)
-      .then(yes => { if (yes) moveToLan(true); return yes; })
-      .finally(() => { relocating = undefined; });
-  }
-  const key = `cc-relocated@${host.id}`;
-  try {
-    if (Date.now() - Number(sessionStorage.getItem(key) || 0) < 60_000) return Promise.resolve(false);
-    sessionStorage.setItem(key, String(Date.now()));
-  } catch { /* storage unavailable: no loop guard across reloads, the in-page one still holds */ }
-  relocating = backHome(host).then(async yes => {
-    if (yes) { moveToLan(true); return true; }
-    const url = await resolveEntry(host.entry!);
-    if (url === host.url) return false;
+  const indirect = !!host.entry && !!host.via;
+  if (routes.length < 2 && !indirect) return Promise.resolve(false);
+  return relocating = (async (): Promise<boolean | string> => {
+    await checkRoutes(true);
+    if (pendingMove) return true;
+    if (!indirect || standing(state.health[MAIN_ID]) === 'up') return false;
+    const key = `cc-relocated@${host.id}`;
+    try {
+      if (Date.now() - Number(sessionStorage.getItem(key) || 0) < 60_000) return false;
+      sessionStorage.setItem(key, String(Date.now()));
+    } catch { /* storage unavailable: no loop guard across reloads, the in-page one still holds */ }
+    const url = await resolveEntry(host.entry!).catch(() => '');
+    if (!url || url === host.url) return false;
     if (!samePlace(host.url, url)) return t(`${host.entry} now leads to ${url}, not ${host.url}. Only a new port is followed by itself; add the host again to trust the new address.`, `${host.entry} 现在指向 ${url}，而不是 ${host.url}。只有端口变化会自动跟随；如信任新地址，请重新添加该宿主。`);
     // Saving the new address is what reloads a phone's page (the shell watches the host list), so it waits too.
     reloadWhenIdle(() => {
@@ -339,8 +478,13 @@ export function relocateHost(): Promise<boolean | string> {
       reopen();
     }, t('The server address changed.\nRefresh to reconnect.', '服务器地址已变化。\n刷新后重新连接。'));
     return true;
-  }).catch(() => false).finally(() => { relocating = undefined; });
-  return relocating;
+  })().finally(() => { relocating = undefined; });
+}
+
+/** An automatic move reloads the page: at once when nothing is being typed; otherwise a toast offers
+ * the refresh (the keyboard would close and the text could be lost) and the page follows once the box is empty. */
+function reopenWhenIdle(message: string) {
+  reloadWhenIdle(() => reopen(), message);
 }
 
 /** Reloads on host id (this one by default) without the session route: it belongs to
@@ -414,15 +558,19 @@ export function clearToken() {
 
 export type Ping = { online: boolean; running: number; waiting: number };
 
-/** Checks a host with its saved token: reachable, and how many sessions run or wait. */
+/** Checks a host with its saved token: reachable, and how many sessions run or wait. Of a host that is
+ * not open, every address is tried, the one used last first. */
 export async function pingHost(host: HostEntry, signal?: AbortSignal): Promise<Ping> {
-  const base = host.id === currentHost?.id ? apiBase : host.url;
-  try {
-    const response = await fetch(`${base}/api/sessions`, { headers: { Authorization: `Bearer ${host.token}`, 'X-CC-Lang': lang }, cache: 'no-store', credentials: 'omit', signal });
-    if (!response.ok) return { online: response.status !== 401 && response.status < 500, running: 0, waiting: 0 };
-    const items: { status?: string }[] = await response.json();
-    return { online: true, running: items.filter(x => x.status === 'running').length, waiting: items.filter(x => x.status === 'waiting').length };
-  } catch { return { online: false, running: 0, waiting: 0 }; }
+  for (const base of host.id === currentHost?.id ? [apiBase] : hostUrls(host)) {
+    try {
+      if (!(await tokenAllowed(base, host.token))) continue;
+      const response = await fetch(`${base}/api/sessions`, { headers: { Authorization: `Bearer ${host.token}`, 'X-CC-Lang': lang }, cache: 'no-store', credentials: 'omit', signal });
+      if (!response.ok) return { online: response.status !== 401 && response.status < 500, running: 0, waiting: 0 };
+      const items: { status?: string }[] = await response.json();
+      return { online: true, running: items.filter(x => x.status === 'running').length, waiting: items.filter(x => x.status === 'waiting').length };
+    } catch { /* this address did not answer: the next one */ }
+  }
+  return { online: false, running: 0, waiting: 0 };
 }
 
 /** What a host runs to let this page in: it applies at once (cc-remote --allow-origin
@@ -432,6 +580,7 @@ export const allowCommand = () => `cc-remote service config --allow-origin ${loc
 /** Why a host could not be reached from this page, in words the user can act on. A host
  * that does not allow this page fails the preflight: that looks like no answer at all. */
 export function connectError(status?: number, cause?: unknown): string {
+  if (cause instanceof ProofError) return cause.message;
   if (status === 401) return t('The access token is not valid for this host', '访问令牌与这个宿主不符');
   if (status) return t(`The host answered with an error (${status})`, `宿主返回错误（${status}）`);
   if (!STANDALONE) return t('Cannot reach the host. Check that it is running and try again.', '无法连接宿主。请确认宿主正在运行，然后重试。');
@@ -447,6 +596,8 @@ export function connectError(status?: number, cause?: unknown): string {
 /** Asks a host for /api/info with token: its name and colour, or why it refused. */
 export async function checkHost(base: string, token: string): Promise<{ ok: true; name?: string; color?: string; icon?: string } | { ok: false; status?: number; cause?: unknown }> {
   let response: Response;
+  const proof = needsProof(base) ? (await verifier.verify(base, token)).status : 'ok';
+  if (proof !== 'ok') return { ok: false, cause: refusal(proof) };
   try { response = await fetch(`${base}/api/info`, { headers: { Authorization: `Bearer ${token}`, 'X-CC-Lang': lang }, cache: 'no-store', credentials: 'omit' }); }
   catch (cause) { return { ok: false, cause }; }
   if (!response.ok) return { ok: false, status: response.status };

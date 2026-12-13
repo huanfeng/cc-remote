@@ -11,7 +11,7 @@ import { cn } from '@/components/lib/utils';
 import { useApp } from '@/store/app';
 import { moveItem } from '@/domain/hostOrder';
 import {
-  STANDALONE, apiBase, currentHost, forgetAllHosts, hostLink, moveHost, onLan, pingAll, removeHost, shownAddress, switchHost, useHosts,
+  STANDALONE, activeAddr, addrName, apiBase, currentHost, forgetAllHosts, hostAddresses, hostLink, moveHost, pingAll, removeHost, shownAddress, switchHost, useHosts,
   type HostEntry, type HostSummary,
 } from '@/lib/hosts';
 import { useIdentity } from '@/lib/identity';
@@ -40,7 +40,9 @@ export function HostSwitcher() {
   const id = useIdentity();
   const hosts = useHosts(s => s.hosts);
   const providers = hostProviders(info).filter(p => (p === 'codex' ? info?.codexAvailable : p === 'agy' ? info?.agyAvailable : info?.claudeAvailable));
-  const meta = [onLan ? t('LAN', '内网') : '', info?.version ? `v${info.version}` : ''].filter(Boolean).join(' · ');
+  // Which of the host's addresses is in use, when it has several.
+  const route = STANDALONE && currentHost && activeAddr && hostAddresses(currentHost).length > 1 ? addrName(activeAddr) : '';
+  const meta = [route, info?.version ? `v${info.version}` : ''].filter(Boolean).join(' · ');
 
   const identity = (
     <>
@@ -54,7 +56,7 @@ export function HostSwitcher() {
               {providers.map(p => <span key={p} title={providerName(p)} className="mr-1 inline-block align-middle"><ProviderIcon provider={p} /></span>)}
             </span>
           )}
-          <span className="shrink-0 whitespace-nowrap" title={onLan ? t('On the home network', '走内网') : undefined}>{meta}</span>
+          <span className="shrink-0 whitespace-nowrap" title={route ? t(`Using the address: ${route}`, `当前使用的地址：${route}`) : undefined}>{meta}</span>
         </span>
       </span>
     </>
@@ -102,11 +104,11 @@ function HostMenu({ identity }: { identity: ReactNode }) {
 
   const address = (h: HostSummary) => {
     if (demo || !h.entry) return shownAddress(h.url, hidden);
-    if (h.id === currentHost?.id && onLan) return `${shownAddress(apiBase, hidden)} · ${t('Home network', '内网')}`;
+    if (h.id === currentHost?.id && activeAddr && !activeAddr.main) return `${shownAddress(apiBase, hidden)} · ${addrName(activeAddr)}`;
     return shownAddress(h.entry.url, hidden) + (h.entry.via ? ` · ${t('Address URL', '文本地址')}` : '');
   };
   const details = (h: HostSummary) => (hidden || !h.entry ? undefined
-    : [h.entry.entry ? `${h.entry.entry} → ${h.entry.url}` : '', h.entry.lan ? t(`Home network: ${h.entry.lan}`, `内网：${h.entry.lan}`) : ''].filter(Boolean).join('\n') || undefined);
+    : [h.entry.entry ? `${h.entry.entry} → ${h.entry.url}` : '', ...hostAddresses(h.entry).filter(a => !a.main).map(a => `${addrName(a)}: ${a.url}`)].filter(Boolean).join('\n') || undefined);
 
   const row = 'flex w-full items-center gap-2 rounded-lg px-2 text-left text-ui-base hover:bg-surface-hover focus-visible:bg-surface-hover outline-none';
   return (
