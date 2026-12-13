@@ -94,18 +94,39 @@ test('the verifier asks once for a while and asks again after a miss', async () 
   assert.equal(asked, 5);
 });
 
+test('with no token nothing counts as proven', async () => {
+  let asked = 0;
+  const verifier = createVerifier(async () => { asked++; return { status: 'ok' }; });
+  assert.equal((await verifier.verify('http://a', '')).status, 'down');
+  assert.equal(asked, 0);
+});
+
 test('the guarded fetch holds back a request to an unproven plain-http host and lets the rest through', async () => {
   const sent = [];
   const send = async input => { sent.push(String(input)); return json({}); };
-  const proven = guardedFetch('http://10.8.0.2:8787/ccr/', async () => ({ status: 'ok' }), s => new Error(`blocked: ${s}`), send);
+  const options = { fetcher: send };
+  const proven = guardedFetch('http://10.8.0.2:8787/ccr/', async () => ({ status: 'ok' }), s => new Error(`blocked: ${s}`), options);
   await proven('http://10.8.0.2:8787/ccr/api/sessions', { headers: { Authorization: 'Bearer x' } });
-  const refused = guardedFetch('http://192.168.1.5:8787', async () => ({ status: 'mismatch' }), s => new Error(`blocked: ${s}`), send);
-  await assert.rejects(refused('http://192.168.1.5:8787/api/sessions'), /blocked: mismatch/);
-  await assert.rejects(refused('http://192.168.1.5:8787'), /blocked: mismatch/);
+  const refused = guardedFetch('http://192.168.5.5:8787', async () => ({ status: 'mismatch' }), s => new Error(`blocked: ${s}`), options);
+  await assert.rejects(refused('http://192.168.5.5:8787/api/sessions'), /blocked: mismatch/);
+  await assert.rejects(refused('http://192.168.5.5:8787'), /blocked: mismatch/);
   // Other addresses are none of its business, and an address that needs no proof is not asked for one.
   await refused('https://elsewhere.example.com/api/sessions');
-  await refused('http://192.168.1.50:8787/api/sessions');
-  await guardedFetch('https://home.example.com', async () => ({ status: 'down' }), s => new Error(s), send)('https://home.example.com/api/info');
-  await guardedFetch('http://127.0.0.1:8787', async () => ({ status: 'down' }), s => new Error(s), send)('http://127.0.0.1:8787/api/info');
-  assert.deepEqual(sent, ['http://10.8.0.2:8787/ccr/api/sessions', 'https://elsewhere.example.com/api/sessions', 'http://192.168.1.50:8787/api/sessions', 'https://home.example.com/api/info', 'http://127.0.0.1:8787/api/info']);
+  await refused('http://192.168.5.50:8787/api/sessions');
+  await guardedFetch('https://home.example.com', async () => ({ status: 'down' }), s => new Error(s), options)('https://home.example.com/api/info');
+  await guardedFetch('http://127.0.0.1:8787', async () => ({ status: 'down' }), s => new Error(s), options)('http://127.0.0.1:8787/api/info');
+  assert.deepEqual(sent, ['http://10.8.0.2:8787/ccr/api/sessions', 'https://elsewhere.example.com/api/sessions', 'http://192.168.5.50:8787/api/sessions', 'https://home.example.com/api/info', 'http://127.0.0.1:8787/api/info']);
+});
+
+test('the proof is checked with the token the request carries, and lost when the address stops answering', async () => {
+  const proofs = [], forgotten = [];
+  const verify = async (base, token) => { proofs.push([base, token]); return { status: 'ok' }; };
+  const failing = guardedFetch('http://10.8.0.2:8787', verify, s => new Error(s), {
+    fetcher: async () => { throw new TypeError('network down'); }, fallbackToken: () => 'saved-token', forget: base => forgotten.push(base),
+  });
+  await assert.rejects(failing('http://10.8.0.2:8787/api/sessions', { headers: { Authorization: 'Bearer the-request-token' } }), /network down/);
+  await assert.rejects(failing('http://10.8.0.2:8787/api/download/ticket'), /network down/);
+  await assert.rejects(failing(new Request('http://10.8.0.2:8787/api/info', { headers: { authorization: 'bearer from-a-request' } })), /network down/);
+  assert.deepEqual(proofs, [['http://10.8.0.2:8787', 'the-request-token'], ['http://10.8.0.2:8787', 'saved-token'], ['http://10.8.0.2:8787', 'from-a-request']]);
+  assert.deepEqual(forgotten, Array(3).fill('http://10.8.0.2:8787'));
 });

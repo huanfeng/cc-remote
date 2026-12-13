@@ -9,13 +9,14 @@ import { hasFeature, openFork, selectionKey, useApp } from '@/store/app';
 export function useForkConversation(session: Session, native?: Provider) {
   const backend = useBackend();
   const enabled = useApp(s => hasFeature(s.info, 'session-fork')) && (session.canFork ?? (!!native && !!session.cwd));
+  /** The session has a turn, queued message or background task in flight. */
   const unavailable = !native && (session.status === 'running' || session.status === 'waiting' || !!session.activeTasks || !!session.queued?.length);
   const [busy, setBusy] = useState(false);
   const active = useRef(false);
   const retry = useRef<{ anchorSeq?: number; anchorToken?: string; requestId: string }>(undefined);
 
   async function fork(anchorSeq?: number, anchorToken?: string) {
-    if (!enabled || unavailable || active.current) return;
+    if (!enabled || active.current) return;
     const origin = selectionKey(useApp.getState().selection);
     const saved = retry.current;
     const body = saved && saved.anchorSeq === anchorSeq && saved.anchorToken === anchorToken

@@ -59,11 +59,14 @@ export async function probeAddress(url: string, token: string, options: ProbeOpt
   return legacy?.ok ? done('ok') : { status: 'down' };
 }
 
-/** Remembers a verified address for a short while, so the requests of one page do not each ask. */
-export function createVerifier(probe: (url: string, token: string) => Promise<ProbeResult>, ttl = 60_000, now = () => Date.now()) {
+/** Remembers a verified address for a short while, so the requests of one page do not each ask. The proof is
+ * about this network, now: it is short-lived, and the page drops it when the network may have changed. */
+export function createVerifier(probe: (url: string, token: string) => Promise<ProbeResult>, ttl = 15_000, now = () => Date.now()) {
   const known = new Map<string, { at: number; token: string; result: Promise<ProbeResult> }>();
   return {
     verify(url: string, token: string): Promise<ProbeResult> {
+      // Without a token there is nothing to prove with: never counts as proven.
+      if (!token) return Promise.resolve({ status: 'down' });
       const hit = known.get(url);
       if (hit && hit.token === token && now() - hit.at < ttl) return hit.result;
       const result = probe(url, token);
@@ -73,19 +76,38 @@ export function createVerifier(probe: (url: string, token: string) => Promise<Pr
       void result.then(r => { if (r.status !== 'ok' && known.get(url) === entry) known.delete(url); }, () => { if (known.get(url) === entry) known.delete(url); });
       return result;
     },
+    drop(url: string) { known.delete(url); },
     clear() { known.clear(); },
   };
 }
 
-/** A fetch that holds back requests to `base` (an address needing proof) until the host has given it. */
-export function guardedFetch(base: string, verify: (base: string) => Promise<ProbeResult>, explain: (status: ProbeStatus) => Error, fetcher: typeof fetch = (input, init) => globalThis.fetch(input, init)): typeof fetch {
+/** The token a request carries, from its Authorization header. */
+export function bearerOf(input: RequestInfo | URL, init?: RequestInit): string {
+  const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+  return /^Bearer (.+)$/i.exec(headers.get('authorization') ?? '')?.[1] ?? '';
+}
+
+/** A fetch that holds back requests to `base` (an address needing proof) until the host has proved it holds the
+ * token the request carries (`fallbackToken` for a request that carries none, such as a ticket download). An
+ * address that then fails to answer loses its proof: it is asked again before the next request. */
+export function guardedFetch(
+  base: string, verify: (base: string, token: string) => Promise<ProbeResult>, explain: (status: ProbeStatus) => Error,
+  options: { fetcher?: typeof fetch; fallbackToken?: () => string; forget?: (base: string) => void } = {},
+): typeof fetch {
+  const { fetcher = (input, init) => globalThis.fetch(input, init), fallbackToken = () => '', forget } = options;
   const root = base.replace(/\/+$/, '');
   return async (input, init) => {
     const href = input instanceof Request ? input.url : String(input);
-    if (needsProof(root) && href.startsWith(root) && /^[/?#]?$/.test(href.slice(root.length, root.length + 1))) {
-      const { status } = await verify(root);
+    const guarded = needsProof(root) && href.startsWith(root) && /^[/?#]?$/.test(href.slice(root.length, root.length + 1));
+    if (guarded) {
+      const { status } = await verify(root, bearerOf(input, init) || fallbackToken());
       if (status !== 'ok') throw explain(status);
     }
-    return fetcher(input, init);
+    try {
+      return await fetcher(input, init);
+    } catch (err) {
+      if (guarded && (err as { name?: string })?.name !== 'AbortError') forget?.(root);
+      throw err;
+    }
   };
 }

@@ -23,9 +23,9 @@ export function MessageActions({ event, nested, streaming, children, ...props }:
   children: ReactNode;
 }) {
   const backend = useBackend();
-  const { session, native, mobile, quote, referenceFile } = useConversation();
+  const { session, native, mobile, quote, referenceFile, liveFromSeq } = useConversation();
   const editor = useHistoryEdit();
-  const { enabled, unavailable, busy, fork } = useForkConversation(session, native);
+  const { enabled, unavailable: sessionBusy, busy, fork } = useForkConversation(session, native);
   const [loading, setLoading] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [target, setTarget] = useState<MenuTarget>({});
@@ -42,9 +42,11 @@ export function MessageActions({ event, nested, streaming, children, ...props }:
   const activeQuote = !editor?.draft ? quote : undefined;
   const activeReference = !editor?.draft ? referenceFile : undefined;
   const seq = event.actionSeq ?? event.seq;
-  const editDisabled = unavailable || busy || loading || editor?.busy;
-  const branchDisabled = unavailable || busy || editor?.busy;
-  const busyReason = loading ? t('Reading the message…', '正在读取消息…') : busy ? t('Creating the branch…', '正在创建分支…') : editor?.busy ? t('Another edit is in progress', '正在处理另一项编辑') : t('Wait until the session is idle (no running turn, queued messages or background tasks)', '会话空闲后才可用（需无运行中的回合、排队消息和后台任务）');
+  // 分支只要求这条消息所在的轮次已经结束；就地编辑仍需整个会话空闲。
+  const inFlight = sessionBusy && (liveFromSeq === undefined || seq >= liveFromSeq);
+  const editDisabled = (canEditHere ? sessionBusy : inFlight) || busy || loading || editor?.busy;
+  const branchDisabled = inFlight || busy || editor?.busy;
+  const busyReason = loading ? t('Reading the message…', '正在读取消息…') : busy ? t('Creating the branch…', '正在创建分支…') : editor?.busy ? t('Another edit is in progress', '正在处理另一项编辑') : canEditHere && !branchDisabled ? t('Wait until the session is idle (no running turn, queued messages or background tasks)', '会话空闲后才可用（需无运行中的回合、排队消息和后台任务）') : t('This message belongs to the running turn; branch from an earlier message or wait until it finishes', '这条消息属于仍在运行的轮次；请等它结束，或从更早的消息分支');
 
   async function perform(action: 'copy' | 'edit' | 'quote') {
     if (loading) return;

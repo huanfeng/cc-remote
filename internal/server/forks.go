@@ -131,18 +131,27 @@ func (s *Server) fork(w http.ResponseWriter, r *http.Request, provider string) {
 		fail(w, 409, l.T("Open the saved native conversation to branch from this session", "请打开已保存的原生会话并从那里创建分支"))
 		return
 	}
+	// A source that is only working may be branched at a point before its current turn: the branch is
+	// copied from history that is already written and no longer changes. Anything else, such as the
+	// whole conversation, waits for the turn to finish, as does a source being switched or closed.
+	working := false
 	if source.ID != "" {
-		if s.forkSourceBusyLocked(source) {
+		blocked, active := s.forkSourceStateLocked(source)
+		if blocked || active && !anchored {
 			s.mu.Unlock()
 			fail(w, 409, l.T("Wait for the current turn to finish before branching", "请等当前轮次结束后再创建分支"))
 			return
 		}
-		s.switching[source.ID] = true
-		defer func() {
-			s.mu.Lock()
-			delete(s.switching, source.ID)
-			s.mu.Unlock()
-		}()
+		working = active
+		// A working source is not marked as switching: that would hold back its stop, steer and queue.
+		if !working {
+			s.switching[source.ID] = true
+			defer func() {
+				s.mu.Lock()
+				delete(s.switching, source.ID)
+				s.mu.Unlock()
+			}()
+		}
 	}
 	if isCodexAccountID(source.ProfileID) {
 		release = s.holdCodexAccountLocked(source.ProfileID)
@@ -217,6 +226,10 @@ func (s *Server) fork(w http.ResponseWriter, r *http.Request, provider string) {
 		boundary, fresh, ok = forkBoundary(native, nativeHistory, index, req.Before)
 		if !ok {
 			fail(w, 409, l.T("The earlier conversation point is unavailable", "此前的会话位置不可用"))
+			return
+		}
+		if working && !forkBoundarySettled(nativeHistory, boundary) {
+			fail(w, 409, l.T("This message belongs to the turn still running. Wait for it to finish, or branch from an earlier message", "这条消息属于仍在运行的轮次，请等它结束，或从更早的消息分支"))
 			return
 		}
 	}
@@ -318,22 +331,58 @@ func (s *Server) forkHistory(ctx context.Context, provider, id string) (claude.N
 	return claude.NativeHistory(s.cfg.ClaudeConfigDir, id)
 }
 
+// forkSourceBusyLocked reports whether a source session cannot be rewritten or branched wholesale now.
 func (s *Server) forkSourceBusyLocked(source store.Session) bool {
-	if s.switching[source.ID] || s.runs[source.ID] != nil || source.Status == "running" || source.Status == "waiting" {
-		return true
+	blocked, active := s.forkSourceStateLocked(source)
+	return blocked || active
+}
+
+// forkSourceStateLocked tells a source that must not be touched at all (being switched, converted or closed)
+// from one that is merely working (a turn, queued messages, approvals, background tasks, terminal activity).
+func (s *Server) forkSourceStateLocked(source store.Session) (blocked, active bool) {
+	if s.switching[source.ID] {
+		return true, false
+	}
+	if s.runs[source.ID] != nil || source.Status == "running" || source.Status == "waiting" {
+		active = true
 	}
 	if rt := s.procs[source.ID]; rt != nil {
 		if rt.turn || rt.steering || rt.approvals > 0 || len(rt.sent) > 0 || rt.proc != nil && rt.proc.BackgroundTasks() > 0 {
-			return true
+			active = true
 		}
 	}
 	if ts := s.terminals[source.ID]; ts != nil {
-		if ts.closing || len(ts.send) > 0 || len(ts.queued) > 0 || s.requests[ts.resumeID] != nil || s.requests[ts.usageID] != nil {
-			return true
+		if ts.closing {
+			return true, false
+		}
+		if len(ts.send) > 0 || len(ts.queued) > 0 || s.requests[ts.resumeID] != nil || s.requests[ts.usageID] != nil {
+			active = true
 		}
 		if ts.runner != nil {
-			activity, retry := ts.runner.ActivityState()
-			return activity != "" || retry != nil
+			if activity, retry := ts.runner.ActivityState(); activity != "" || retry != nil {
+				active = true
+			}
+		}
+	}
+	return false, active
+}
+
+// forkBoundarySettled reports whether a branch ending at boundary stops before the last user message of the
+// history: the turn that message started may still be written, so nothing of it is copied. An empty boundary
+// is a branch before the first message.
+func forkBoundarySettled(history []claude.Event, boundary string) bool {
+	if boundary == "" {
+		return true
+	}
+	last := -1
+	for i, ev := range history {
+		if ev.Kind == "user" {
+			last = i
+		}
+	}
+	for i, ev := range history {
+		if ev.NativeAnchor == boundary {
+			return i < last
 		}
 	}
 	return false
@@ -479,6 +528,25 @@ func matchTrackedForkAnchors(local, projected []store.Event) (map[int64]int, boo
 				}
 			}
 			return anchors, true
+		}
+	}
+	// A turn being written leaves the two logs at different lengths, but history only grows: the messages
+	// both have, in the same order, are the same messages. Not exact: the tail cannot be told apart yet.
+	if shared := min(len(localMessages), len(nativeMessages)); shared > 0 {
+		prefix := true
+		for i := 0; i < shared; i++ {
+			if forkMessageKey(localMessages[i]) != forkMessageKey(nativeMessages[i]) || !forkMessageTimeMatches(localMessages[i], nativeMessages[i]) {
+				prefix = false
+				break
+			}
+		}
+		if prefix {
+			for i := 0; i < shared; i++ {
+				if nativeMessages[i].Branchable {
+					anchors[localMessages[i].Seq] = int(nativeMessages[i].Seq)
+				}
+			}
+			return anchors, false
 		}
 	}
 	localCount, nativeCount := map[string]int{}, map[string]int{}
