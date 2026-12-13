@@ -522,6 +522,11 @@ export class MockBackend implements Backend {
     ] };
   }
 
+  async createHostDirectory(path: string) {
+    await latency();
+    return { path: path.replace(/\\/g, '/').replace(/\/+$/, ''), created: true };
+  }
+
   async hostDirectories(path: string, signal?: AbortSignal): Promise<HostDirectoryListing> {
     await latency();
     signal?.throwIfAborted();

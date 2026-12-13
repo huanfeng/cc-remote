@@ -147,3 +147,57 @@ func (s *Server) hostFileContent(w http.ResponseWriter, r *http.Request) {
 		s.serveFilePreview(w, r, f, path, info)
 	}
 }
+
+// createHostDirectory makes a folder (and any missing parents) on a local
+// drive of the host. It walks from the volume root through an os.Root, so an
+// existing symbolic link or junction is refused instead of followed.
+func (s *Server) createHostDirectory(w http.ResponseWriter, r *http.Request) {
+	l := s.lang(r)
+	var body struct {
+		Path string `json:"path"`
+	}
+	if !decode(w, r, &body) {
+		return
+	}
+	volume, local, err := hostLocalPath(body.Path)
+	if err != nil || !localBrowserVolume(volume) {
+		fail(w, http.StatusBadRequest, l.T("Enter an absolute path on a local drive", "请输入宿主本地磁盘上的绝对路径"))
+		return
+	}
+	root, err := os.OpenRoot(volume)
+	if err != nil {
+		fail(w, http.StatusNotFound, l.T("The host path is unavailable", "无法打开此宿主路径"))
+		return
+	}
+	defer root.Close()
+	created := false
+	if local != "." {
+		var prefix string
+		for part := range strings.SplitSeq(local, string(filepath.Separator)) {
+			prefix = filepath.Join(prefix, part)
+			info, err := root.Lstat(prefix)
+			if errors.Is(err, fs.ErrNotExist) {
+				if err = root.Mkdir(prefix, 0o755); err == nil {
+					created = true
+					continue
+				}
+			} else if err == nil && info.Mode().Type() != fs.ModeDir {
+				fail(w, http.StatusConflict, l.T("A file or link with this name already exists", "同名的文件或链接已存在"))
+				return
+			}
+			if err != nil {
+				if errors.Is(err, fs.ErrPermission) {
+					fail(w, http.StatusForbidden, l.T("The host cannot access this path", "宿主没有权限访问此路径"))
+				} else {
+					fail(w, http.StatusBadRequest, l.T("Could not create the folder: ", "无法创建目录：")+err.Error())
+				}
+				return
+			}
+		}
+	}
+	status := http.StatusOK
+	if created {
+		status = http.StatusCreated
+	}
+	respond(w, status, map[string]any{"path": filepath.ToSlash(filepath.Join(volume, local)), "created": created})
+}

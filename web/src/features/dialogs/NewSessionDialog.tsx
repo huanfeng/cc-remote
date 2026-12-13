@@ -10,7 +10,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Spinner } from '@/components/ui/spinner';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { cn } from '@/components/lib/utils';
-import { BackendError, useBackend } from '@/backend/backend';
+import { BackendError, useBackend, type Backend } from '@/backend/backend';
 import type { NativeSession, Provider, SessionMode } from '@/backend/types';
 import { hasFeature, select, useApp } from '@/store/app';
 import { usePrefs } from '@/lib/prefs';
@@ -99,6 +99,7 @@ function CreateDialog({ open, onOpenChange, mobile, initialCwd, initialProvider 
   const [overrides, setOverrides] = useState({ permissionMode: '', model: '', effort: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [missing, setMissing] = useState(false);
   const { catalog } = useProfileCatalog();
   const modelContext = { profileId: profileId || catalog?.defaultProfiles[provider] || '', cwd: absolute(cwd) ? cwd.trim() : undefined, mode };
   const { list: modelList } = useModels(provider, modelContext, open && showAdvanced && advanced);
@@ -118,7 +119,7 @@ function CreateDialog({ open, onOpenChange, mobile, initialCwd, initialProvider 
   const overridden = !!(overrides.permissionMode || overrides.model || overrides.effort);
   const updateCwd = (path: string) => {
     setCwd(path); setCwdTouched(true);
-    if (path !== cwd) { setTrust(false); setTrustNeeded(false); setError(''); }
+    if (path !== cwd) { setTrust(false); setTrustNeeded(false); setError(''); setMissing(false); }
   };
   const closeBrowser = () => {
     setBrowseFrom(undefined);
@@ -130,11 +131,15 @@ function CreateDialog({ open, onOpenChange, mobile, initialCwd, initialProvider 
     setProvider(p); setProfileId(''); setOverrides({ permissionMode: '', model: '', effort: '' }); setTrust(false); setTrustNeeded(false); setError('');
   };
 
-  const submit = async (e?: FormEvent) => {
+  const submit = async (e?: FormEvent, createFolder = false) => {
     e?.preventDefault();
     if (!valid || busy) return;
-    setBusy(true); setError('');
+    setBusy(true); setError(''); setMissing(false);
     try {
+      if (hasFeature(info, 'host-mkdir')) {
+        if (createFolder) await backend.createHostDirectory(cwd.trim());
+        else if (await folderMissing(backend, cwd.trim())) { setMissing(true); return; }
+      }
       const body = newSessionBody(provider, title, cwd, overrides, mode, trust, showSupplier ? profileId : '');
       const session = await backend.createSession(body);
       if (provider === 'claude') setPrefs({ newSessionMode: mode });
@@ -200,7 +205,7 @@ function CreateDialog({ open, onOpenChange, mobile, initialCwd, initialProvider 
           </Field>
         )}
 
-        <Field label={t('Project directory', '项目目录')} hint={t('An absolute path that already exists on the host.', '宿主上已存在的绝对路径。')}>
+        <Field label={t('Project directory', '项目目录')} hint={hasFeature(info, 'host-mkdir') ? t('An absolute path on the host; a missing folder can be created.', '宿主上的绝对路径，目录不存在时可创建。') : t('An absolute path that already exists on the host.', '宿主上已存在的绝对路径。')}>
           <div className="flex gap-2">
             <div className="relative min-w-0 flex-1">
               <FolderOpen className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-foreground-subtlest" />
@@ -303,6 +308,12 @@ function CreateDialog({ open, onOpenChange, mobile, initialCwd, initialProvider 
           </CollapsibleContent>
         </Collapsible>
 
+        {missing && (
+          <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-border/70 p-2.5 text-ui-sm">
+            <span className="min-w-0 flex-1 break-all">{t('This folder does not exist on the host. Create it and continue?', '宿主上不存在这个目录，要创建并继续吗？')}</span>
+            <Button type="button" size="sm" disabled={busy} onClick={() => void submit(undefined, true)}>{t('Create folder and continue', '创建目录并继续')}</Button>
+          </div>
+        )}
         {!available && <ErrorText>{t(`${providerName(provider)} is not available on this host.`, `此宿主上 ${providerName(provider)} 不可用。`)}</ErrorText>}
         <ErrorText>{error}</ErrorText>
       </form>
@@ -310,6 +321,16 @@ function CreateDialog({ open, onOpenChange, mobile, initialCwd, initialProvider 
         onClose={closeBrowser} onPick={path => { updateCwd(path); closeBrowser(); }} />}
     </SurfaceShell>
   );
+}
+
+/** True when the host reports this path does not exist (any other failure is left to session creation). */
+async function folderMissing(backend: Backend, path: string) {
+  try {
+    await backend.hostDirectories(path);
+    return false;
+  } catch (error) {
+    return error instanceof BackendError && error.status === 404;
+  }
 }
 
 function ResumeDialog({ open, onOpenChange, mobile, resume }: { open: boolean; onOpenChange: (o: boolean) => void; mobile: boolean; resume: Resume }) {

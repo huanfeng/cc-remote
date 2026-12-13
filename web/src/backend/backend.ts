@@ -138,6 +138,8 @@ export interface Backend {
   projectFiles(id: string, path: string, signal?: AbortSignal): Promise<ProjectFileListing>;
   hostFiles(id: string, path: string, signal?: AbortSignal): Promise<HostFileListing>;
   hostDirectories(path: string, signal?: AbortSignal): Promise<HostDirectoryListing>;
+  /** Creates a folder (and missing parents) on the host; needs the 'host-mkdir' feature. */
+  createHostDirectory(path: string): Promise<{ path: string; created: boolean }>;
   searchProjectFiles(id: string, query: string, signal?: AbortSignal): Promise<ProjectFileListing>;
   projectGitChanges(id: string, signal?: AbortSignal): Promise<ProjectGitChanges>;
   projectGitDiff(id: string, path: string, stage: ProjectGitStage, signal?: AbortSignal): Promise<ProjectGitDiff>;

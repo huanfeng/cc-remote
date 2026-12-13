@@ -184,6 +184,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET "+hostauth.Path, s.hello)
 	mux.HandleFunc("GET /api/info", s.info)
 	mux.HandleFunc("GET /api/host-directories", s.hostDirectories)
+	mux.HandleFunc("POST /api/host-directories", s.createHostDirectory)
 	mux.HandleFunc("POST /api/proxy/links", s.proxyLinkAPI)
 	mux.HandleFunc("GET /api/profiles", s.profilesAPI)
 	mux.HandleFunc("GET /api/settings/upload-limit", s.uploadLimit)
