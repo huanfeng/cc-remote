@@ -70,3 +70,29 @@ test('rejects malformed address lists', () => {
     assert.throws(() => parseHostConnectionConfig(JSON.stringify({ ...valid, addrs })));
   }
 });
+
+test('each address may be direct or found through a text entry, and the export keeps which', async () => {
+  const { exportedAddrs, importedAddrs } = await import('../src/domain/hostConnectionConfig.ts');
+  const host = {
+    url: 'https://tunnel.example.com', entry: 'https://example.com/main.txt', via: 'text',
+    addrs: [
+      { id: 'a', label: '家里', url: 'https://home.example.com:45678', entry: 'https://example.com/home.txt?k=1' },
+      { id: 'main', main: true, url: '' },
+      { id: 'b', url: 'https://vpn.example.com' },
+    ],
+  };
+  const exported = exportedAddrs(host);
+  // The legacy single address is a direct one: a found address would go stale there.
+  assert.equal(exported.lan, 'https://vpn.example.com');
+  assert.deepEqual(exported.addrs, [
+    { url: 'https://example.com/home.txt?k=1', via: 'text', label: '家里' }, { main: true }, { url: 'https://vpn.example.com' },
+  ]);
+  const config = { via: 'text', url: host.entry, ...exported };
+  const parsed = parseHostConnectionConfig(serializeHostConnectionConfig(config, 'json'));
+  assert.deepEqual(parsed, config);
+  let n = 0;
+  assert.deepEqual(importedAddrs(parsed, () => `new${++n}`).map(a => [a.id, a.url, a.entry, a.main]), [
+    ['new1', '', 'https://example.com/home.txt?k=1', false], ['main', '', host.entry, true], ['new2', 'https://vpn.example.com', undefined, false],
+  ]);
+  assert.throws(() => parseHostConnectionConfig(JSON.stringify({ type: 'cc-remote-host', version: 1, via: 'direct', url: 'https://a.example.com', addrs: [{ url: 'https://b.example.com', via: 'jump' }] })));
+});

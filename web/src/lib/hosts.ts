@@ -396,7 +396,8 @@ export function checkRoutes(all = true): Promise<void> {
     const now = Date.now();
     const others = routes.filter(a => a.id !== activeAddr.id && (all || now - (lastProbe[a.id] ?? 0) >= OTHERS_EVERY));
     await Promise.all([checkCurrent(), ...others.map(async a => { if ((await probeOne(a)).status === 'ok') await confirmBetter(a); })]);
-    evaluate();
+    // An address found through an entry that stopped answering may only have moved: the entry says where.
+    if (!evaluate() && !relocating && routes.some(r => r.entry && standing(state.health[r.id]) === 'down')) void refreshEntries(currentHost!);
   })().finally(() => { checking = undefined; useRoute.setState({ checking: false }); });
 }
 
@@ -456,38 +457,58 @@ if (STANDALONE && browser && (!DESKTOP || DESKTOP_TAB) && currentHost && routes.
 }
 
 /** After the current host stopped answering: asks every address and moves where the answers lead (the
- * page reopens there); on a host found through an entry whose main address does not answer either, asks the
- * entry for the address again (a tunnel's port changed) and, when it moved, reopens the page there.
- * Resolves true when it moved, a message when the entry led elsewhere, false otherwise; the entry at most
- * once a minute, across reloads, so a bad entry cannot loop. */
+ * page reopens there); then, for each address found through an entry (the main one or another) that does not
+ * answer either, asks the entry for the address again (a tunnel's port changed) and, when it moved, reopens
+ * the page with the new address saved. Resolves true when it moved, a message when an entry led elsewhere,
+ * false otherwise; each entry at most once a minute, across reloads, so a bad entry cannot loop. */
 let relocating: Promise<boolean | string> | undefined;
 export function relocateHost(): Promise<boolean | string> {
   const host = currentHost;
   if (!host || leaving) return Promise.resolve(false);
   if (relocating) return relocating;
-  const indirect = !!host.entry && !!host.via;
-  if (routes.length < 2 && !indirect) return Promise.resolve(false);
+  if (routes.length < 2 && !routes.some(a => a.entry)) return Promise.resolve(false);
   return relocating = (async (): Promise<boolean | string> => {
     await checkRoutes(true);
     if (pendingMove) return true;
-    if (!indirect || standing(state.health[MAIN_ID]) === 'up') return false;
-    const key = `cc-relocated@${host.id}`;
+    return refreshEntries(host);
+  })().finally(() => { relocating = undefined; });
+}
+
+/** Asks the entry of every address that is not answering for where it is now, and saves what moved. */
+async function refreshEntries(host: HostEntry): Promise<boolean | string> {
+  const moves: { addr: HostAddr; url: string }[] = [];
+  let refused = '';
+  for (const addr of routes) {
+    if (!addr.entry || standing(state.health[addr.id]) === 'up') continue;
+    const key = `cc-relocated@${host.id}${addr.main ? '' : '@' + addr.id}`;
     try {
-      if (Date.now() - Number(sessionStorage.getItem(key) || 0) < 60_000) return false;
+      if (Date.now() - Number(sessionStorage.getItem(key) || 0) < 60_000) continue;
       sessionStorage.setItem(key, String(Date.now()));
     } catch { /* storage unavailable: no loop guard across reloads, the in-page one still holds */ }
-    const url = await resolveEntry(host.entry!).catch(() => '');
-    if (!url || url === host.url) return false;
-    if (!samePlace(host.url, url)) return t(`${host.entry} now leads to ${url}, not ${host.url}. Only a new port is followed by itself; add the host again to trust the new address.`, `${host.entry} 现在指向 ${url}，而不是 ${host.url}。只有端口变化会自动跟随；如信任新地址，请重新添加该宿主。`);
-    // Saving the new address is what reloads a phone's page (the shell watches the host list), so it waits too.
-    reloadWhenIdle(() => {
-      const list = loadHosts();
-      list.hosts = list.hosts.map(x => (x.id === host.id ? { ...x, url } : x));
-      saveHosts(list);
-      reopen();
-    }, t('The server address changed.\nRefresh to reconnect.', '服务器地址已变化。\n刷新后重新连接。'));
-    return true;
-  })().finally(() => { relocating = undefined; });
+    const url = await resolveEntry(addr.entry).catch(() => '');
+    if (!url || url === addr.url) continue;
+    if (!samePlace(addr.url, url)) {
+      refused ||= t(`${addr.entry} now leads to ${url}, not ${addr.url}. Only a new port is followed by itself; add the host again to trust the new address.`, `${addr.entry} 现在指向 ${url}，而不是 ${addr.url}。只有端口变化会自动跟随；如信任新地址，请重新添加该宿主。`);
+      continue;
+    }
+    moves.push({ addr, url });
+  }
+  if (!moves.length) return refused || false;
+  // Saving the new address is what reloads a phone's page (the shell watches the host list), so it waits too.
+  reloadWhenIdle(() => {
+    const list = loadHosts();
+    list.hosts = list.hosts.map(x => {
+      if (x.id !== host.id) return x;
+      const main = moves.find(m => m.addr.main);
+      return {
+        ...x, ...(main ? { url: main.url } : {}),
+        addrs: x.addrs?.map(a => { const moved = moves.find(m => !m.addr.main && m.addr.id === a.id); return moved ? { ...a, url: moved.url } : a; }),
+      };
+    });
+    saveHosts(list);
+    reopen();
+  }, t('The server address changed.\nRefresh to reconnect.', '服务器地址已变化。\n刷新后重新连接。'));
+  return true;
 }
 
 /** An automatic move reloads the page: at once when nothing is being typed; otherwise a toast offers

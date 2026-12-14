@@ -9,9 +9,11 @@
 //  - going back up takes evidence too: UPGRADE_OK probes in a row, and not while the page
 //    has been moving between addresses (each move within FLAP_WINDOW makes the wait longer).
 
-/** An address as saved: the main one stands for the host's own `url` (which a text entry may move). */
-export interface StoredAddr { id: string; label?: string; url: string; main?: boolean }
-export interface HostAddr { id: string; label: string; url: string; main: boolean }
+/** An address as saved: the main one stands for the host's own `url` (which a text entry may move). Any other
+ * may also be found through a text entry (`entry`, a URL whose plain-text answer is the address): its `url` is
+ * then the address last found, asked again when it stops answering. */
+export interface StoredAddr { id: string; label?: string; url: string; main?: boolean; entry?: string }
+export interface HostAddr { id: string; label: string; url: string; main: boolean; entry?: string }
 
 export const MAIN_ID = 'main';
 export const FAIL_LIMIT = 2;
@@ -22,7 +24,7 @@ export const MAX_HOLD = 30 * 60_000;
 
 /** The addresses of a host in the order to prefer them. A host saved before addresses were a list has
  * an optional home-network one, which was always preferred. The main address is always among them. */
-export function candidates(host: { url: string; addrs?: StoredAddr[]; lan?: string }): HostAddr[] {
+export function candidates(host: { url: string; addrs?: StoredAddr[]; lan?: string; entry?: string }): HostAddr[] {
   const saved: StoredAddr[] = host.addrs ?? (host.lan ? [{ id: 'lan', url: host.lan }] : []);
   const seen = new Set<string>();
   const list: HostAddr[] = [];
@@ -31,13 +33,14 @@ export function candidates(host: { url: string; addrs?: StoredAddr[]; lan?: stri
     const url = main ? host.url : a.url;
     if (!url || seen.has(url) || seen.has('#' + a.id)) continue;
     seen.add(url); seen.add('#' + a.id);
-    list.push({ id: main ? MAIN_ID : a.id, label: a.label ?? '', url, main });
+    const entry = main ? host.entry : a.entry;
+    list.push({ id: main ? MAIN_ID : a.id, label: a.label ?? '', url, main, ...(entry ? { entry } : {}) });
   }
   if (!list.some(a => a.main)) {
     if (seen.has(host.url)) { // the main address was also typed as an extra one: that entry is the main one
       const same = list.find(a => a.url === host.url)!;
       same.main = true; same.id = MAIN_ID;
-    } else list.push({ id: MAIN_ID, label: '', url: host.url, main: true });
+    } else list.push({ id: MAIN_ID, label: '', url: host.url, main: true, ...(host.entry ? { entry: host.entry } : {}) });
   }
   return list;
 }
@@ -45,7 +48,7 @@ export function candidates(host: { url: string; addrs?: StoredAddr[]; lan?: stri
 /** What to save of an edited list: the main address by position only, the rest as typed. */
 export function storedAddrs(list: HostAddr[]): StoredAddr[] | undefined {
   if (list.length === 1 && list[0].main && !list[0].label) return undefined;
-  return list.map(a => (a.main ? { id: MAIN_ID, main: true, url: '', ...(a.label ? { label: a.label } : {}) } : { id: a.id, url: a.url, ...(a.label ? { label: a.label } : {}) }));
+  return list.map(a => (a.main ? { id: MAIN_ID, main: true, url: '', ...(a.label ? { label: a.label } : {}) } : { id: a.id, url: a.url, ...(a.entry ? { entry: a.entry } : {}), ...(a.label ? { label: a.label } : {}) }));
 }
 
 /** The urls in `after` that `before` did not have: where a saved token would newly be sent. */

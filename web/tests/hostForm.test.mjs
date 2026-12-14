@@ -13,7 +13,7 @@ const { outputText } = transpileModule(source, { compilerOptions: { module: Modu
 const existing = { id: 'saved-host', url: 'https://old.example.com', token: 'saved-test-token', name: 'My host' };
 
 // Exercise the real form and its event handlers with isolated hook state and host I/O.
-function formHarness({ editing = existing, ack = false, reachable = true } = {}) {
+function formHarness({ editing = existing, ack = false, reachable = true, entries = {} } = {}) {
   const states = [], calls = [];
   let cursor = 0;
   const modules = {
@@ -38,7 +38,7 @@ function formHarness({ editing = existing, ack = false, reachable = true } = {})
       connectError: () => 'Host is unreachable', findHost: () => undefined,
       loadHosts: () => ({ hosts: [existing] }), randomColor: () => '#123456',
       rememberHost: record => { calls.push(['remember', structuredClone(record)]); return { ...record, id: 'new-host' }; },
-      reopen: id => calls.push(['reopen', id]), resolveEntry: async () => { throw new Error('Unexpected entry lookup'); },
+      reopen: id => calls.push(['reopen', id]), resolveEntry: async entry => { calls.push(['resolve', entry]); if (entry in entries) return entries[entry]; throw new Error('Unexpected entry lookup'); },
       shownColor: () => '#123456', shownName: host => host.name,
       updateHost: (id, change) => calls.push(['update', id, structuredClone(change)]),
     },
@@ -83,6 +83,11 @@ function formHarness({ editing = existing, ack = false, reachable = true } = {})
       render().props.onValueChange('transfer');
       find(render(), node => node.type === 'host-config-import').props.onImport(config);
     },
+    /** Types an address into the main row, the one the host is known by. */
+    address(url) {
+      const editor = find(render(), node => node.type === 'address-editor').props;
+      editor.onChange(editor.rows.map(row => (row.main ? { ...row, url, entry: undefined } : row)));
+    },
     input(placeholder, value) {
       const input = find(render(), node => node.type === 'input' && node.props.placeholder === placeholder);
       assert.ok(input, `Missing input: ${placeholder}`);
@@ -103,7 +108,7 @@ test('editing an existing host enables Save even when the first-use acknowledgme
 
 test('changing an unreachable host address checks the new address and preserves its ID and token', async () => {
   const form = formHarness();
-  form.input('https://ccr.example.com', 'https://new.example.com');
+  form.address('https://new.example.com');
   await form.submit();
   assert.deepEqual(form.calls[0], ['check', 'https://new.example.com', existing.token]);
   const update = form.calls.find(call => call[0] === 'update');
@@ -115,7 +120,7 @@ test('changing an unreachable host address checks the new address and preserves 
 
 test('an unsuccessful new connection shows its error and leaves the saved host unchanged', async () => {
   const form = formHarness({ reachable: false });
-  form.input('https://ccr.example.com', 'https://new.example.com');
+  form.address('https://new.example.com');
   await form.submit();
   assert.deepEqual(form.calls, [['check', 'https://new.example.com', existing.token]]);
   assert.equal(form.error(), 'Host is unreachable');
@@ -144,7 +149,7 @@ test('existing host tabs preserve pending edits and export the saved connection'
 
 test('adding a host still requires the visible first-use acknowledgment', async () => {
   const form = formHarness({ editing: null });
-  form.input('https://ccr.example.com', 'https://new.example.com');
+  form.address('https://new.example.com');
   form.input('The access token of that host', 'new-test-token');
   assert.ok(form.notice());
   assert.equal(form.save().props.disabled, true);
@@ -154,7 +159,7 @@ test('adding a host still requires the visible first-use acknowledgment', async 
 
 test('adding a host after acknowledging still checks and opens it', async () => {
   const form = formHarness({ editing: null, ack: true });
-  form.input('https://ccr.example.com', 'https://new.example.com');
+  form.address('https://new.example.com');
   form.input('The access token of that host', 'new-test-token');
   assert.equal(form.save().props.disabled, false);
   await form.submit();
@@ -238,4 +243,30 @@ test('an imported list of addresses fills the editor, and a new one needs the to
   await same.submit();
   assert.equal(same.calls[0]?.[0], 'update');
   assert.deepEqual(same.calls[0][2].addrs.map(a => a.main ? 'main' : a.url), ['main', 'https://home.example.com']);
+});
+
+test('every address is on one level: the first kept becomes the main one, each is direct or found through an entry', async () => {
+  const entries = { 'https://example.com/home.txt': 'https://home.example.com:45678' };
+  const form = formHarness({ editing: null, ack: true, entries });
+  form.input('The access token of that host', 'new-test-token');
+  const editor = form.addresses();
+  assert.deepEqual([...editor.rows.map(row => [row.id, row.main])], [['main', true]]);
+  // The first row is left empty and removed from the list on save; the entry row after it carries the host.
+  editor.onChange([...editor.rows, { id: 'tun', label: ' Home ', url: '', entry: 'https://example.com/home.txt', main: false }, { id: 'v', label: '', url: 'https://vpn.example.com', main: false }]);
+  await form.submit();
+  assert.deepEqual(form.calls.slice(0, 2), [['resolve', 'https://example.com/home.txt'], ['check', 'https://home.example.com:45678', 'new-test-token']]);
+  const saved = form.calls.find(call => call[0] === 'remember')[1];
+  assert.deepEqual([saved.url, saved.entry, saved.via], ['https://home.example.com:45678', 'https://example.com/home.txt', 'text']);
+  assert.equal(JSON.stringify(saved.addrs), JSON.stringify([
+    { id: 'main', main: true, url: '', label: 'Home' }, { id: 'v', url: 'https://vpn.example.com' },
+  ]));
+});
+
+test('an address left as it was is not looked up again when only its name changes', async () => {
+  const saved = { ...existing, entry: 'https://example.com/main.txt', via: 'text', addrs: [{ id: 'main', main: true, url: '' }, { id: 't', url: 'https://t.example.com:1', entry: 'https://example.com/t.txt' }] };
+  const form = formHarness({ editing: saved });
+  form.input(existing.name, 'Renamed');
+  await form.submit();
+  assert.ok(!form.calls.some(call => call[0] === 'resolve' || call[0] === 'check'));
+  assert.deepEqual([...form.calls.find(call => call[0] === 'update')[2].addrs.map(a => a.entry)], [undefined, 'https://example.com/t.txt']);
 });

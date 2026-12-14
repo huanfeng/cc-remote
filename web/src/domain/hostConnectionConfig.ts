@@ -4,8 +4,10 @@ const prefix = 'cc-remote#';
 const type = 'cc-remote-host';
 export const HOST_CONNECTION_CONFIG_LIMIT = 64 * 1024;
 
-/** One address of the host, in the order to prefer them: the main one (the `url` above) has no address of its own. */
-export interface HostConnectionAddr { url?: string; label?: string; main?: boolean }
+/** One address of the host, in the order to prefer them: the main one (the `url` above, reached as its `via` says)
+ * has no address of its own. Another is reached as its own `via` says (direct when absent): `url` is the address
+ * itself, or with `via: "text"` the entry URL whose plain-text answer is the address. */
+export interface HostConnectionAddr { url?: string; via?: 'direct' | 'text'; label?: string; main?: boolean }
 export const MAX_ADDRS = 8;
 export const MAX_LABEL = 20;
 
@@ -56,10 +58,11 @@ export function parseHostConnectionConfig(input: string): HostConnectionConfig {
     if (!Array.isArray(data.addrs) || data.addrs.length > MAX_ADDRS) throw invalid();
     config.addrs = data.addrs.map((item: unknown): HostConnectionAddr => {
       if (!item || typeof item !== 'object') throw invalid();
-      const { url: place, label, main } = item as Record<string, unknown>;
+      const { url: place, label, main, via } = item as Record<string, unknown>;
+      if (via !== undefined && via !== 'direct' && via !== 'text') throw invalid();
       if (label !== undefined && (typeof label !== 'string' || label.length > MAX_LABEL || /[\u0000-\u001f\u007f]/.test(label))) throw invalid();
       const named = label ? { label: label as string } : {};
-      return main === true ? { main: true, ...named } : { url: address(place), ...named };
+      return main === true ? { main: true, ...named } : { url: address(place), ...(via === 'text' ? { via: 'text' as const } : {}), ...named };
     });
   }
   for (const key of ['alias', 'tint', 'emblem', 'token'] as const) {
@@ -77,8 +80,10 @@ export function exportedAddrs(host: { url: string; addrs?: StoredAddr[]; lan?: s
   const list = candidates(host);
   if (list.length < 2) return {};
   return {
-    lan: list.find(a => !a.main)?.url,
-    addrs: list.map(a => (a.main ? { main: true, ...(a.label ? { label: a.label } : {}) } : { url: a.url, ...(a.label ? { label: a.label } : {}) })),
+    // Older versions know one direct home-network address; a found address would go stale there.
+    lan: list.find(a => !a.main && !a.entry)?.url,
+    addrs: list.map(a => (a.main ? { main: true, ...(a.label ? { label: a.label } : {}) }
+      : { url: a.entry ?? a.url, ...(a.entry ? { via: 'text' as const } : {}), ...(a.label ? { label: a.label } : {}) })),
   };
 }
 
@@ -86,8 +91,11 @@ export function exportedAddrs(host: { url: string; addrs?: StoredAddr[]; lan?: s
 export function importedAddrs(config: HostConnectionConfig, newId: () => string): HostAddr[] {
   const items: HostConnectionAddr[] = config.addrs ?? (config.lan ? [{ url: config.lan }, { main: true }] : [{ main: true }]);
   const list = items.map((item): HostAddr => (item.main
-    ? { id: MAIN_ID, label: item.label ?? '', url: config.url, main: true }
-    : { id: newId(), label: item.label ?? '', url: item.url ?? '', main: false }));
-  if (!list.some(a => a.main)) list.push({ id: MAIN_ID, label: '', url: config.url, main: true });
+    ? { id: MAIN_ID, label: item.label ?? '', url: config.via === 'text' ? '' : config.url, main: true, ...(config.via === 'text' ? { entry: config.url } : {}) }
+    : item.via === 'text'
+      // Found when the configuration is saved: until then there is only the entry.
+      ? { id: newId(), label: item.label ?? '', url: '', main: false, entry: item.url ?? '' }
+      : { id: newId(), label: item.label ?? '', url: item.url ?? '', main: false }));
+  if (!list.some(a => a.main)) list.push({ id: MAIN_ID, label: '', url: config.via === 'text' ? '' : config.url, main: true, ...(config.via === 'text' ? { entry: config.url } : {}) });
   return list;
 }
