@@ -218,6 +218,9 @@ func browsesOutside(q string) bool {
 // continues what was typed.
 func browseMentions(cwd, q string) []string {
 	q = filepath.ToSlash(q)
+	if strings.HasPrefix(q, "//") { // \\server\share and \\?\ paths
+		return nil
+	}
 	if q == ".." || q == "~" || (len(q) == 2 && q[1] == ':') {
 		return []string{q + "/"} // a directory still to be opened
 	}
@@ -236,6 +239,12 @@ func browseMentions(cwd, q string) []string {
 	} else if !filepath.IsAbs(filepath.FromSlash(base)) {
 		base = filepath.Join(cwd, filepath.FromSlash(base))
 	} else {
+		// Only a local drive: opening a network path (\\server\share, \\?\UNC\…) makes the host
+		// authenticate to whatever machine q names.
+		root, _, err := hostLocalPath(filepath.FromSlash(base))
+		if err != nil || !localBrowserVolume(root) {
+			return nil
+		}
 		base = filepath.FromSlash(base)
 	}
 	entries, err := os.ReadDir(base)

@@ -127,3 +127,16 @@ func TestBrowseMentionsOutsideCwd(t *testing.T) {
 		}
 	}
 }
+
+// A network path would make the host authenticate to another machine: it lists nothing.
+func TestBrowseMentionsRefusesNetworkPaths(t *testing.T) {
+	cwd := t.TempDir()
+	for _, q := range []string{`//server/share/`, `\\server\share\`, `\\?\UNC\server\share\`, `//?/C:/`, `//./pipe/`} {
+		if !browsesOutside(q) {
+			continue
+		}
+		if got := browseMentions(cwd, q); len(got) != 0 {
+			t.Errorf("browseMentions(%q) = %v", q, got)
+		}
+	}
+}
