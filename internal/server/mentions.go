@@ -5,6 +5,7 @@ import (
 	"context"
 	"io/fs"
 	"net/http"
+	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
@@ -197,8 +198,104 @@ func subsequence(s, q string) bool {
 	return true
 }
 
+// browsesOutside reports whether q names a place by path rather than by a
+// name to look for in the project: ../x, ~/x, /x, C:/x.
+func browsesOutside(q string) bool {
+	q = filepath.ToSlash(q)
+	switch {
+	case q == ".." || q == "~" || strings.HasPrefix(q, "../") || strings.HasPrefix(q, "~/") || strings.HasPrefix(q, "/"):
+		return true
+	case strings.HasPrefix(q, "./"):
+		return browsesOutside(q[2:]) && !strings.HasPrefix(q[2:], "/")
+	}
+	return len(q) >= 2 && q[1] == ':' && (q[0]|0x20) >= 'a' && (q[0]|0x20) <= 'z'
+}
+
+// browseMentions lists the directory q points into, which may lie outside the
+// working directory, one level at a time: q is a directory part (relative to
+// cwd, or ~/…, or absolute) followed by the start of an entry's name. Entries
+// come back spelled with the same directory part, so the chosen @path
+// continues what was typed.
+func browseMentions(cwd, q string) []string {
+	q = filepath.ToSlash(q)
+	if q == ".." || q == "~" || (len(q) == 2 && q[1] == ':') {
+		return []string{q + "/"} // a directory still to be opened
+	}
+	i := strings.LastIndex(q, "/")
+	if i < 0 {
+		return nil
+	}
+	typedDir, prefix := q[:i+1], strings.ToLower(q[i+1:])
+	base := typedDir
+	if base == "~/" || strings.HasPrefix(base, "~/") {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return nil
+		}
+		base = filepath.Join(home, filepath.FromSlash(base[2:]))
+	} else if !filepath.IsAbs(filepath.FromSlash(base)) {
+		base = filepath.Join(cwd, filepath.FromSlash(base))
+	} else {
+		base = filepath.FromSlash(base)
+	}
+	entries, err := os.ReadDir(base)
+	if err != nil {
+		return nil
+	}
+	type hit struct {
+		path  string
+		dir   bool
+		score int
+	}
+	var hits []hit
+	for _, e := range entries {
+		name := e.Name()
+		lower := strings.ToLower(name)
+		if strings.HasPrefix(name, ".") && !strings.HasPrefix(prefix, ".") {
+			continue
+		}
+		score := -1
+		switch {
+		case strings.HasPrefix(lower, prefix):
+			score = 0
+		case strings.Contains(lower, prefix):
+			score = 1
+		}
+		if score < 0 || lower == prefix {
+			continue
+		}
+		isDir := e.IsDir()
+		if !isDir && e.Type()&fs.ModeSymlink != 0 {
+			if st, err := os.Stat(filepath.Join(base, name)); err == nil {
+				isDir = st.IsDir()
+			}
+		}
+		p := typedDir + name
+		if isDir {
+			p += "/"
+		}
+		hits = append(hits, hit{p, isDir, score})
+	}
+	sort.SliceStable(hits, func(i, j int) bool {
+		a, b := hits[i], hits[j]
+		if a.score != b.score {
+			return a.score < b.score
+		}
+		if a.dir != b.dir {
+			return a.dir
+		}
+		return strings.ToLower(a.path) < strings.ToLower(b.path)
+	})
+	out := make([]string, 0, min(len(hits), maxMentionHits))
+	for _, h := range hits[:min(len(hits), maxMentionHits)] {
+		out = append(out, h.path)
+	}
+	return out
+}
+
 // mentions is GET /api/sessions/{id}/mentions?q=…: the session's files and
-// directories matching q, relative to its working directory.
+// directories matching q, relative to its working directory; a q that is a
+// path outside it (../, ~/, an absolute path) lists that directory instead.
 func (s *Server) mentions(w http.ResponseWriter, r *http.Request) {
 	sess, err := s.store.Get(r.PathValue("id"))
 	if err != nil {
@@ -213,6 +310,10 @@ func (s *Server) mentions(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query().Get("q")
 	if len(q) > 512 {
 		q = q[:512]
+	}
+	if browsesOutside(q) {
+		respond(w, 200, map[string]any{"paths": browseMentions(dir, q)})
+		return
 	}
 	respond(w, 200, map[string]any{"paths": matchMentions(s.mentionIndex.listing(dir), q)})
 }
