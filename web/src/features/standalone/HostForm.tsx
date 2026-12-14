@@ -13,7 +13,7 @@ import { importedAddrs, type HostConnectionConfig } from '@/domain/hostConnectio
 import { MAIN_ID, candidates, storedAddrs, type HostAddr } from '@/domain/hostRoute';
 import {
   PALETTE, blockedHttp, checkHost, connectError, findHost, loadHosts, normalizeHostUrl, randomColor, rememberHost, reopen,
-  resolveEntry, shownColor, shownName, updateHost, type HostEntry,
+  resolveEntry, samePlace, shownColor, shownName, updateHost, type HostEntry,
 } from '@/lib/hosts';
 import { t } from '@/lib/i18n';
 import { SurfaceShell, TOUCH } from '@/features/dialogs/SurfaceShell';
@@ -51,14 +51,23 @@ export function HostFormDialog({ open, onOpenChange, editing, mobile }: HostForm
 const entryUrl = (text: string) => /^[a-z][a-z0-9+.-]*:\/\//i.test(text.trim()) ? text.trim() : `${location.protocol === 'http:' ? 'http' : 'https'}://${text.trim()}`;
 
 /** Finds the addresses that are given as a text entry: those new or changed since they were saved (the main one
- * too when `freshMain`: it is about to be connected to). A message when one fails. */
-async function resolveExtras(rows: HostAddr[], before: HostAddr[], freshMain: boolean): Promise<HostAddr[] | string> {
+ * too when `freshMain`: it is about to be connected to). An entry already saved is known by its text, not by the
+ * row it is in (an import makes new rows). Without a token typed again, the saved token goes to whatever the entry
+ * answers, so a saved entry may only move within its place (a new port), as when it is followed automatically.
+ * A message when one fails. */
+async function resolveExtras(rows: HostAddr[], before: HostAddr[], freshMain: boolean, tokenless: boolean): Promise<HostAddr[] | string> {
   const out: HostAddr[] = [];
   for (const row of rows) {
     if (!row.entry) { out.push(row); continue; }
-    const old = before.find(a => a.id === row.id);
-    if (!(row.main && freshMain) && old?.entry === row.entry && old.url) { out.push({ ...row, url: old.url }); continue; }
-    try { out.push({ ...row, url: await resolveEntry(row.entry) }); } catch (err) { return (err as Error).message; }
+    const old = before.find(a => a.entry === row.entry && a.url);
+    if (!(row.main && freshMain) && old) { out.push({ ...row, url: old.url }); continue; }
+    try {
+      const url = await resolveEntry(row.entry);
+      if (tokenless && old && !samePlace(old.url, url)) {
+        return t(`${row.entry} now leads to ${url}, not ${old.url}. Enter the access token to trust the new address.`, `${row.entry} 现在指向 ${url}，而不是 ${old.url}。要信任新地址，请填写访问令牌。`);
+      }
+      out.push({ ...row, url });
+    } catch (err) { return (err as Error).message; }
   }
   return out;
 }
@@ -138,7 +147,7 @@ function HostForm({ editing, mobile, onDone }: Pick<HostFormDialogProps, 'editin
     try {
       // An address found through a URL is looked up when it is new or changed; one left as it was keeps what it has
       // (away from home its entry may not answer now, and it is looked up again when it stops answering).
-      const found = await resolveExtras(rows, before, !quick);
+      const found = await resolveExtras(rows, before, !quick, !token.trim());
       if (typeof found === 'string') { setError(found); return; }
       // Checked when it is used: away from home it cannot answer now.
       const look = { alias: alias.trim() || undefined, tint: tint || undefined, emblem: emblem || undefined, addrs: storedAddrs(found), lan: undefined };

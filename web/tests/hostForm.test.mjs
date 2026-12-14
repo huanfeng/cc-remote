@@ -38,7 +38,7 @@ function formHarness({ editing = existing, ack = false, reachable = true, entrie
       connectError: () => 'Host is unreachable', findHost: () => undefined,
       loadHosts: () => ({ hosts: [existing] }), randomColor: () => '#123456',
       rememberHost: record => { calls.push(['remember', structuredClone(record)]); return { ...record, id: 'new-host' }; },
-      reopen: id => calls.push(['reopen', id]), resolveEntry: async entry => { calls.push(['resolve', entry]); if (entry in entries) return entries[entry]; throw new Error('Unexpected entry lookup'); },
+      reopen: id => calls.push(['reopen', id]), samePlace: (a, b) => new URL(a).hostname === new URL(b).hostname, resolveEntry: async entry => { calls.push(['resolve', entry]); if (entry in entries) return entries[entry]; throw new Error('Unexpected entry lookup'); },
       shownColor: () => '#123456', shownName: host => host.name,
       updateHost: (id, change) => calls.push(['update', id, structuredClone(change)]),
     },
@@ -269,4 +269,24 @@ test('an address left as it was is not looked up again when only its name change
   await form.submit();
   assert.ok(!form.calls.some(call => call[0] === 'resolve' || call[0] === 'check'));
   assert.deepEqual([...form.calls.find(call => call[0] === 'update')[2].addrs.map(a => a.entry)], [undefined, 'https://example.com/t.txt']);
+});
+
+test('without a token typed again, a saved entry may only move within its place', async () => {
+  const entry = 'https://example.com/t.txt';
+  const saved = { ...existing, addrs: [{ id: 'main', main: true, url: '' }, { id: 't', url: 'https://t.example.com:1', entry }] };
+  // The saved entry becomes the address the host is known by: it is asked, and a new port is followed ...
+  const make = answer => {
+    const form = formHarness({ editing: saved, entries: { [entry]: answer } });
+    const editor = form.addresses();
+    editor.onChange(editor.rows.map(row => (row.main ? { ...row, entry, url: '' } : row)));
+    return form;
+  };
+  const moved = make('https://t.example.com:9');
+  await moved.submit();
+  assert.deepEqual([...moved.calls.find(call => call[0] === 'check').slice(1)], ['https://t.example.com:9', existing.token]);
+  // ... another place is not, without the token.
+  const elsewhere = make('https://evil.example.net');
+  await elsewhere.submit();
+  assert.match(elsewhere.error(), /Enter the access token/);
+  assert.ok(!elsewhere.calls.some(call => call[0] === 'check' || call[0] === 'update'));
 });
