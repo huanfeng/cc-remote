@@ -128,3 +128,10 @@ test('a pin lapses with its time, names only addresses that exist, and round-tri
   assert.equal(parsePin('not json'), undefined);
   assert.equal(parsePin('{"force":true}'), undefined);
 });
+
+test('an address found through a text entry keeps its entry, the main one takes the host\'s', () => {
+  const found = { id: 'tun', label: '隧道', url: 'https://tun.example.com:45678', entry: 'https://example.com/tun.txt' };
+  const all = candidates({ ...host, entry: 'https://example.com/main.txt', addrs: [found, home, { id: 'main', main: true, url: '' }] });
+  assert.deepEqual(all.map(a => a.entry), ['https://example.com/tun.txt', undefined, 'https://example.com/main.txt']);
+  assert.deepEqual(storedAddrs(all)?.map(a => [a.id, a.entry]), [['tun', 'https://example.com/tun.txt'], ['home', undefined], [MAIN_ID, undefined]]);
+});
