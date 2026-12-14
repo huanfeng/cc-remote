@@ -89,3 +89,41 @@ func TestMentionsListSessionFiles(t *testing.T) {
 		t.Fatalf("without the token: %d", code)
 	}
 }
+
+// A path outside the working directory (../, an absolute path) lists that
+// directory, one level at a time, spelled as typed.
+func TestBrowseMentionsOutsideCwd(t *testing.T) {
+	root := t.TempDir()
+	cwd := filepath.Join(root, "proj")
+	writeFile(t, filepath.Join(cwd, "a.txt"), "x")
+	writeFile(t, filepath.Join(root, "sibling", "notes.md"), "x")
+	writeFile(t, filepath.Join(root, "sibling2", "x.md"), "x")
+	writeFile(t, filepath.Join(root, "readme.md"), "x")
+	writeFile(t, filepath.Join(root, ".hidden"), "x")
+	for _, c := range []struct {
+		q    string
+		want []string
+	}{
+		{"..", []string{"../"}},
+		{"../", []string{"../proj/", "../sibling/", "../sibling2/", "../readme.md"}},
+		{"../sib", []string{"../sibling/", "../sibling2/"}},
+		{"../sibling/", []string{"../sibling/notes.md"}},
+		{"../.h", []string{"../.hidden"}},
+		{"../zzz", nil},
+		{"./../sibling/n", []string{"./../sibling/notes.md"}},
+		{filepath.ToSlash(root) + "/sibling/", []string{filepath.ToSlash(root) + "/sibling/notes.md"}},
+	} {
+		if !browsesOutside(c.q) {
+			t.Errorf("%q is not taken as a path", c.q)
+			continue
+		}
+		if got := browseMentions(cwd, c.q); !slices.Equal(got, c.want) {
+			t.Errorf("%q: %v, want %v", c.q, got, c.want)
+		}
+	}
+	for _, q := range []string{"", "src/", "./src", "app", "..foo", "a..b"} {
+		if browsesOutside(q) {
+			t.Errorf("%q is taken as a path", q)
+		}
+	}
+}
