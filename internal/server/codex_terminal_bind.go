@@ -35,8 +35,8 @@ func sameDirectory(a, b string) bool {
 
 // bindCodexThread waits for the launch thread of a fresh Codex terminal and
 // records it, so the host can start the terminal again by resuming it.
-func (s *Server) bindCodexThread(ts *terminalSession) {
-	tick := time.NewTicker(codexBindEvery)
+func (s *Server) bindCodexThread(ts *terminalSession, every time.Duration) {
+	tick := time.NewTicker(every)
 	defer tick.Stop()
 	for {
 		select {

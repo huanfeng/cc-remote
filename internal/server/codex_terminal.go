@@ -350,7 +350,7 @@ func (s *Server) startCodexTerminalLocked(id, cwd, nativeID, prompt, accountID s
 	ts := &terminalSession{id: id, codex: true, codexAccountID: accountID, runner: runner, cleaned: make(chan struct{}), cwd: cwd, started: time.Now(), send: make(chan terminalSubmission, maxQueuedMessages+1)}
 	s.terminals[id] = ts
 	if nativeID == "" {
-		go s.bindCodexThread(ts)
+		go s.bindCodexThread(ts, codexBindEvery) // read here, not in the goroutine that may outlive a test's override
 	}
 	go s.watchCodexLive(ts)
 	go s.codexTerminalWriter(ts)
