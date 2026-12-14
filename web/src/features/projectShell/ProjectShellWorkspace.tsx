@@ -67,7 +67,10 @@ export const useProjectShellWorkspace = () => useContext(ProjectShellWorkspaceCo
 export function ProjectShellWorkspace({ mobile = false, children }: { mobile?: boolean; children: ReactNode }) {
   const enabled = useApp(s => hasFeature(s.info, 'project-shell'));
   const key = useApp(s => selectionKey(s.selection));
-  const cwd = useApp(s => s.selection?.kind === 'session' ? s.sessions.find(session => session.id === s.selection?.id)?.cwd : undefined);
+  // On the blank screen there is no project; the host's starting directory stands in as the default one,
+  // so the shortcut still opens a terminal.
+  const cwd = useApp(s => s.selection?.kind === 'session' ? s.sessions.find(session => session.id === s.selection?.id)?.cwd
+    : s.selection ? undefined : s.info?.cwd || undefined);
   const backend = useBackend();
   // Backend changes remount this boundary; callbacks below never share state between hosts.
   return <ProjectShellWorkspaceStateProvider key={hostKey(backend.kind)} {...{ enabled, selectionId: key, cwd, mobile, children }} />;
