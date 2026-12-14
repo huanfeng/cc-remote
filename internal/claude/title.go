@@ -51,7 +51,11 @@ func GenerateTitle(ctx context.Context, o Options, user, assistant string) (stri
 	defer os.RemoveAll(dir)
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, o.Executable, "-p", "--model", "haiku", "--no-session-persistence", "--tools", "", "--system-prompt", titleSystemPrompt)
+	// No settings sources, MCP servers or slash commands: they would load the
+	// user's plugins and hooks, which cost seconds per start (credentials and
+	// the supplier come from the environment, not from settings).
+	cmd := exec.CommandContext(ctx, o.Executable, "-p", "--model", "haiku", "--no-session-persistence", "--tools", "",
+		"--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands", "--system-prompt", titleSystemPrompt)
 	cmd.Dir = dir
 	o.Cwd = dir
 	cmd.Env = runEnvironment(os.Environ(), o)
