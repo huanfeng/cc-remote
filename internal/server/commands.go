@@ -18,6 +18,18 @@ type webCommand struct {
 	Name         string `json:"name"`
 	Description  string `json:"description"`
 	TerminalOnly bool   `json:"terminalOnly,omitempty"`
+	// Source groups the web's command menu: "web" (handled by CC Remote),
+	// "claude" (Claude Code built-in), "skill" (a skill or custom command
+	// file) or "plugin" (a plugin's namespaced command).
+	Source string `json:"source,omitempty"`
+}
+
+// withSource marks every command of a list as coming from source.
+func withSource(list []webCommand, source string) []webCommand {
+	for i := range list {
+		list[i].Source = source
+	}
+	return list
 }
 
 func reservedCommand(name string) bool {
@@ -32,19 +44,19 @@ func reservedCommand(name string) bool {
 // commandList is built per request so the descriptions follow the page's language.
 func commandList(l i18n.Lang) []webCommand {
 	return []webCommand{
-		{"help", l.T("Show the commands the web supports", "显示网页支持的命令"), false},
-		{"status", l.T("Show the current session's status", "查看当前会话状态"), false},
-		{"model", l.T("List available models; /model opus sets the current managed session, /model --default opus sets the CC Remote default; inherit restores the default", "列出可用模型；/model opus 设置当前托管会话，/model --default opus 设置 CC Remote 默认；inherit 恢复默认"), false},
-		{"effort", l.T("Show the reasoning effort; /effort high sets the current managed session, /effort --default high sets the default", "查看推理强度；/effort high 设置当前托管会话，/effort --default high 设置默认"), false},
-		{"permission-mode", l.T("Set the current managed session's permission mode, e.g. /permission-mode bypassPermissions; inherit restores the default", "设置当前托管会话权限模式，例如 /permission-mode bypassPermissions；inherit 恢复默认"), false},
-		{"config", l.T("Open the settings panel", "打开设置面板"), false},
-		{"permissions", l.T("Open the settings panel (permission mode and other defaults)", "打开设置面板（权限模式等默认值）"), false},
-		{"clear", l.T("Reset the managed session's context and keep the web history", "重置托管会话上下文，保留网页历史"), false},
-		{"new", l.T("Same as /clear", "同 /clear"), false},
-		{"reset", l.T("Same as /clear", "同 /clear"), false},
-		{"stop", l.T("Stop the current managed turn", "停止当前托管轮次"), false},
-		{"compact", l.T("Compact the context, optionally with what to keep, e.g. /compact keep the API design", "压缩上下文，可附加保留重点，例如 /compact 保留接口设计"), false},
-		{"resume", l.T("Switch native sessions; run it in the terminal or pick another web tab", "切换原生会话，请在终端执行或选择其它网页标签"), true},
+		{Name: "help", Description: l.T("Show the commands the web supports", "显示网页支持的命令")},
+		{Name: "status", Description: l.T("Show the current session's status", "查看当前会话状态")},
+		{Name: "model", Description: l.T("List available models; /model opus sets the current managed session, /model --default opus sets the CC Remote default; inherit restores the default", "列出可用模型；/model opus 设置当前托管会话，/model --default opus 设置 CC Remote 默认；inherit 恢复默认")},
+		{Name: "effort", Description: l.T("Show the reasoning effort; /effort high sets the current managed session, /effort --default high sets the default", "查看推理强度；/effort high 设置当前托管会话，/effort --default high 设置默认")},
+		{Name: "permission-mode", Description: l.T("Set the current managed session's permission mode, e.g. /permission-mode bypassPermissions; inherit restores the default", "设置当前托管会话权限模式，例如 /permission-mode bypassPermissions；inherit 恢复默认")},
+		{Name: "config", Description: l.T("Open the settings panel", "打开设置面板")},
+		{Name: "permissions", Description: l.T("Open the settings panel (permission mode and other defaults)", "打开设置面板（权限模式等默认值）")},
+		{Name: "clear", Description: l.T("Reset the managed session's context and keep the web history", "重置托管会话上下文，保留网页历史")},
+		{Name: "new", Description: l.T("Same as /clear", "同 /clear")},
+		{Name: "reset", Description: l.T("Same as /clear", "同 /clear")},
+		{Name: "stop", Description: l.T("Stop the current managed turn", "停止当前托管轮次")},
+		{Name: "compact", Description: l.T("Compact the context, optionally with what to keep, e.g. /compact keep the API design", "压缩上下文，可附加保留重点，例如 /compact 保留接口设计")},
+		{Name: "resume", Description: l.T("Switch native sessions; run it in the terminal or pick another web tab", "切换原生会话，请在终端执行或选择其它网页标签"), TerminalOnly: true},
 	}
 }
 
@@ -90,17 +102,17 @@ func (s *Server) nativeCommand(x store.Session, name string) bool {
 // terminal runs any other command typed too.
 func terminalCommands(l i18n.Lang) []webCommand {
 	return []webCommand{
-		{"help", l.T("Show the commands the web supports", "显示网页支持的命令"), false},
-		{"status", l.T("Show the current session's status", "查看当前会话状态"), false},
-		{"stop", l.T("Stop the current turn (Esc); stopping again acts as Ctrl+C", "停止当前轮次（Esc）；再按一次相当于 Ctrl+C"), false},
-		{"compact", l.T("Compact the context, optionally with what to keep", "压缩上下文，可附加保留重点"), false},
-		{"clear", l.T("Start a new context (the web keeps the earlier messages)", "开始新的上下文（网页保留之前的记录）"), false},
-		{"model", l.T("Switch models, e.g. /model opus", "切换模型，例如 /model opus"), false},
-		{"effort", l.T("Set the reasoning effort, e.g. /effort high", "设置推理强度，例如 /effort high"), false},
-		{"context", l.T("Show context usage", "查看上下文用量"), false},
-		{"usage", l.T("Show usage", "查看用量"), false},
-		{"agents", l.T("Manage subagents", "管理子 agent"), false},
-		{"config", l.T("Open the settings panel", "打开设置面板"), false},
+		{Name: "help", Description: l.T("Show the commands the web supports", "显示网页支持的命令")},
+		{Name: "status", Description: l.T("Show the current session's status", "查看当前会话状态")},
+		{Name: "stop", Description: l.T("Stop the current turn (Esc); stopping again acts as Ctrl+C", "停止当前轮次（Esc）；再按一次相当于 Ctrl+C")},
+		{Name: "compact", Description: l.T("Compact the context, optionally with what to keep", "压缩上下文，可附加保留重点")},
+		{Name: "clear", Description: l.T("Start a new context (the web keeps the earlier messages)", "开始新的上下文（网页保留之前的记录）")},
+		{Name: "model", Description: l.T("Switch models, e.g. /model opus", "切换模型，例如 /model opus")},
+		{Name: "effort", Description: l.T("Set the reasoning effort, e.g. /effort high", "设置推理强度，例如 /effort high")},
+		{Name: "context", Description: l.T("Show context usage", "查看上下文用量")},
+		{Name: "usage", Description: l.T("Show usage", "查看用量")},
+		{Name: "agents", Description: l.T("Manage subagents", "管理子 agent")},
+		{Name: "config", Description: l.T("Open the settings panel", "打开设置面板")},
 	}
 }
 
@@ -110,15 +122,15 @@ func (s *Server) commandMenu(l i18n.Lang, x store.Session) []webCommand {
 		if x.Mode == "terminal" {
 			return []webCommand{}
 		}
-		return hostCommandList(l, x.Provider)
+		return withSource(hostCommandList(l, x.Provider), "web")
 	}
 	if x.Provider == engine.Agy {
-		return hostCommandList(l, x.Provider)
+		return withSource(hostCommandList(l, x.Provider), "web")
 	}
 	if x.Mode == "terminal" {
-		return append(terminalCommands(l), s.skillCommands(l, x.Cwd)...)
+		return append(withSource(terminalCommands(l), "web"), s.skillCommands(l, x.Cwd)...)
 	}
-	menu := commandList(l)
+	menu := withSource(commandList(l), "web")
 	names, known := s.claudeCommands(x.ID)
 	if !known {
 		return append(menu, s.skillCommands(l, x.Cwd)...)
@@ -132,10 +144,14 @@ func (s *Server) commandMenu(l i18n.Lang, x store.Session) []webCommand {
 		}
 		seen[name] = true
 		description := l.T("Claude Code command", "Claude Code 命令")
-		if f, ok := skills[name]; ok {
-			description = skillDescription(l, f)
+		source := "claude"
+		if strings.Contains(name, ":") {
+			source = "plugin"
 		}
-		native = append(native, webCommand{Name: name, Description: description})
+		if f, ok := skills[name]; ok {
+			description, source = skillDescription(l, f), "skill"
+		}
+		native = append(native, webCommand{Name: name, Description: description, Source: source})
 	}
 	for _, name := range names {
 		add(name)

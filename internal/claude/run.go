@@ -233,7 +233,13 @@ func parseEvent(line []byte) ([]Event, bool, error) {
 				Text string `json:"text"`
 			} `json:"delta"`
 		} `json:"event"`
-		Parent  string            `json:"parent_tool_use_id"`
+		Parent string `json:"parent_tool_use_id"`
+		// A local command's reply ("Goal set: ..."): Claude Code answered it
+		// itself, so it is the command's output rather than a model turn.
+		LocalCommand *struct {
+			Command string `json:"command"`
+			Args    string `json:"args"`
+		} `json:"local_command_run"`
 		IsError bool              `json:"is_error"`
 		Result  string            `json:"result"`
 		Errors  []string          `json:"errors"`
@@ -249,7 +255,16 @@ func parseEvent(line []byte) ([]Event, bool, error) {
 			return []Event{{Kind: "assistant_delta", Text: v.Event.Delta.Text, Payload: payload}}, false, nil
 		}
 	case "assistant":
-		return withParent(contentEvents(v.Message.Content, "assistant"), v.Parent), false, nil
+		events := contentEvents(v.Message.Content, "assistant")
+		if v.LocalCommand != nil && v.Parent == "" {
+			mark, _ := json.Marshal(map[string]any{"local_command": v.LocalCommand})
+			for i := range events {
+				if events[i].Kind == "assistant" && len(events[i].Payload) == 0 {
+					events[i].Payload = mark
+				}
+			}
+		}
+		return withParent(events, v.Parent), false, nil
 	case "user":
 		events := contentEvents(v.Message.Content, "user")
 		filtered := events[:0]
@@ -324,7 +339,7 @@ func contentEvents(raw json.RawMessage, role string) []Event {
 		return nil
 	}
 	var blocks []struct {
-		Type    string          `json:"type"`
+		Type     string          `json:"type"`
 		Text     string          `json:"text"`
 		Thinking string          `json:"thinking"`
 		Content  json.RawMessage `json:"content"`
