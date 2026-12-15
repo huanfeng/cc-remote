@@ -7,6 +7,8 @@ import {
   type AgentState, type PendingRequest, type ToolCall, type TranscriptEvent, type TranscriptItem,
 } from '../../domain/toolGroups.ts';
 import { t } from '../../lib/i18n.ts';
+import { slashCommand } from '../../domain/commands.ts';
+import { goalNotice } from '../../domain/goal.ts';
 
 export const TASK_NOTIFICATION = '<task-notification>';
 const TEAMMATE_PREFIX = 'Another Claude session sent a message:';
@@ -43,7 +45,7 @@ export interface Folded {
  * - a recap is replaced by the next user turn or recap.
  * - Codex: activity deltas fold per item; plan/diff snapshots with the same turnId replace earlier
  *   ones; token usage is not inline (the footer reads it from the raw events).
- * - status/result/session/interaction events are not rendered.
+ * - status/result/session/interaction events are not rendered, but for Claude's /goal checks and notices.
  */
 export function foldEvents(raw: readonly TranscriptEvent[], running: boolean): Folded {
   const items: TranscriptEvent[] = [];
@@ -64,6 +66,22 @@ export function foldEvents(raw: readonly TranscriptEvent[], running: boolean): F
       items.splice(items.indexOf(stream), 0, event);
       continue;
     }
+    if (event.kind === 'assistant' && event.payload?.local_command) {
+      // Claude Code's own reply to a local command ("Goal set: …") belongs to the command's card.
+      const name = String(event.payload.local_command.command || '').toLowerCase();
+      let owner = -1;
+      for (let i = items.length - 1; i >= 0; i--) {
+        if (items[i].kind !== 'user') continue;
+        if (slashCommand(items[i].text)?.name.toLowerCase() === name) owner = i;
+        break;
+      }
+      const output = (event.text || '').trim();
+      if (owner >= 0) {
+        const command = items[owner];
+        if (output) items[owner] = { ...command, payload: { ...command.payload, commandOutput: [...(command.payload?.commandOutput ?? []), output] } };
+      } else if (output) items.push({ ...event, kind: 'command_output' });
+      continue;
+    }
     if (event.kind === 'assistant') {
       if (stream) {
         stream.text = event.text;
@@ -81,6 +99,7 @@ export function foldEvents(raw: readonly TranscriptEvent[], running: boolean): F
       for (let i = items.length - 1; i >= 0; i--) if (items[i].kind === 'recap') { items.splice(i, 1); break; }
     }
     if (KEPT.has(event.kind)) items.push(event);
+    else if (event.kind === 'status' && goalNotice(event.payload)) items.push(event); // a /goal check or notice
     const status = parseCodexStatus(event);
     if (status && status.type !== 'usage') {
       const turnId = event.payload?.turnId;
@@ -149,11 +168,7 @@ export function pickActiveTurn(offsets: readonly { seq: number; top: number }[],
   return active;
 }
 
-/** A user turn that starts with a slash command: "/plan 前端重做" → { name: 'plan', rest: '前端重做' }. */
-export function slashCommand(text: string | undefined): { name: string; rest: string } | undefined {
-  const match = /^\/([A-Za-z][\w:-]*)(?:\s+([\s\S]*))?$/.exec((text || '').trim());
-  return match ? { name: match[1], rest: (match[2] || '').trim() } : undefined;
-}
+export { slashCommand };
 
 const sameApproval = (call: ToolCall, request: PendingRequest) => {
   if (call.name !== request.toolName) return false;

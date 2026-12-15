@@ -271,6 +271,8 @@ export interface SlashCommand {
   name: string;
   description: string;
   terminalOnly?: boolean;
+  /** Where it comes from, for the menu's groups: CC Remote, Claude Code, a skill or a plugin. */
+  source?: 'web' | 'claude' | 'skill' | 'plugin';
 }
 
 export interface CommandReply {

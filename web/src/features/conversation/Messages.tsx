@@ -1,6 +1,6 @@
 // Message-like transcript items: the user's bubble, the assistant's reply,
 // errors, compaction dividers, recaps and teammate messages.
-import { memo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { ChevronRightIcon, FileIcon, TriangleAlertIcon, UsersIcon, XIcon } from 'lucide-react';
 import type { Attachment } from '@/backend/types';
 import { useAssetUrl } from '@/backend/backend';
@@ -15,6 +15,11 @@ import { slashCommand } from './fold';
 import { useConversation } from './context';
 import { MessageActions } from './MessageActions';
 import { Expand } from './tools/ToolGroup';
+import { useTranscripts } from '@/store/transcripts';
+import { commandStyle } from '@/domain/commands';
+import { CommandChip } from '@/features/commands/CommandVisual';
+import { GoalCardState, idleNote, useGoals } from '@/features/commands/GoalViews';
+import { effectiveGoal } from '@/domain/goal';
 
 const formatSize = (n: number) => n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`;
 const isImage = (a: Attachment) => a.kind === 'image' || a.mime?.startsWith('image/');
@@ -60,19 +65,65 @@ export const UserMessage = memo(function UserMessage({ event, nested }: { event:
     <MessageActions event={event} nested={nested} data-turn-seq={event.seq} className="group/message flex scroll-mt-4 flex-col items-end gap-1.5 pt-2">
       {event.payload?.steer && <span className="text-ui-sm text-foreground-subtlest">{t('Steered into the running turn', '已插入当前轮次')}</span>}
       {attachments.length > 0 && <Attachments items={attachments} mobile={mobile} />}
-      {(command || text) && (
+      {command ? (
+        <CommandCard event={event} name={command.name} args={text} mobile={mobile} />
+      ) : text && (
         <div className={cn('rounded-xl rounded-tr-sm bg-user-message-bubble px-3.5 py-2 text-foreground', mobile ? 'max-w-[90%]' : 'max-w-[85%]')}>
-          {command && (
-            <span className={cn('inline-flex items-center rounded-md bg-background/70 px-1.5 py-px font-mono text-[12.5px] text-icon-blue', text && 'mb-1')}>
-              /{command.name}
-            </span>
-          )}
-          {text && <Markdown text={text} className="[&_.cc-code]:my-2" />}
+          <Markdown text={text} className="[&_.cc-code]:my-2" />
         </div>
       )}
     </MessageActions>
   );
 });
+
+/**
+ * A slash command turn: the command as a coloured chip with its kind, its
+ * arguments, Claude Code's own reply to it (folded in by fold.ts) and, for
+ * /goal, the goal's state and times.
+ */
+function CommandCard({ event, name, args, mobile }: { event: TranscriptEvent; name: string; args: string; mobile: boolean }) {
+  const style = commandStyle(name);
+  const outputs: string[] = Array.isArray(event.payload?.commandOutput) ? event.payload.commandOutput : [];
+  const goal = name.toLowerCase() === 'goal';
+  return (
+    <div className={cn('rounded-xl rounded-tr-sm border border-border/50 bg-user-message-bubble px-3.5 py-2 text-foreground', mobile ? 'max-w-[90%]' : 'max-w-[85%]')}>
+      <div className="flex min-w-0 items-center gap-2">
+        <CommandChip name={name} />
+        {style.label && <span className="shrink-0 text-ui-xs text-foreground-subtlest">{style.label}</span>}
+      </div>
+      {goal && /^(clear|stop|off|cancel|reset)$/i.test(args)
+        ? <p className="mt-1 text-ui-base text-foreground-subtle">{t('Clear the goal', '清除目标')}</p>
+        : args && <Markdown text={args} className="mt-1 [&_.cc-code]:my-2" />}
+      {outputs.map((output, i) => (
+        <pre key={i} className="mt-1.5 max-h-48 overflow-auto rounded-md bg-background/60 px-2 py-1 font-mono text-ui-xs whitespace-pre-wrap break-words text-foreground-subtle">{output}</pre>
+      ))}
+      {goal && <GoalStateFor seq={event.seq} />}
+    </div>
+  );
+}
+
+function GoalStateFor({ seq }: { seq: number }) {
+  const { tkey, session } = useConversation();
+  const events = useTranscripts(s => s.byKey[tkey]?.events);
+  const goals = useGoals(events);
+  const running = session.status === 'running';
+  const goal = useMemo(() => {
+    const found = goals.find(g => g.seq === seq);
+    return found && effectiveGoal(found, running, idleNote());
+  }, [goals, seq, running]);
+  return goal ? <GoalCardState goal={goal} /> : null;
+}
+
+/** Claude Code's reply to a local command with no command turn in view. */
+export function CommandOutput({ event }: { event: TranscriptEvent }) {
+  const name = String(event.payload?.local_command?.command || '');
+  return (
+    <div className="flex min-w-0 flex-col items-start gap-1 px-1.5">
+      {name && <CommandChip name={name} />}
+      <pre className="max-w-full overflow-auto rounded-md bg-surface px-2 py-1 font-mono text-ui-xs whitespace-pre-wrap break-words text-foreground-subtle">{event.text}</pre>
+    </div>
+  );
+}
 
 export const AssistantMessage = memo(function AssistantMessage({ event, streaming, opener, nested }: { event: TranscriptEvent; streaming: boolean; opener: boolean; nested?: boolean }) {
   const { session } = useConversation();

@@ -201,3 +201,14 @@ test('thinking summaries are kept and sit before the reply that was streaming', 
   const streamed = foldEvents([ev('assistant_delta', { text: 'o' }), ev('thinking', { text: 'plan' }), ev('assistant', { text: 'ok' })], false);
   assert.deepEqual(kinds(streamed.events), ['thinking', 'assistant']);
 });
+
+test("a local command's reply folds into its command turn", () => {
+  const command = ev('user', { text: '/goal tests pass' });
+  const { events } = foldEvents([command, ev('assistant', { text: 'Goal set: tests pass', payload: { local_command: { command: 'goal', args: 'tests pass' } } }), ev('assistant', { text: 'working' })], false);
+  assert.deepEqual(kinds(events), ['user', 'assistant']);
+  assert.deepEqual(events[0].payload.commandOutput, ['Goal set: tests pass']);
+  assert.equal(command.payload, undefined, 'the raw event is not mutated');
+  // No command turn before it (or another turn in between): it stays, as command output.
+  const loose = foldEvents([ev('user', { text: 'hi' }), ev('assistant', { text: 'Context: 12%', payload: { local_command: { command: 'context' } } })], false);
+  assert.deepEqual(kinds(loose.events), ['user', 'command_output']);
+});

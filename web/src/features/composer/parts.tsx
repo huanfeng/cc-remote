@@ -1,6 +1,6 @@
 // Pieces of the composer: the inline menus (slash commands, @mentions), the
 // attachment strip, the pending queue, the suggestion bar and the context ring.
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowUpRight, File, FileText, Folder, Pencil, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -21,6 +21,8 @@ export interface MenuItem {
   icon?: ReactNode;
   label: ReactNode;
   hint?: ReactNode;
+  /** A heading shown above this item: it starts a group. */
+  section?: ReactNode;
 }
 
 export function InlineMenu({ id, label, items, active, onActive, onPick, mobile, footer }: {
@@ -37,8 +39,14 @@ export function InlineMenu({ id, label, items, active, onActive, onPick, mobile,
     >
       <div ref={list} className={cn('max-h-72 overflow-y-auto overscroll-contain p-1', mobile && 'max-h-[min(18rem,calc(var(--app-height,100dvh)*0.38))]')}>
         {items.map((item, i) => (
+          <Fragment key={item.key}>
+          {item.section && (
+            <div role="presentation" className={cn('px-2 pb-1 text-ui-xs font-medium text-foreground-subtlest', i > 0 ? 'mt-1 border-t border-border/50 pt-2' : 'pt-1')}>
+              {item.section}
+            </div>
+          )}
           <button
-            key={item.key} id={`${id}-${i}`} type="button" role="option" aria-selected={i === active} data-index={i} tabIndex={-1}
+            id={`${id}-${i}`} type="button" role="option" aria-selected={i === active} data-index={i} tabIndex={-1}
             onMouseDown={e => e.preventDefault()} onMouseMove={() => { if (i !== active) onActive(i); }} onClick={() => onPick(i)}
             className={cn(
               'flex w-full min-w-0 items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-ui-base outline-none',
@@ -50,6 +58,7 @@ export function InlineMenu({ id, label, items, active, onActive, onPick, mobile,
             <span className="shrink-0 font-medium">{item.label}</span>
             {item.hint && <span className="min-w-0 truncate text-ui-sm text-foreground-subtle">{item.hint}</span>}
           </button>
+          </Fragment>
         ))}
       </div>
       {footer && <div className="border-t border-border/60 px-3 py-1.5 text-ui-xs text-foreground-subtlest">{footer}</div>}

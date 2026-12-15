@@ -38,6 +38,9 @@ class Script {
   error(text: string) { return this.push('error', { text }, 2); }
   teammate(text: string, name: string, color: string) { return this.push('teammate', { text, payload: { name, color } }, 5); }
   interaction(payload: object) { return this.push('interaction', { payload }, 2); }
+  /** Claude Code's own reply to a local command (marked by internal/claude/run.go). */
+  local(command: string, args: string, text: string) { return this.push('assistant', { text, payload: { local_command: { command, args } } }, 1); }
+  wait(minutes: number) { this.at += minutes * 60_000; return this; }
 }
 
 export const hostInfo: HostInfo = {
@@ -269,10 +272,39 @@ const extras: Session[] = [
   })),
 ];
 
-export const sessions: Session[] = [s1Session, s2Session, s4Session, s3Session, s5Session, s6Session, s7Session, ...older, ...extras];
+// ---------- s8: /goal — a met goal, a command card and a goal still running ----------
+const s8 = new Script(95)
+  .user('/goal pnpm typecheck 不再报错')
+  .local('goal', 'pnpm typecheck 不再报错', 'Goal set: pnpm typecheck 不再报错')
+  .assistant('先跑一次类型检查看看有多少错误。')
+  .status({ type: 'system', subtype: 'active_goal', value: { condition: 'pnpm typecheck 不再报错', iterations: 1, last_reason: '还有 3 个类型错误' } }, 'active_goal')
+  .wait(6)
+  .assistant('剩下的 3 个错误都在 `Usage.tsx`，已修复，类型检查通过。')
+  .status({ type: 'system', subtype: 'active_goal', value: null }, 'active_goal')
+  .wait(20)
+  .user('/compact 保留类型修复的结论')
+  .compact(120_000, 22_000)
+  .wait(40)
+  .user('/goal 移动端会话页的单元测试全部通过')
+  .local('goal', '移动端会话页的单元测试全部通过', 'Goal set: 移动端会话页的单元测试全部通过')
+  .assistant('先运行移动端相关的测试。')
+  .tool('g1', 'Bash', { command: 'pnpm test -- mobileWorkspace' })
+  .result('g1', '# tests 18\n# pass 16\n# fail 2', { seconds: 9 })
+  .status({ type: 'system', subtype: 'active_goal', value: { condition: '移动端会话页的单元测试全部通过', iterations: 1, last_reason: '还有 2 个测试失败：键盘遮挡和返回手势' } }, 'active_goal')
+  .wait(4)
+  .assistant('修好了键盘遮挡，继续处理返回手势。')
+  .status({ type: 'system', subtype: 'active_goal', value: { condition: '移动端会话页的单元测试全部通过', iterations: 2, last_reason: '返回手势的测试仍然失败' } }, 'active_goal');
+
+const s8Session: Session = {
+  id: 's8', provider: 'claude', title: '/goal 演示', cwd: 'D:/Develop/workspace/cc-remote', status: 'running',
+  mode: 'managed', online: true, createdAt: ago(95), updatedAt: ago(1), lastConversationAt: ago(1),
+  live: { model: 'Opus 5.5', effort: 'high', activity: '运行测试', costUSD: 0.8, durationMs: 5_400_000, contextTokens: 30_000, contextSize: 200_000, contextPercent: 15 },
+};
+
+export const sessions: Session[] = [s8Session, s1Session, s2Session, s4Session, s3Session, s5Session, s6Session, s7Session, ...older, ...extras];
 
 export const transcripts: Record<string, SessionEvent[]> = {
-  s1: s1.events, s2: s2.events, s3: s3.events, s4: s4.events, s5: s5.events.map(event => ({ ...event, seq: event.seq + 2 })), s6: s6.events, s7: s7.events,
+  s1: s1.events, s2: s2.events, s3: s3.events, s4: s4.events, s5: s5.events.map(event => ({ ...event, seq: event.seq + 2 })), s6: s6.events, s7: s7.events, s8: s8.events,
 };
 
 export const requests: PendingRequest[] = [
