@@ -53,6 +53,7 @@ type outgoing struct {
 	prompt   string
 	deferred bool // hold at the host until the preceding task ends
 	recorded bool // already in the history (sent with nothing ahead of it); never listed as queued
+	now      bool // "send now" from the queue: read at the next tool boundary, which is brought forward
 }
 
 type sessionRuntime struct {
@@ -397,7 +398,11 @@ func (s *Server) writeLocked(rt *sessionRuntime) {
 			}
 			rt.unwritten--
 			s.mu.Unlock()
-			if err := proc.Send(m.prompt); err != nil {
+			send := proc.Send
+			if now, ok := proc.(engine.NowSender); ok && m.now {
+				send = now.SendNow
+			}
+			if err := send(m.prompt); err != nil {
 				log.Printf("send to Claude (%s): %v", rt.id, err) // the process is gone; Exit settles
 				s.mu.Lock()
 				rt.writing = false

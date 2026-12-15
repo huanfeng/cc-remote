@@ -284,6 +284,9 @@ func (s *Server) sendQueueMessage(w http.ResponseWriter, r *http.Request) {
 			if rt.sent[i].ID == mid {
 				next := rt.sent[i]
 				next.deferred = false
+				// A command (/compact, a skill) has its own handling; only plain
+				// messages are pushed in ahead of the running tool.
+				next.now = !strings.HasPrefix(next.Text, "/")
 				copy(rt.sent[start+1:i+1], rt.sent[start:i])
 				rt.sent[start] = next
 				break
