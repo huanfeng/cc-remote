@@ -166,7 +166,7 @@ func (s *Server) skillCommands(l i18n.Lang, cwd string) []webCommand {
 		if reservedCommand(f.name) {
 			continue
 		}
-		commands = append(commands, webCommand{Name: f.name, Description: skillDescription(l, f)})
+		commands = append(commands, webCommand{Name: f.name, Description: skillDescription(l, f), Source: "skill"})
 	}
 	sort.Slice(commands, func(i, j int) bool { return commands[i].Name < commands[j].Name })
 	return commands

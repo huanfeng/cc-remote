@@ -171,6 +171,24 @@ func TestParseSubagentEvents(t *testing.T) {
 	}
 }
 
+// A local command's reply (Claude Code answered /goal itself) is marked so
+// the web shows it as the command's output, not as a model turn.
+func TestParseLocalCommandReply(t *testing.T) {
+	events, _, err := parseEvent([]byte(`{"type":"assistant","message":{"model":"<synthetic>","content":[{"type":"text","text":"Goal set: tests pass"}]},"parent_tool_use_id":null,"local_command_run":{"command":"goal","args":"tests pass"}}`))
+	if err != nil || len(events) != 1 || events[0].Kind != "assistant" {
+		t.Fatal(events, err)
+	}
+	var p struct {
+		Local struct {
+			Command string `json:"command"`
+			Args    string `json:"args"`
+		} `json:"local_command"`
+	}
+	if json.Unmarshal(events[0].Payload, &p) != nil || p.Local.Command != "goal" || p.Local.Args != "tests pass" {
+		t.Fatalf("payload %s", events[0].Payload)
+	}
+}
+
 func TestParseEvents(t *testing.T) {
 	tests := []struct {
 		line, kind, text string
