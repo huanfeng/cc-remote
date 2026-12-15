@@ -372,16 +372,19 @@ export class MockBackend implements Backend {
   async commands() {
     await latency();
     return [
-      { name: '/compact', description: '压缩对话上下文' },
-      { name: '/clear', description: '清空对话' },
-      { name: '/model', description: '切换模型' },
-      { name: '/effort', description: '调整推理强度' },
-      { name: '/review', description: '审查当前改动' },
-      { name: '/init', description: '生成 CLAUDE.md' },
-      { name: '/status', description: '查看会话状态' },
-      { name: '/config', description: '打开设置' },
-      { name: '/resume', description: '恢复其它会话', terminalOnly: true },
-      { name: '/doctor', description: '诊断安装问题', terminalOnly: true },
+      { name: '/compact', description: '压缩对话上下文', source: 'web' as const },
+      { name: '/clear', description: '清空对话', source: 'web' as const },
+      { name: '/model', description: '切换模型', source: 'web' as const },
+      { name: '/effort', description: '调整推理强度', source: 'web' as const },
+      { name: '/status', description: '查看会话状态', source: 'web' as const },
+      { name: '/config', description: '打开设置', source: 'web' as const },
+      { name: '/resume', description: '恢复其它会话', terminalOnly: true, source: 'web' as const },
+      { name: '/goal', description: '设定目标，持续工作直到条件达成', source: 'claude' as const },
+      { name: '/review', description: '审查当前改动', source: 'claude' as const },
+      { name: '/init', description: '生成 CLAUDE.md', source: 'claude' as const },
+      { name: '/doctor', description: '诊断安装问题', terminalOnly: true, source: 'claude' as const },
+      { name: '/tdd', description: '测试驱动开发', source: 'skill' as const },
+      { name: '/commit-commands:commit', description: '创建 git 提交', source: 'plugin' as const },
     ];
   }
 
@@ -392,6 +395,19 @@ export class MockBackend implements Backend {
     if (command.startsWith('/compact')) {
       this.append(id, 'compact', { payload: { compact_metadata: { trigger: 'manual', pre_tokens: 96_400, post_tokens: 18_200 } } });
       return { message: '已压缩上下文' };
+    }
+    if (/^\/goal\s+clear$/.test(command.trim())) {
+      this.append(id, 'user', { text: command });
+      this.append(id, 'assistant', { text: 'Goal cleared.', payload: { local_command: { command: 'goal', args: 'clear' } } });
+      this.append(id, 'status', { text: 'active_goal', payload: { type: 'system', subtype: 'active_goal', value: null } });
+      return { sendMessage: false };
+    }
+    const goal = /^\/goal\s+(\S[\s\S]*)$/.exec(command.trim());
+    if (goal) {
+      this.append(id, 'user', { text: command });
+      this.append(id, 'assistant', { text: `Goal set: ${goal[1]}`, payload: { local_command: { command: 'goal', args: goal[1] } } });
+      void this.runTurn(id, goal[1]);
+      return { sendMessage: false };
     }
     this.append(id, 'user', { text: command });
     void this.runTurn(id, command);

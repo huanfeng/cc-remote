@@ -4,7 +4,8 @@
 // suggestion bar sit around the card. Request bodies follow the host's
 // features (sendId, defer, mentions, queueControls, codexSteer).
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
-import { ArrowUp, AtSign, CornerDownRight, Hand, Maximize2, Plus, Square, X } from 'lucide-react';
+import { ArrowUp, AtSign, CornerDownRight, Hand, Maximize2, Plus, Square, Target, X } from 'lucide-react';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -21,6 +22,10 @@ import { providerAvailable, providerName, providerOf } from '@/domain/providers'
 import { contextReading } from '@/domain/contextReading';
 import { mentionAt } from '@/domain/mentions';
 import { isHiddenUser } from '@/features/conversation/fold';
+import { commandStyle, groupCommands, sourceLabel } from '@/domain/commands';
+import { openGoal } from '@/domain/goal';
+import { CommandIcon, toneTextClass } from '@/features/commands/CommandVisual';
+import { GoalBar, useGoals } from '@/features/commands/GoalViews';
 import { useHistoryEdit } from '@/features/conversation/HistoryComposer';
 import { appendFileReference, useFileReferenceTarget, type FileReferenceTarget } from '@/features/files/fileReference';
 import { PermissionPicker } from '@/features/pickers/Pickers';
@@ -85,17 +90,24 @@ export function Composer({ session, transcript, mobile, referenceTarget, quoteTa
   const [quick, setQuick] = useState<QuickKind | null>(null);
   const [, rerender] = useState(0);
   const { confirm: confirmModel, dialog: modelDialog } = useModelSwitchConfirm();
+  const [replaceGoal, setReplaceGoal] = useState(false);
 
   const running = session.status === 'running';
   const features = info?.features;
   const queueControls = hasFeature(info, 'queueControls');
   const mentionsOn = hasFeature(info, 'mentions');
   const available = providerAvailable(info, provider);
+  // Goal mode: a draft starting with "/goal " shows as a Goal badge plus the condition (Codex desktop does the same).
+  const goalDraft = provider === 'claude' && text.startsWith(GOAL_PREFIX);
+  const offset = goalDraft ? GOAL_PREFIX.length : 0;
+  const shown = text.slice(offset);
+  const offsetRef = useRef(offset);
+  offsetRef.current = offset;
   const trimmed = text.trim();
   const steerKey = `steer:${id}`;
   const steerConfirming = needsSteerConfirmation(sendIds.get(steerKey), text);
   const steerable = canSteer(features, session, info) && !transcript.requests.length;
-  const empty = !trimmed && !attachments.length;
+  const empty = goalDraft ? !shown.trim() : !trimmed && !attachments.length;
   const showStop = running && empty && !attaching;
 
   const setDraftText = (value: string) => {
@@ -112,7 +124,9 @@ export function Composer({ session, transcript, mobile, referenceTarget, quoteTa
   }, [backend, id]);
   const slash = slashQuery(text);
   const [slashClosedFor, setSlashClosedFor] = useState<string | null>(null);
-  const slashItems = useMemo(() => (slash === undefined ? [] : filterCommands(commands, slash)), [commands, slash]);
+  // Unfiltered, the menu groups by source; typed, the match ranking wins. Keys pick by this order.
+  const slashEntries = useMemo(() => (slash === undefined ? [] : groupCommands(filterCommands(commands, slash), slash)), [commands, slash]);
+  const slashItems = useMemo(() => slashEntries.map(entry => entry.command), [slashEntries]);
   const slashOpen = !uneditedRecall && slash !== undefined && slashItems.length > 0 && slashClosedFor !== text;
   const [slashActive, setSlashActive] = useState(0);
   useEffect(() => { setSlashActive(0); }, [slash]);
@@ -120,6 +134,7 @@ export function Composer({ session, transcript, mobile, referenceTarget, quoteTa
   const pickCommand = (c: SlashCommand) => {
     const name = commandName(c.name);
     if (name === 'model' || name === 'effort') { setDraftText(''); setQuick(name); return; }
+    if (name === 'goal' && provider === 'claude') { setDraftText(GOAL_PREFIX); focusAt(GOAL_PREFIX.length); return; }
     const next = `/${name} `;
     setDraftText(next);
     focusAt(next.length);
@@ -160,7 +175,8 @@ export function Composer({ session, transcript, mobile, referenceTarget, quoteTa
       const el = box.current;
       if (!el) return;
       el.focus();
-      el.setSelectionRange(at, at);
+      const pos = Math.max(0, at - offsetRef.current);
+      el.setSelectionRange(pos, pos);
     });
   }
 
@@ -298,10 +314,17 @@ export function Composer({ session, transcript, mobile, referenceTarget, quoteTa
     }
   }
 
-  async function submit() {
+  function leaveGoalMode() {
+    setDraftText(shown);
+    focusAt(0);
+  }
+
+  async function submit(replaceConfirmed = false) {
     if (steerConfirming) { await steer(); return; }
     const body = text.trim();
     if ((!body && !attachments.length) || busy || attaching) return;
+    if (goalDraft && !shown.trim()) return;
+    if (goalDraft && goal && !replaceConfirmed && !/^(clear|stop|off|cancel|reset)$/i.test(shown.trim())) { setReplaceGoal(true); return; }
     const kind = quickSwitchCommand(body);
     if (kind) {
       if (recall) setRecall(undefined);
@@ -333,6 +356,23 @@ export function Composer({ session, transcript, mobile, referenceTarget, quoteTa
     } finally {
       setBusy(false);
     }
+  }
+
+  // ---------- /goal ----------
+  const goals = useGoals(provider === 'claude' ? transcript.events : undefined);
+  const goal = openGoal(goals);
+
+  /** A command from the goal bar: runs like a typed one, without touching the draft. */
+  async function runGoalCommand(body: string) {
+    if (busy) return;
+    const key = `goal:${id}`;
+    setBusy(true); setError('');
+    try {
+      const result = await backend.runCommand(id, body);
+      if (result.sendMessage) await backend.send(id, { text: body, ...deferBody, ...sendIdBody(key, body) });
+      sendIds.clear(key);
+      if (result.message) toast(result.message, { position: 'bottom-center' });
+    } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   }
 
   async function sendSuggestion(suggestion: string) {
@@ -380,7 +420,7 @@ export function Composer({ session, transcript, mobile, referenceTarget, quoteTa
       const lineBox = parseFloat(style.lineHeight) + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
       singleLine = el.scrollHeight <= Math.max(lineBox, parseFloat(style.minHeight)) + 1;
     }
-    const step = historyDirection(e.key, el.selectionStart, el.selectionEnd, text.length, singleLine);
+    const step = historyDirection(e.key, el.selectionStart, el.selectionEnd, el.value.length, singleLine);
     if (!step || (!recall && step > 0)) return;
     const entries = recall?.entries ?? transcript.events.flatMap(event =>
       event.kind === 'user' && !event.truncated && event.text?.trim() && !isHiddenUser(event.text) ? [event.text] : [],
@@ -394,7 +434,7 @@ export function Composer({ session, transcript, mobile, referenceTarget, quoteTa
     const at = (next ?? draft.text).length;
     setCaret(at);
     requestAnimationFrame(() => {
-      if (document.activeElement === el) el.setSelectionRange(at, at);
+      if (document.activeElement === el) el.setSelectionRange(el.value.length, el.value.length);
     });
   };
 
@@ -425,13 +465,18 @@ export function Composer({ session, transcript, mobile, referenceTarget, quoteTa
       acceptSuggestion();
       return;
     }
+    if (goalDraft && e.key === 'Backspace' && !composingNow && e.currentTarget.selectionStart === 0 && e.currentTarget.selectionEnd === 0) {
+      e.preventDefault();
+      leaveGoalMode();
+      return;
+    }
     onRecallKey(e, composingNow);
     if (e.defaultPrevented) return;
     if (e.key === 'Enter' && e.altKey && !composingNow) {
       // Alt+Enter is a newline everywhere; browsers do not all insert one by themselves.
       e.preventDefault();
       if (!document.execCommand('insertText', false, '\n')) {
-        const el = e.currentTarget, at = el.selectionStart, end = el.selectionEnd;
+        const el = e.currentTarget, at = el.selectionStart + offset, end = el.selectionEnd + offset;
         setDraftText(text.slice(0, at) + '\n' + text.slice(end));
         focusAt(at + 1);
       }
@@ -445,7 +490,7 @@ export function Composer({ session, transcript, mobile, referenceTarget, quoteTa
 
   const insertAt = () => {
     const el = box.current;
-    const at = el?.selectionStart ?? text.length;
+    const at = el ? el.selectionStart + offset : text.length;
     const before = text.slice(0, at);
     const pad = before && !/\s$/.test(before) ? ' ' : '';
     setDraftText(`${before}${pad}@${text.slice(at)}`);
@@ -505,10 +550,15 @@ export function Composer({ session, transcript, mobile, referenceTarget, quoteTa
         <InlineMenu
           id={menuId} label={t('Commands', '命令')} mobile={mobile} active={slashActive} onActive={setSlashActive}
           onPick={i => pickCommand(slashItems[i])}
-          items={slashItems.map(c => ({
-            key: c.name, icon: <SlashGlyph />, label: `/${commandName(c.name)}`,
-            hint: `${c.description}${c.terminalOnly ? t(' · in the terminal', ' · 终端中') : ''}`,
-          }))}
+          items={slashEntries.map(({ command: c, source, section }) => {
+            const style = commandStyle(c.name, source);
+            return {
+              key: c.name, section: section && sourceLabel(section),
+              icon: style.icon === 'slash' ? <SlashGlyph /> : <CommandIcon icon={style.icon} className={toneTextClass(style.tone)} />,
+              label: `/${commandName(c.name)}`,
+              hint: `${c.description}${c.terminalOnly ? t(' · in the terminal', ' · 终端中') : ''}`,
+            };
+          })}
           footer={t('↑↓ choose · Enter / Tab pick · Esc close', '↑↓ 选择 · Enter / Tab 选中 · Esc 关闭')}
         />
       )}
@@ -526,18 +576,18 @@ export function Composer({ session, transcript, mobile, referenceTarget, quoteTa
           ref={box}
           data-session-composer
           rows={1}
-          value={text}
-          aria-label={t(`Message to ${providerName(provider)}`, `发送给 ${providerName(provider)} 的消息`)}
+          value={shown}
+          aria-label={goalDraft ? t('Goal condition', '目标条件') : t(`Message to ${providerName(provider)}`, `发送给 ${providerName(provider)} 的消息`)}
           aria-describedby={sendHintId}
-          placeholder={placeholder}
+          placeholder={goalDraft ? t('Describe the goal as a condition Claude can check, e.g. all tests pass', '把目标写成 Claude 能检查是否达成的条件，例如：所有测试通过') : placeholder}
           role="combobox"
           aria-autocomplete="list"
           aria-haspopup="listbox"
           aria-expanded={slashOpen || mentionOpen}
           aria-controls={slashOpen || mentionOpen ? menuId : undefined}
           aria-activedescendant={slashOpen ? `${menuId}-${slashActive}` : mentionOpen ? `${menuId}-${mentionActive}` : undefined}
-          onChange={e => { setDraftText(e.target.value); setCaret(e.target.selectionStart); }}
-          onSelect={e => setCaret(e.currentTarget.selectionStart)}
+          onChange={e => { setDraftText(goalDraft ? GOAL_PREFIX + e.target.value : e.target.value); setCaret(e.target.selectionStart + offset); }}
+          onSelect={e => setCaret(e.currentTarget.selectionStart + offset)}
           onPaste={onPaste}
           onKeyDown={onKeyDown}
           onCompositionStart={() => { composing.current = true; }}
@@ -566,6 +616,7 @@ export function Composer({ session, transcript, mobile, referenceTarget, quoteTa
         <ToolButton size={iconSize} label={t('Commands', '命令')} disabled={!!trimmed && slash === undefined} onClick={toggleSlash}>
           <SlashGlyph />
         </ToolButton>
+        {goalDraft && <GoalModeBadge mobile={mobile} replacing={!!goal} onRemove={() => { leaveGoalMode(); }} />}
         {mentionsOn && (
           <ToolButton size={iconSize} label={t('Mention a file', '引用文件')} onClick={insertAt}>
             <AtSign className="size-3.5" />
@@ -645,6 +696,12 @@ export function Composer({ session, transcript, mobile, referenceTarget, quoteTa
           <Button variant="ghost" size="sm" onClick={restoreDraft}>{t('Back to draft', '返回草稿')}</Button>
         </div>
       )}
+      {goal && (
+        <GoalBar goal={goal} running={running} busy={busy} mobile={mobile}
+          onClear={() => void runGoalCommand('/goal clear')}
+          onPause={stop}
+          onContinue={() => void sendSuggestion(t('Continue', '继续'))} />
+      )}
       <PendingQueue items={queued} controls={queueControls} mobile={mobile} {...queueOps} />
       <QuickSwitch
         session={session} kind={quick ?? 'model'} open={!!quick} mobile={mobile} side="top"
@@ -661,6 +718,20 @@ export function Composer({ session, transcript, mobile, referenceTarget, quoteTa
         </div>
       )}
       {modelDialog}
+      <AlertDialog open={replaceGoal} onOpenChange={setReplaceGoal}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t('Replace the current goal?', '替换当前目标？')}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t(`The goal "${goal?.objective ?? ''}" ends and Claude works toward the new one.`, `当前目标「${goal?.objective ?? ''}」会结束，Claude 改为朝新目标工作。`)}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t('Cancel', '取消')}</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void submit(true)}>{t('Replace goal', '替换目标')}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <Dialog open={expanded} onOpenChange={o => { setExpanded(o); if (!o) requestAnimationFrame(() => box.current?.focus()); }}>
         <DialogContent className={cn('flex max-w-3xl flex-col gap-3', mobile && 'h-[90dvh]')}>
           <DialogTitle>{t('Edit message', '编辑消息')}</DialogTitle>
@@ -705,6 +776,23 @@ function ToolButton({ label, onClick, disabled, size, children }: { label: strin
       </TooltipTrigger>
       <TooltipContent>{label}</TooltipContent>
     </Tooltip>
+  );
+}
+
+const GOAL_PREFIX = '/goal ';
+
+/** Goal mode in the composer: what is typed is sent as /goal <condition>. */
+function GoalModeBadge({ mobile, replacing, onRemove }: { mobile: boolean; replacing: boolean; onRemove(): void }) {
+  return (
+    <span className={cn('ml-1 inline-flex h-7 shrink-0 items-center gap-1 rounded-full bg-warning-surface pl-2 pr-0.5 text-ui-sm font-medium text-warning-surface-foreground', mobile && 'h-8')}
+      title={replacing ? t('Sending replaces the current goal', '发送后会替换当前目标') : t('Sent as /goal', '作为 /goal 发送')}>
+      <Target className="size-3.5" />
+      {replacing ? t('New goal', '新目标') : t('Goal', '目标')}
+      <button type="button" onClick={onRemove} aria-label={t('Leave goal mode', '退出目标模式')} title={t('Leave goal mode', '退出目标模式')}
+        className={cn('flex items-center justify-center rounded-full hover:bg-background/60', mobile ? 'size-7' : 'size-5')}>
+        <X className="size-3" />
+      </button>
+    </span>
   );
 }
 

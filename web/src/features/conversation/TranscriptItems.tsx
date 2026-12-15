@@ -10,14 +10,16 @@ import { useWholeCall } from '@/features/requests/wholeCall';
 import { findPlan } from '@/domain/planSource';
 import { useTranscripts } from '@/store/transcripts';
 import { useConversation } from './context';
-import { AssistantMessage, CompactDivider, ErrorCallout, Recap, TeammateMessage, Thinking, UserMessage } from './Messages';
+import { AssistantMessage, CommandOutput, CompactDivider, ErrorCallout, Recap, TeammateMessage, Thinking, UserMessage } from './Messages';
+import { GoalNotice, goalNotice } from '@/features/commands/GoalViews';
 import { ToolGroup } from './tools/ToolGroup';
 import { AgentCard } from './AgentCard';
 import { CodexStatusCard } from './CodexCards';
 
 const StatusItem = memo(function StatusItem({ payload, kind, seq }: { payload: unknown; kind: string; seq: number }) {
   const status = useMemo(() => parseCodexStatus({ seq, kind, payload }), [seq, kind, payload]);
-  return status ? <CodexStatusCard status={status} /> : null;
+  const goal = useMemo(() => (status ? undefined : goalNotice(payload)), [status, payload]);
+  return status ? <CodexStatusCard status={status} /> : goal ? <GoalNotice notice={goal} /> : null;
 });
 
 /** A question or plan card in the transcript; its call loads whole first if the listing cut it. */
@@ -53,6 +55,7 @@ const Item = memo(function Item({ item, nested }: { item: TranscriptItem; nested
         case 'compact': return <CompactDivider event={e} />;
         case 'recap': return <Recap event={e} />;
         case 'teammate': return <TeammateMessage event={e} />;
+        case 'command_output': return <CommandOutput event={e} />;
         case 'status': return <StatusItem payload={e.payload} kind={e.kind} seq={e.seq} />;
         default: return null;
       }
