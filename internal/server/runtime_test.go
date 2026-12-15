@@ -144,6 +144,7 @@ type fakeProc struct {
 	hooks  claude.ProcessHooks
 	mu     sync.Mutex
 	sent   []string
+	now    []string        // the messages written through SendNow (also in sent)
 	tasks  map[string]bool // tasks this process tracks as running
 	closed bool
 	done   chan struct{}
@@ -154,6 +155,20 @@ func (p *fakeProc) Send(text string) error {
 	defer p.mu.Unlock()
 	p.sent = append(p.sent, text)
 	return nil
+}
+
+func (p *fakeProc) SendNow(text string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.sent = append(p.sent, text)
+	p.now = append(p.now, text)
+	return nil
+}
+
+func (p *fakeProc) nowCopy() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]string(nil), p.now...)
 }
 func (p *fakeProc) Interrupt() error     { return nil } // ignores it, like a stuck turn
 func (p *fakeProc) BackgroundTasks() int { return 0 }

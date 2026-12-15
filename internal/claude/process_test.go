@@ -25,8 +25,9 @@ func streamChild() {
 	}
 	for in.Scan() {
 		var msg struct {
-			Type    string `json:"type"`
-			Message struct {
+			Type     string `json:"type"`
+			Priority string `json:"priority"`
+			Message  struct {
 				Content string `json:"content"`
 			} `json:"message"`
 		}
@@ -35,6 +36,17 @@ func streamChild() {
 			continue
 		}
 		text := msg.Message.Content
+		if msg.Priority == "next" {
+			// A tool is running: the message is read at its boundary. Claude ignores
+			// a background request for a command that has only just started, so the
+			// boundary comes with the second one.
+			for requests := 0; requests < 2 && in.Scan(); {
+				if strings.Contains(in.Text(), `"background_tasks"`) {
+					requests++
+					_ = out.Encode(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "response": map[string]any{}}})
+				}
+			}
+		}
 		_ = out.Encode(map[string]any{"type": "user", "isReplay": true, "message": map[string]any{"role": "user", "content": text}})
 		switch text {
 		case "crash":
@@ -157,6 +169,33 @@ func TestProcessReplaysResultsAndInterrupt(t *testing.T) {
 	}
 	if err := p.Send("late"); err == nil {
 		t.Fatal("send after close succeeded")
+	}
+}
+
+// SendNow keeps asking for the tools to be backgrounded: the child reads the
+// message only at the second request, as Claude does for a command that has
+// only just started. Once the echo arrives the requests stop.
+func TestProcessSendNowBackgroundsUntilRead(t *testing.T) {
+	every := nowRetryEvery
+	nowRetryEvery = 20 * time.Millisecond
+	t.Cleanup(func() { nowRetryEvery = every })
+	p, l := startTestProcess(t)
+	if err := p.SendNow("steer me"); err != nil {
+		t.Fatal(err)
+	}
+	if got := wait(t, l.replays, "replay"); got != "steer me" {
+		t.Fatalf("replay %q", got)
+	}
+	wait(t, l.results, "result")
+	p.mu.Lock()
+	waiting := p.nowDone != nil
+	p.mu.Unlock()
+	if waiting {
+		t.Fatal("background requests continue after the message was read")
+	}
+	p.Close()
+	if err := p.SendNow("late"); err == nil {
+		t.Fatal("SendNow after close succeeded")
 	}
 }
 

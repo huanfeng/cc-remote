@@ -31,6 +31,10 @@ type Process struct {
 	mu     sync.Mutex
 	tasks  map[string]bool
 	closed bool
+	// The message SendNow is waiting for Claude to read; nowDone is closed when
+	// its echo arrives, which ends the background requests.
+	nowText string
+	nowDone chan struct{}
 }
 
 func processArgs(o Options, settings, mcp string) []string {
@@ -156,6 +160,9 @@ func (p *Process) read(stdout io.Reader, hooks ProcessHooks) error {
 				}
 				content = strings.Join(texts, "\n")
 			}
+			if content != "" {
+				p.nowRead(content)
+			}
 			if content != "" && hooks.Replay != nil {
 				hooks.Replay(content)
 			}
@@ -211,6 +218,63 @@ func (p *Process) write(v any) error {
 // Send writes one user message; Claude runs it now or queues it.
 func (p *Process) Send(text string) error {
 	return p.write(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": text}})
+}
+
+// How long SendNow keeps asking Claude to background its running tools.
+// Claude ignores the request for a command that has only just started (it
+// still answers success), so one request is not enough.
+var (
+	nowRetryEvery = time.Second
+	nowAttempts   = 15
+)
+
+// SendNow writes a message Claude reads at its next tool boundary and makes
+// that boundary come now: the foreground commands and subagents the turn is
+// waiting on are moved to the background, as Ctrl+B does in the terminal. They
+// keep running and report back when they finish; nothing is killed. A turn
+// that is only generating text has no boundary, so the message waits for it.
+func (p *Process) SendNow(text string) error {
+	done := make(chan struct{})
+	p.mu.Lock()
+	if p.nowDone != nil {
+		close(p.nowDone) // an earlier one is superseded
+	}
+	p.nowText, p.nowDone = text, done
+	p.mu.Unlock()
+	if err := p.write(map[string]any{"type": "user", "priority": "next", "message": map[string]any{"role": "user", "content": text}}); err != nil {
+		p.nowRead(text)
+		return err
+	}
+	go p.backgroundUntil(done)
+	return nil
+}
+
+// backgroundUntil repeats the request until Claude has read the message.
+func (p *Process) backgroundUntil(done <-chan struct{}) {
+	for range nowAttempts {
+		err := p.write(map[string]any{"type": "control_request", "request_id": "background-" + newRequestID(), "request": map[string]any{"subtype": "background_tasks"}})
+		if err != nil {
+			return
+		}
+		select {
+		case <-done:
+			return
+		case <-p.done:
+			return
+		case <-time.After(nowRetryEvery):
+		}
+	}
+}
+
+// nowRead ends the background requests once Claude echoes the SendNow message
+// (a merged echo contains it).
+func (p *Process) nowRead(content string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.nowDone != nil && strings.Contains(content, p.nowText) {
+		close(p.nowDone)
+		p.nowText, p.nowDone = "", nil
+	}
 }
 
 // Interrupt stops the running turn; the process and its context stay.

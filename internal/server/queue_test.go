@@ -338,6 +338,10 @@ func TestClaudeSendQueuedItemPromotesOnlySelectedMessage(t *testing.T) {
 	if got := p.sentCopy()[1]; got != "queued-0003" {
 		t.Fatalf("sent wrong item %q", got)
 	}
+	// Only the chosen message goes in ahead of the running tool.
+	if got := p.nowCopy(); len(got) != 1 || got[0] != "queued-0003" {
+		t.Fatalf("SendNow used for %q", got)
+	}
 	p.result(nil)
 	p.replay("queued-0003")
 	p.result(nil)

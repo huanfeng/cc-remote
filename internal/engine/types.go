@@ -70,6 +70,11 @@ type Starter func(Options, ProcessHooks) (Process, error)
 // Steerer is implemented by processes that can append input to a running turn.
 type Steerer interface{ Steer(text string) error }
 
+// NowSender is implemented by processes that can deliver a message into the
+// running turn straight away without ending it (Claude Code: the message is
+// read at the next tool boundary, which SendNow brings forward).
+type NowSender interface{ SendNow(text string) error }
+
 // Configurer is implemented by processes that apply a model and effort change
 // without restarting.
 type Configurer interface{ Configure(model, effort string) }
