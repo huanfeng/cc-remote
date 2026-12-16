@@ -14,7 +14,11 @@ export interface MobileBridge {
   external(url: string): void;
   /** Drops the pooled connections (see nativeConnections.ts). Absent in a shell from before it. */
   reset?(): void;
+  /** Android 17's local network permission: its state, or (request) asks for it. See mobileLocalNetwork.ts. */
+  localNetwork?(request: boolean): Promise<LocalNetworkPermission>;
 }
+
+export interface LocalNetworkPermission { required: boolean; allowed: boolean; state: 'granted' | 'prompt' | 'denied' }
 declare global { interface Window { __CC_MOBILE__?: MobileBridge; __CC_MOBILE_ACTIVE__?: boolean; __CC_MOBILE_FLUSH__?: () => void; __CC_MOBILE_BACK__?: () => boolean; __CC_MOBILE_OPEN_ROUTE__?: (hash: string) => void } }
 
 export const mobileBridge = () => {
@@ -54,6 +58,7 @@ export async function installMobileBridge() {
       release(owner) { resources.get(owner)?.forEach(dispose => dispose()); resources.delete(owner); },
       external(url) { void invoke('plugin:opener|open_url', { url }).catch(error => window.dispatchEvent(new CustomEvent('mobile-error', { detail: String(error) }))); },
       reset() { void invoke('http_reset').catch(() => { /* the pool times out by itself */ }); },
+      localNetwork(request) { return invoke<LocalNetworkPermission>(`plugin:mobile|local_network_${request ? 'request' : 'status'}`); },
     };
     // Back from the background or on another network, the connections of before are likely dead. This runs
     // before the shell tells the host pages they are visible again, so their retries go out on fresh ones.

@@ -6,7 +6,8 @@
 // switching (a host may have several: home network, VPN, tunnel ...), relocation that
 // only follows a port change, per-host storage keys, `?host=` per tab, tokens.
 import { create } from 'zustand';
-import { MOBILE, NATIVE } from '@/platform/runtime';
+import { MOBILE, MOBILE_HOST, NATIVE } from '@/platform/runtime';
+import { connLog, connStep, openConnectionLog } from '@/lib/connectionLog';
 import { mobileBridge } from '@/platform/mobileBridge';
 import { lang, t } from './i18n';
 import { DESKTOP, DESKTOP_TAB } from '@/platform/desktop';
@@ -16,7 +17,7 @@ import {
   FAIL_LIMIT, MAIN_ID, UPGRADE_OK, candidates, decide, livePin, makePin, moved, newState, parsePin, ranked, record, standing,
   type HostAddr, type Pin, type PinDuration, type RouteState, type Status, type StoredAddr, type Standing,
 } from '@/domain/hostRoute';
-import { createVerifier, guardedFetch, isLocalName, needsProof, probeAddress, type ProbeStatus } from '@/lib/hostProbe';
+import { createVerifier, guardedFetch, isLocalName, needsProof, probeAddress, type ProbeResult, type ProbeStatus } from '@/lib/hostProbe';
 import { resetConnections } from '@/platform/nativeConnections';
 
 declare const __APP_VERSION__: string | undefined;
@@ -236,6 +237,28 @@ export const shownAddress = (address: string, hidden: boolean) => (hidden ? t('A
 /** Prefix of every API path: the current host's address, or nothing on the host's own page. */
 export const apiBase = activeAddr?.url ?? '';
 
+/** An address as the connection log names it: its place among the host's addresses, its name, where it is. */
+export function addrDesc(addr: HostAddr): string {
+  const i = routes.findIndex(a => a.id === addr.id);
+  const place = i < 0 ? '' : ` ${i + 1}/${routes.length}`;
+  const name = addr.label ? `「${addr.label}」` : addr.main ? t(' (main)', '（主地址）') : '';
+  return `${t('address', '地址')}${place}${name} ${addr.url}`;
+}
+
+const probeText = (r: ProbeResult) => r.status === 'ok' ? t(`answers, ${r.ms} ms`, `可用，${r.ms} ms`)
+  : r.status === 'mismatch' ? t('answers, but does not hold this token', '有应答，但令牌不符（不是这台宿主）')
+    : r.status === 'old' ? t('host too old to prove itself over http', '宿主版本过旧，无法经 http 验证')
+      : t(`no answer (${r.reason || 'unknown'})`, `不通（${r.reason || '原因未知'}）`);
+
+// The page that works with the host keeps its log: not a phone's shell, which only holds the host pages.
+const LOGGING = STANDALONE && browser && !!currentHost && (!MOBILE || MOBILE_HOST) && (!DESKTOP || DESKTOP_TAB);
+if (LOGGING && currentHost && activeAddr) {
+  openConnectionLog(currentHost.id);
+  connLog(t(`Page opened for ${shownName(currentHost)}: ${routes.length} address(es), using ${addrDesc(activeAddr)}`,
+    `打开 ${shownName(currentHost)}：共 ${routes.length} 个地址，使用${addrDesc(activeAddr)}`)
+    + (activeAddr.entry ? t(` (address URL ${activeAddr.entry})`, `（文本地址，入口 ${activeAddr.entry}）`) : ''));
+}
+
 /** A storage key of the current host: hosts never see each other's tabs, drafts or tokens. */
 export const hostKey = (key: string) => (currentHost ? `${key}@${currentHost.id}` : key);
 
@@ -301,7 +324,18 @@ const refusal = (status: ProbeStatus) => new ProofError(status === 'old'
     ? t('Something else answers at this address: it does not hold this host\'s token, so the token is not sent.', '这个地址上应答的不是这台宿主（它不持有该令牌），所以不会发送令牌。')
     : t('Cannot reach the host at this address.', '无法连接这个地址上的宿主。'));
 
-const verifier = createVerifier((url, token) => probeAddress(url, token));
+// Over plain http the token waits for this proof, so one lost answer would fail the whole try: a native client
+// drops its connections (one may be dead after a sleep) and asks once more before giving up. Misses are logged.
+const verifier = createVerifier(async (url, token) => {
+  const first = await probeAddress(url, token, { timeout: PROBE_MS });
+  if (first.status !== 'down') return first;
+  connLog(t(`Asked ${url} to prove it is this host: ${probeText(first)}`, `请 ${url} 证明身份（http 地址发送令牌前的检查）：${probeText(first)}`), 'warn');
+  if (!NATIVE) return first;
+  resetConnections();
+  const second = await probeAddress(url, token, { timeout: PROBE_MS });
+  connLog(t(`Asked again: ${probeText(second)}`, `再试一次：${probeText(second)}`), second.status === 'ok' ? 'ok' : 'error');
+  return second;
+});
 
 /** Whether the token may go to url: it needs no proof there (https, this machine), or the host gave it. */
 export async function tokenAllowed(url: string, token: string): Promise<boolean> {
@@ -339,18 +373,26 @@ function publish() {
 }
 publish();
 
-async function probeOne(addr: HostAddr) {
+async function probeOne(addr: HostAddr, what = '') {
   lastProbe[addr.id] = Date.now();
-  const result = await probeAddress(addr.url, token());
+  // An address that answered last time and again now is no news: only changes and misses go in the log.
+  const known = state.health[addr.id]?.status === 'ok';
+  const end = known ? undefined : connStep(`${t('Probe', '探测')}${addrDesc(addr)}${what}`);
+  const result = await probeAddress(addr.url, token(), { timeout: PROBE_MS });
+  if (end) end(probeText(result), result.status === 'ok' ? 'ok' : 'warn');
+  else if (result.status !== 'ok') connLog(`${t('Probe', '探测')}${addrDesc(addr)}${what} → ${probeText(result)}`, 'warn');
   if (!leaving) { state = record(state, addr.id, result, Date.now()); publish(); }
   return result;
 }
+/** A phone's first request to an address (name, TCP, TLS through a tunnel) can take longer than a desktop's. */
+const PROBE_MS = MOBILE ? 4000 : 2500;
 
 /** The current address missed an answer: asks again before calling it down, so a blip is not an outage. */
 async function checkCurrent() {
   const here = activeAddr!;
   for (let attempt = 0; attempt < FAIL_LIMIT; attempt++) {
-    if ((await probeOne(here)).status === 'ok' || standing(state.health[here.id]) === 'down') return;
+    const what = t(` (current, try ${attempt + 1}/${FAIL_LIMIT})`, `（当前地址，第 ${attempt + 1}/${FAIL_LIMIT} 次）`);
+    if ((await probeOne(here, what)).status === 'ok' || standing(state.health[here.id]) === 'down') return;
     await sleep(1500);
   }
 }
@@ -373,6 +415,7 @@ function moveTo(id: string, reason: 'pinned' | 'down' | 'better') {
   if (reason !== 'pinned') state = moved(state, Date.now());
   writeMemory(host.id, { current: id, moves: state.moves });
   const from = addrName(activeAddr), to = addrName(target);
+  connLog(t(`Moving to ${addrDesc(target)} (${reason}); the page reloads`, `改用${addrDesc(target)}（${reason === 'down' ? '当前地址不通' : reason === 'better' ? '更优先的地址恢复' : '手动指定'}），页面重新加载`), 'ok');
   reopenWhenIdle(reason === 'down'
     ? t(`${from} is not reachable.\nRefresh to use ${to}.`, `${from} 已不可达。\n刷新后改用 ${to}。`)
     : reason === 'better' ? t(`${to} is reachable again.\nRefresh to use it.`, `${to} 已可用。\n刷新后改用它。`)
@@ -473,8 +516,11 @@ export function relocateHost(): Promise<boolean | string> {
   // A native client may still hold connections from before a sleep or a network change: a request on one waits
   // for an answer that never comes, the probes below included. They start over on fresh connections.
   resetConnections();
+  const entries = routes.filter(a => a.entry).length;
+  connLog(t(`Looking for a working address: probing ${routes.length} address(es)${entries ? `, asking ${entries} address URL(s) at the same time` : ''}`,
+    `开始查找可用地址：探测 ${routes.length} 个地址${entries ? `，同时向 ${entries} 个入口获取地址` : ''}`));
   return relocating = (async (): Promise<boolean | string> => {
-    const asked = askEntries(host, routes);
+    const asked = askEntries(host, routes, true);
     const checked = checkRoutes(true);
     const proven = (answer: EntryAnswer) => answer.moves.filter(m => m.ok);
     const early = await Promise.race([asked.then(a => (proven(a).length ? a : undefined)), checked.then(() => undefined)]);
@@ -483,13 +529,15 @@ export function relocateHost(): Promise<boolean | string> {
     if (pendingMove) return true;
     const answer = await asked;
     const moves = answer.moves.filter(m => m.ok || standing(state.health[m.addr.id]) === 'down');
-    return moves.length ? followMoves(host, moves) : answer.refused || false;
+    if (moves.length) return followMoves(host, moves);
+    connLog(t('No working address found yet; tried again with the next retry', '暂未找到可用地址，下次重试时再找'), 'warn');
+    return answer.refused || false;
   })().finally(() => { relocating = undefined; });
 }
 
 /** Asks the entry of every address that is not answering for where it is now, and follows what moved. */
 async function refreshEntries(host: HostEntry): Promise<boolean | string> {
-  const answer = await askEntries(host, routes.filter(a => standing(state.health[a.id]) !== 'up'));
+  const answer = await askEntries(host, routes.filter(a => standing(state.health[a.id]) !== 'up'), true);
   return answer.moves.length ? followMoves(host, answer.moves) : answer.refused || false;
 }
 
@@ -500,32 +548,42 @@ const askingEntry = new Set<string>();
 
 /** Asks the entries of addrs, all at once, where their addresses are now, and probes each new one. Only a new
  * port is followed; a new name or scheme comes back as refused. */
-async function askEntries(host: HostEntry, addrs: HostAddr[]): Promise<EntryAnswer> {
+async function askEntries(host: HostEntry, addrs: HostAddr[], log = false): Promise<EntryAnswer> {
   let refused = '';
   const answers = await Promise.all(addrs.map(async (addr): Promise<EntryMove | undefined> => {
     if (!addr.entry) return;
     const key = `cc-relocated@${host.id}${addr.main ? '' : '@' + addr.id}`;
     if (askingEntry.has(key)) return;
     try {
-      if (Date.now() - Number(sessionStorage.getItem(key) || 0) < 60_000) return;
+      const since = Date.now() - Number(sessionStorage.getItem(key) || 0);
+      if (since < 60_000) {
+        if (log) connLog(t(`Address URL ${addr.entry} answered ${Math.round(since / 1000)} s ago: asked again after a minute`, `入口 ${addr.entry} 在 ${Math.round(since / 1000)} 秒前刚应答过，满 1 分钟后再问`));
+        return;
+      }
     } catch { /* storage unavailable: no loop guard across reloads, the in-page one still holds */ }
     askingEntry.add(key);
+    const end = log ? connStep(t(`Ask address URL ${addr.entry} (for ${addrDesc(addr)})`, `向入口 ${addr.entry} 获取地址（${addrDesc(addr)}）`)) : () => {};
     try {
-      const url = await resolveEntry(addr.entry).catch(() => '');
+      let failure = '';
+      const url = await resolveEntry(addr.entry).catch((e: unknown) => { failure = e instanceof Error ? e.message : String(e); return ''; });
       // Only an answer counts against the minute: an entry that could not be read (a phone waking before its
       // network is up) is asked again on the next retry, not a minute later. An answer, stale or new, is what
       // could loop through reloads, so that is what waits.
-      if (!url) return;
+      if (!url) { end(t(`failed: ${failure}`, `失败：${failure}`), 'error'); return; }
       try { sessionStorage.setItem(key, String(Date.now())); } catch { /* storage unavailable */ }
-      if (url === addr.url) return;
+      if (url === addr.url) { end(t(`${url}, the same as now`, `得到 ${url}，与当前地址相同`), 'warn'); return; }
       if (!samePlace(addr.url, url)) {
+        end(t(`${url}: another name or scheme, not followed by itself`, `得到 ${url}：主机名或协议变了，不自动跟随`), 'error');
         refused ||= t(`${addr.entry} now leads to ${url}, not ${addr.url}. Only a new port is followed by itself; add the host again to trust the new address.`, `${addr.entry} 现在指向 ${url}，而不是 ${addr.url}。只有端口变化会自动跟随；如信任新地址，请重新添加该宿主。`);
         return;
       }
+      end(t(`new address ${url}`, `得到新地址 ${url}`), 'ok');
       // A first connection to a tunnel (name, TCP, TLS) can take longer than a probe of a known address.
-      const ok = (await probeAddress(url, host.token, { timeout: ENTRY_PROBE_MS })).status === 'ok';
-      return { addr, url, ok };
-    } finally { askingEntry.delete(key); }
+      const probed = log ? connStep(t(`Probe the new address ${url}`, `探测入口给出的新地址 ${url}`)) : () => {};
+      const result = await probeAddress(url, host.token, { timeout: ENTRY_PROBE_MS });
+      probed(probeText(result), result.status === 'ok' ? 'ok' : 'warn');
+      return { addr, url, ok: result.status === 'ok' };
+    } finally { end(t('stopped', '已中止'), 'warn'); askingEntry.delete(key); }
   }));
   return { moves: answers.filter((m): m is EntryMove => !!m), refused };
 }
@@ -549,6 +607,7 @@ let followingEntry = false;
 function followMoves(host: HostEntry, moves: EntryMove[]): true {
   // The page is leaving for the new address: the address checks still running must not send it elsewhere.
   followingEntry = true;
+  connLog(t(`Following the address URL to ${moves.map(m => m.url).join(', ')}; the page reloads`, `跟随入口改用 ${moves.map(m => m.url).join('、')}，页面重新加载`), 'ok');
   // Saving the new address is what reloads a phone's page (the shell watches the host list), so it waits too.
   reloadWhenIdle(() => { saveMoves(host.id, moves); reopen(); }, t('The server address changed.\nRefresh to reconnect.', '服务器地址已变化。\n刷新后重新连接。'));
   return true;
