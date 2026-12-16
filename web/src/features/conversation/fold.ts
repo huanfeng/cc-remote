@@ -9,6 +9,7 @@ import {
 import { t } from '../../lib/i18n.ts';
 import { slashCommand } from '../../domain/commands.ts';
 import { goalNotice } from '../../domain/goal.ts';
+import { secondsBetween } from '../../domain/contextMarks.ts';
 
 export const TASK_NOTIFICATION = '<task-notification>';
 const TEAMMATE_PREFIX = 'Another Claude session sent a message:';
@@ -27,7 +28,7 @@ export function teammateEvents(event: TranscriptEvent): TranscriptEvent[] {
   });
 }
 
-const KEPT = new Set(['user', 'thinking', 'tool', 'tool_result', 'error', 'compact', 'recap', 'teammate']);
+const KEPT = new Set(['user', 'thinking', 'tool', 'tool_result', 'error', 'compact', 'recap', 'teammate', 'setting']);
 const ENDS_STREAM = new Set(['user', 'result', 'error', 'compact', 'recap']);
 
 export interface Folded {
@@ -46,6 +47,8 @@ export interface Folded {
  * - Codex: activity deltas fold per item; plan/diff snapshots with the same turnId replace earlier
  *   ones; token usage is not inline (the footer reads it from the raw events).
  * - status/result/session/interaction events are not rendered, but for Claude's /goal checks and notices.
+ * - a compaction right after a /compact command marks the command done (payload.compactedAt) and
+ *   carries how long it took (payload.requestedSeconds).
  */
 export function foldEvents(raw: readonly TranscriptEvent[], running: boolean): Folded {
   const items: TranscriptEvent[] = [];
@@ -97,6 +100,17 @@ export function foldEvents(raw: readonly TranscriptEvent[], running: boolean): F
     if (event.kind === 'user' && (event.text || '').trimStart().startsWith(TEAMMATE_PREFIX)) { items.push(...teammateEvents(event)); continue; }
     if (event.kind === 'user' || event.kind === 'recap') {
       for (let i = items.length - 1; i >= 0; i--) if (items[i].kind === 'recap') { items.splice(i, 1); break; }
+    }
+    if (event.kind === 'compact' && !event.payload?.clear) {
+      // A /compact the user typed: its card learns it finished, the divider how long it took.
+      const owner = items.findLastIndex(item => item.kind === 'user');
+      const command = owner >= 0 ? items[owner] : undefined;
+      if (command && slashCommand(command.text)?.name.toLowerCase() === 'compact' && !command.payload?.compactedAt) {
+        items[owner] = { ...command, payload: { ...command.payload, compactedAt: event.createdAt } };
+        items.push({ ...event, payload: { ...event.payload, requestedSeconds: secondsBetween(command.createdAt, event.createdAt) } });
+        stream = undefined;
+        continue;
+      }
     }
     if (KEPT.has(event.kind)) items.push(event);
     else if (event.kind === 'status' && goalNotice(event.payload)) items.push(event); // a /goal check or notice

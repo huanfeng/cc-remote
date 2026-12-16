@@ -212,3 +212,24 @@ test("a local command's reply folds into its command turn", () => {
   const loose = foldEvents([ev('user', { text: 'hi' }), ev('assistant', { text: 'Context: 12%', payload: { local_command: { command: 'context' } } })], false);
   assert.deepEqual(kinds(loose.events), ['user', 'command_output']);
 });
+
+test('a compaction after /compact marks the command done and carries how long it took', () => {
+  const command = ev('user', { text: '/compact keep the API notes', createdAt: at(10) });
+  const boundary = ev('compact', { createdAt: at(28), payload: { compact_metadata: { trigger: 'manual', pre_tokens: 1000, post_tokens: 200 } } });
+  const { events } = foldEvents([command, boundary], false);
+  assert.deepEqual(kinds(events), ['user', 'compact']);
+  assert.equal(events[0].payload.compactedAt, at(28));
+  assert.equal(events[1].payload.requestedSeconds, 18);
+  assert.equal(command.payload, undefined, 'raw events are not changed');
+
+  // Auto compaction after an ordinary turn, and /clear, stay plain dividers.
+  const auto = foldEvents([ev('user', { text: 'hi' }), ev('compact', { payload: { compact_metadata: { trigger: 'auto' } } })], false).events;
+  assert.equal(auto[1].payload.requestedSeconds, undefined);
+  const cleared = foldEvents([ev('user', { text: '/compact' }), ev('compact', { payload: { clear: true } })], false).events;
+  assert.equal(cleared[0].payload?.compactedAt, undefined);
+});
+
+test('setting changes stay in the transcript', () => {
+  const { events } = foldEvents([ev('user', { text: 'hi' }), ev('setting', { payload: { setting: { name: 'model', from: '', to: 'opus' } } })], false);
+  assert.deepEqual(kinds(events), ['user', 'setting']);
+});

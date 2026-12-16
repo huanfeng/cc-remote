@@ -1,10 +1,10 @@
 // Message-like transcript items: the user's bubble, the assistant's reply,
-// errors, compaction dividers, recaps and teammate messages.
+// errors, recaps and teammate messages (dividers are in ContextMarks.tsx).
 import { memo, useMemo, useState } from 'react';
-import { ChevronRightIcon, FileIcon, TriangleAlertIcon, UsersIcon, XIcon } from 'lucide-react';
+import { CheckIcon, ChevronRightIcon, FileIcon, LoaderCircleIcon, TriangleAlertIcon, UsersIcon, XIcon } from 'lucide-react';
 import type { Attachment } from '@/backend/types';
 import { useAssetUrl } from '@/backend/backend';
-import { compactSummary, type TranscriptEvent } from '@/domain/toolGroups';
+import type { TranscriptEvent } from '@/domain/toolGroups';
 import { providerName, providerOf } from '@/domain/providers';
 import { usePrefs } from '@/lib/prefs';
 import { cn } from '@/components/lib/utils';
@@ -98,7 +98,30 @@ function CommandCard({ event, name, args, mobile }: { event: TranscriptEvent; na
         <pre key={i} className="mt-1.5 max-h-48 overflow-auto rounded-md bg-background/60 px-2 py-1 font-mono text-ui-xs whitespace-pre-wrap break-words text-foreground-subtle">{output}</pre>
       ))}
       {goal && <GoalStateFor seq={event.seq} />}
+      {name.toLowerCase() === 'compact' && <CompactState event={event} />}
     </div>
+  );
+}
+
+/** /compact: compacting while it is the latest turn of a running session, then done (the divider below has the sizes). */
+function CompactState({ event }: { event: TranscriptEvent }) {
+  const { tkey, session } = useConversation();
+  const latest = useTranscripts(s => {
+    const events = s.byKey[tkey]?.events;
+    return !events?.some(e => e.kind === 'user' && e.seq > event.seq);
+  });
+  if (event.payload?.compactedAt) {
+    return (
+      <p className="mt-1 flex items-center gap-1 text-ui-xs text-success-surface-foreground">
+        <CheckIcon className="size-3" />{t('Compacted', '已压缩')}
+      </p>
+    );
+  }
+  if (!latest || session.status !== 'running') return null;
+  return (
+    <p className="mt-1 flex items-center gap-1 text-ui-xs text-icon-purple">
+      <LoaderCircleIcon className="size-3 animate-spin" />{t('Compacting…', '正在压缩…')}
+    </p>
   );
 }
 
@@ -148,16 +171,6 @@ export function ErrorCallout({ event }: { event: TranscriptEvent }) {
     <div role="alert" className="flex items-start gap-2 rounded-xl bg-destructive-surface px-3 py-2.5 text-destructive-surface-foreground">
       <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" />
       <p className="min-w-0 text-ui-base whitespace-pre-wrap break-words">{event.text || t('An error occurred.', '出现错误。')}</p>
-    </div>
-  );
-}
-
-export function CompactDivider({ event }: { event: TranscriptEvent }) {
-  return (
-    <div className="flex items-center gap-3 py-1 text-ui-sm text-foreground-subtlest" role="separator">
-      <span className="h-px flex-1 bg-border/60" />
-      <span className="shrink-0">{compactSummary(event.payload)}</span>
-      <span className="h-px flex-1 bg-border/60" />
     </div>
   );
 }

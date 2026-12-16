@@ -31,9 +31,11 @@ class Script {
     }, opts.seconds ?? 2);
   }
   status(payload: object, text?: string) { return this.push('status', { payload, text }, 1); }
-  compact(pre: number, post: number) {
-    return this.push('compact', { payload: { compact_metadata: { trigger: 'auto', pre_tokens: pre, post_tokens: post } } }, 3);
+  compact(pre: number, post: number, trigger: 'auto' | 'manual' = 'auto', seconds = 3) {
+    return this.push('compact', { payload: { compact_metadata: { trigger, pre_tokens: pre, post_tokens: post } } }, seconds);
   }
+  clear() { return this.push('compact', { payload: { clear: true } }, 2); }
+  setting(name: 'model' | 'effort' | 'permission-mode', from: string, to: string) { return this.push('setting', { payload: { setting: { name, from, to } } }, 2); }
   recap(text: string) { return this.push('recap', { text }, 1); }
   error(text: string) { return this.push('error', { text }, 2); }
   teammate(text: string, name: string, color: string) { return this.push('teammate', { text, payload: { name, color } }, 5); }
@@ -283,8 +285,13 @@ const s8 = new Script(95)
   .status({ type: 'system', subtype: 'active_goal', value: null }, 'active_goal')
   .wait(20)
   .user('/compact 保留类型修复的结论')
-  .compact(120_000, 22_000)
-  .wait(40)
+  .compact(120_000, 22_000, 'manual', 18)
+  .wait(10)
+  .clear()
+  .setting('model', '', 'opus')
+  .setting('effort', 'high', 'max')
+  .setting('permission-mode', 'default', 'acceptEdits')
+  .wait(30)
   .user('/goal 移动端会话页的单元测试全部通过')
   .local('goal', '移动端会话页的单元测试全部通过', 'Goal set: 移动端会话页的单元测试全部通过')
   .assistant('先运行移动端相关的测试。')
