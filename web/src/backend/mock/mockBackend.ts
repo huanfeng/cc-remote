@@ -36,6 +36,8 @@ function withBranchAnchor(event: SessionEvent): SessionEvent {
 
 type Watcher = (u: TranscriptUpdate) => void;
 
+const SETTING_KEYS = [['model', 'model'], ['effort', 'effort'], ['permissionMode', 'permission-mode']] as const;
+
 export class MockBackend implements Backend {
   readonly kind = 'mock' as const;
   private sessions: Session[] = clone(fx.sessions).map(s => ({ ...s, canFork: s.mode !== 'terminal' || s.provider !== 'codex' }));
@@ -218,7 +220,10 @@ export class MockBackend implements Backend {
       throw new BackendError(t('Wait for the session to finish before archiving it', '请等待会话完成后再归档'), 409);
     }
     if (archived && s.mode === 'terminal') s.online = false;
+    const changed = SETTING_KEYS.filter(([key]) => settings[key] !== undefined && (settings[key] || '') !== (s[key] || ''))
+      .map(([key, setting]) => ({ name: setting, from: s[key] || '', to: settings[key] || '' }));
     Object.assign(s, { ...settings, ...(name !== undefined ? { title: name } : {}), confirmDangerous: undefined });
+    for (const setting of changed) this.append(id, 'setting', { payload: { setting } });
     if (pinned !== undefined) s.pinned = pinned;
     if (pinned) s.archived = false;
     else if (archived !== undefined) s.archived = archived;
@@ -393,8 +398,21 @@ export class MockBackend implements Backend {
     if (command.startsWith('/config')) return { openSettings: true };
     if (command.startsWith('/status')) return { message: `会话 ${id}：${this.session(id).status}` };
     if (command.startsWith('/compact')) {
-      this.append(id, 'compact', { payload: { compact_metadata: { trigger: 'manual', pre_tokens: 96_400, post_tokens: 18_200 } } });
-      return { message: '已压缩上下文' };
+      this.append(id, 'user', { text: command });
+      setTimeout(() => this.append(id, 'compact', { payload: { compact_metadata: { trigger: 'manual', pre_tokens: 96_400, post_tokens: 18_200 } } }), 2500);
+      return { sendMessage: false };
+    }
+    if (/^\/(clear|new|reset)\b/.test(command)) {
+      this.append(id, 'compact', { payload: { clear: true } });
+      return { message: '已重置上下文，网页历史已保留。' };
+    }
+    const setting = /^\/(model|effort|permission-mode)\s+(\S+)$/.exec(command.trim());
+    if (setting) {
+      const key = SETTING_KEYS.find(([, name]) => name === setting[1])![0];
+      const s = this.session(id), to = setting[2] === 'inherit' ? '' : setting[2];
+      if ((s[key] || '') !== to) this.append(id, 'setting', { payload: { setting: { name: setting[1], from: s[key] || '', to } } });
+      s[key] = to;
+      return { message: `当前会话已设为：${to || '默认'}，下次发送时生效。` };
     }
     if (/^\/goal\s+clear$/.test(command.trim())) {
       this.append(id, 'user', { text: command });
