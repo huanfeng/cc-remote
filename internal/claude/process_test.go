@@ -176,10 +176,8 @@ func TestProcessReplaysResultsAndInterrupt(t *testing.T) {
 // message only at the second request, as Claude does for a command that has
 // only just started. Once the echo arrives the requests stop.
 func TestProcessSendNowBackgroundsUntilRead(t *testing.T) {
-	every := nowRetryEvery
-	nowRetryEvery = 20 * time.Millisecond
-	t.Cleanup(func() { nowRetryEvery = every })
 	p, l := startTestProcess(t)
+	p.nowEvery = 20 * time.Millisecond
 	if err := p.SendNow("steer me"); err != nil {
 		t.Fatal(err)
 	}

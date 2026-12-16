@@ -35,6 +35,9 @@ type Process struct {
 	// its echo arrives, which ends the background requests.
 	nowText string
 	nowDone chan struct{}
+	// How often SendNow repeats the background request; zero is nowRetryEvery.
+	// A field, not a variable: tests shorten it on their own process.
+	nowEvery time.Duration
 }
 
 func processArgs(o Options, settings, mcp string) []string {
@@ -223,7 +226,7 @@ func (p *Process) Send(text string) error {
 // How long SendNow keeps asking Claude to background its running tools.
 // Claude ignores the request for a command that has only just started (it
 // still answers success), so one request is not enough.
-var (
+const (
 	nowRetryEvery = time.Second
 	nowAttempts   = 15
 )
@@ -245,12 +248,16 @@ func (p *Process) SendNow(text string) error {
 		p.nowRead(text)
 		return err
 	}
-	go p.backgroundUntil(done)
+	every := p.nowEvery
+	if every == 0 {
+		every = nowRetryEvery
+	}
+	go p.backgroundUntil(done, every)
 	return nil
 }
 
 // backgroundUntil repeats the request until Claude has read the message.
-func (p *Process) backgroundUntil(done <-chan struct{}) {
+func (p *Process) backgroundUntil(done <-chan struct{}, every time.Duration) {
 	for range nowAttempts {
 		err := p.write(map[string]any{"type": "control_request", "request_id": "background-" + newRequestID(), "request": map[string]any{"subtype": "background_tasks"}})
 		if err != nil {
@@ -261,7 +268,7 @@ func (p *Process) backgroundUntil(done <-chan struct{}) {
 			return
 		case <-p.done:
 			return
-		case <-time.After(nowRetryEvery):
+		case <-time.After(every):
 		}
 	}
 }
