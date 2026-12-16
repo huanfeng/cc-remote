@@ -4,7 +4,7 @@ import { poll } from '@/backend/http/poll';
 import type { Session } from '@/backend/types';
 import { isCompletionPending } from '@/domain/completionRead';
 import { sessionChanges, type NotifyEvent } from '@/domain/notify';
-import { hostUrls, loadHosts, tokenAllowed } from '@/lib/hosts';
+import { followHostEntries, hostUrls, loadHosts, tokenAllowed } from '@/lib/hosts';
 import { lang, t } from '@/lib/i18n';
 import { mobileBridge } from './mobileBridge';
 
@@ -97,7 +97,8 @@ export function subscribeMobileNotifications(open: (target: Target) => void, isV
           }, 'notifications').catch(() => undefined);
           if (response?.ok) break;
         }
-        if (!response?.ok) return;
+        // None answered: a host found through an entry may have moved. The next poll uses what it says.
+        if (!response?.ok) { if (!response && current()) void followHostEntries(host); return; }
         const sessions: Session[] = await response.json();
         if (!Array.isArray(sessions) || !current()) return;
         for (const change of sessionChanges(observation.seen, sessions.filter(session => !session.archived))) {

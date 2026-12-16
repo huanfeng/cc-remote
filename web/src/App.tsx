@@ -45,6 +45,8 @@ const env = import.meta.env;
 const mockMode = (env.DEV || env.VITE_MOCK === '1') && typeof location !== 'undefined' && new URLSearchParams(location.search).has('mock');
 
 const RETRY_MS = 10_000;
+/** How long the first check may take before the host is assumed to have moved and its addresses are asked. */
+const SLOW_INFO_MS = 4_000;
 
 export function App() {
   useApplyTheme();
@@ -100,11 +102,19 @@ function HostApp() {
     if (!backend) return;
     let live = true;
     let timer = 0;
+    // A host that is slow to answer may have moved (a tunnel's port changed): the addresses and entries are asked
+    // alongside, rather than after the 15 s the check may take. What an entry refused is shown if the check fails.
+    let refusedEarly = '';
+    const slow = STANDALONE ? window.setTimeout(() => {
+      void relocateHost().then(moved => { if (typeof moved === 'string') refusedEarly = moved; });
+    }, SLOW_INFO_MS) : 0;
     backend.info().then(info => {
+      window.clearTimeout(slow);
       if (!live) return;
       useApp.getState().setInfo(info);
       useConnection.getState().connected();
     }, (e: unknown) => {
+      window.clearTimeout(slow);
       if (!live) return;
       const status = e instanceof BackendError ? e.status : 0;
       if (status === 401) { useConnection.getState().unauthorized(); return; }
@@ -115,7 +125,7 @@ function HostApp() {
       if (!unreachable) return;
       // A host found through an entry may have moved (a tunnel's port changed), or the LAN address
       // may have stopped answering: ask again; the page reopens there when it moved.
-      if (STANDALONE) void relocateHost().then(moved => { if (live && typeof moved === 'string') show(moved); });
+      if (STANDALONE) void relocateHost().then(moved => { const refused = typeof moved === 'string' ? moved : refusedEarly; if (live && refused) show(refused); });
       timer = window.setTimeout(() => useConnection.getState().retry(), RETRY_MS);
     });
     const retryOnResume = () => {
@@ -132,6 +142,7 @@ function HostApp() {
     return () => {
       live = false;
       window.clearTimeout(timer);
+      window.clearTimeout(slow);
       if (MOBILE_HOST) {
         window.removeEventListener('online', retryOnResume);
         document.removeEventListener('visibilitychange', retryOnResume);
