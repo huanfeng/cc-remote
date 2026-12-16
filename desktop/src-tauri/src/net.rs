@@ -18,7 +18,8 @@ use tauri::State;
 use tokio::sync::oneshot;
 
 pub struct Net {
-    client: reqwest::Client,
+    /// Replaced by http_reset: a clone taken by a request in flight keeps the old pool alive until it ends.
+    client: Mutex<reqwest::Client>,
     inflight: Mutex<HashMap<(String, u64), oneshot::Sender<()>>>,
 }
 
@@ -40,16 +41,34 @@ impl Net {
     }
 
     pub fn new() -> Self {
-        let client = reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(15))
-            .user_agent(concat!("cc-remote/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .expect("HTTP client");
         Net {
-            client,
+            client: Mutex::new(client()),
             inflight: Mutex::new(HashMap::new()),
         }
     }
+
+    fn client(&self) -> reqwest::Client {
+        self.client.lock().unwrap().clone()
+    }
+}
+
+/// A phone that slept or moved from Wi-Fi to mobile data keeps its pooled connections, but nothing
+/// answers on them any more: no FIN or RST arrives, so the client only finds out when the TCP
+/// retransmissions give up, minutes later. Over HTTPS every request to a host shares one HTTP/2
+/// connection, so a dead one holds back the page and the address probes alike. Pings on HTTP/2,
+/// TCP keepalive and a short idle life find a dead connection on their own; http_reset drops the
+/// pool at once when the page knows the network changed or a host stopped answering.
+fn client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(10))
+        .pool_idle_timeout(Duration::from_secs(30))
+        .tcp_keepalive(Duration::from_secs(15))
+        .http2_keep_alive_interval(Duration::from_secs(10))
+        .http2_keep_alive_timeout(Duration::from_secs(5))
+        .http2_keep_alive_while_idle(true)
+        .user_agent(concat!("cc-remote/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .expect("HTTP client")
 }
 
 #[derive(Deserialize)]
@@ -121,7 +140,7 @@ pub async fn http_request<R: tauri::Runtime>(
         return Err(format!("unsupported address: {}", meta.url));
     }
     let method = reqwest::Method::from_bytes(meta.method.as_bytes()).map_err(|e| e.to_string())?;
-    let mut builder = net.client.request(method, url);
+    let mut builder = net.client().request(method, url);
     for (k, v) in &meta.headers {
         if !forbidden(k) {
             builder = builder.header(k, v);
@@ -177,6 +196,12 @@ pub fn http_abort<R: tauri::Runtime>(webview: tauri::Webview<R>, id: u64, net: S
     {
         let _ = abort.send(());
     }
+}
+
+/// Starts over with no pooled connection; requests in flight finish on the old ones (or time out).
+#[tauri::command]
+pub fn http_reset(net: State<'_, Net>) {
+    *net.client.lock().unwrap() = client();
 }
 
 /// The error with its causes: reqwest's own message alone ("error sending

@@ -12,6 +12,8 @@ export interface MobileBridge {
   socket(url: string, owner?: string): DesktopSocket;
   release(owner: string): void;
   external(url: string): void;
+  /** Drops the pooled connections (see nativeConnections.ts). Absent in a shell from before it. */
+  reset?(): void;
 }
 declare global { interface Window { __CC_MOBILE__?: MobileBridge; __CC_MOBILE_ACTIVE__?: boolean; __CC_MOBILE_FLUSH__?: () => void; __CC_MOBILE_BACK__?: () => boolean; __CC_MOBILE_OPEN_ROUTE__?: (hash: string) => void } }
 
@@ -51,7 +53,18 @@ export async function installMobileBridge() {
       socket(url, owner = 'shell') { const socket = new DesktopSocket(url); track(owner, () => socket.close()); return socket; },
       release(owner) { resources.get(owner)?.forEach(dispose => dispose()); resources.delete(owner); },
       external(url) { void invoke('plugin:opener|open_url', { url }).catch(error => window.dispatchEvent(new CustomEvent('mobile-error', { detail: String(error) }))); },
+      reset() { void invoke('http_reset').catch(() => { /* the pool times out by itself */ }); },
     };
+    // Back from the background or on another network, the connections of before are likely dead. This runs
+    // before the shell tells the host pages they are visible again, so their retries go out on fresh ones.
+    let hiddenAt = document.hidden ? Date.now() : 0;
+    const reset = () => window.__CC_MOBILE__?.reset?.();
+    window.addEventListener('online', reset);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) { hiddenAt = Date.now(); return; }
+      if (hiddenAt && Date.now() - hiddenAt >= RESUME_RESET_MS) reset();
+      hiddenAt = 0;
+    });
   }
   const bridge = mobileBridge();
   if (!bridge) throw new Error('Mobile workspace bridge unavailable');
@@ -76,6 +89,9 @@ export async function installMobileBridge() {
   }, true);
   window.open = ((value?: string | URL) => { if (value) { const url = new URL(String(value), location.href); if (/^(https?|mailto):$/.test(url.protocol) && url.origin !== location.origin) bridge.external(url.href); } return null; }) as typeof window.open;
 }
+
+/** How long in the background before the connections are not trusted any more. */
+const RESUME_RESET_MS = 20_000;
 
 /** Channels remain in the owning native document; host documents only receive socket events. */
 let socketOwner = 'shell';

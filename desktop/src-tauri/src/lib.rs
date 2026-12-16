@@ -70,6 +70,7 @@ pub fn run() {
             paths::open_local_path,
             net::http_request,
             net::http_abort,
+            net::http_reset,
             ws::ws_open,
             ws::ws_send,
             ws::ws_send_text,
