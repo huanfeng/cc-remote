@@ -2,6 +2,7 @@ package server
 
 import (
 	"cc-remote/internal/engine"
+	"encoding/json"
 	"errors"
 	"log"
 	"net/http"
@@ -102,6 +103,22 @@ func sessionOverrides(x store.Session) prefs.Preferences {
 	return prefs.Preferences{Provider: x.Provider, PermissionMode: x.PermissionMode, Model: x.Model, Effort: x.Effort}
 }
 
+// noteSettings records in the transcript each of the session's model, effort
+// and permission mode that changed, as effective values ("" is the engine's
+// default), so the web shows "model: sonnet → opus" where it happened.
+func (s *Server) noteSettings(base prefs.Preferences, before, after store.Session) {
+	b, a := base.Over(sessionOverrides(before)), base.Over(sessionOverrides(after))
+	for _, f := range [][3]string{{"model", b.Model, a.Model}, {"effort", b.Effort, a.Effort}, {"permission-mode", b.PermissionMode, a.PermissionMode}} {
+		if f[1] == f[2] {
+			continue
+		}
+		payload, _ := json.Marshal(map[string]any{"setting": map[string]string{"name": f[0], "from": f[1], "to": f[2]}})
+		if _, err := s.store.Append(after.ID, "setting", "", payload); err != nil {
+			log.Printf("note setting: %v", err)
+		}
+	}
+}
+
 // effectivePreferences resolves session override, then cc-remote preferences.
 // Empty fields leave the choice to Claude's own configuration.
 func (s *Server) effectivePreferences(x store.Session) prefs.Preferences {
@@ -145,6 +162,7 @@ func (s *Server) patchSession(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, s.lang(r).T("Use native options to configure a Codex terminal", "请通过 Codex 原生参数配置终端"))
 		return
 	}
+	before := x
 	if err = req.apply(s.lang(r), &x); err != nil {
 		fail(w, 400, i18n.Text(s.lang(r), err))
 		return
@@ -193,6 +211,13 @@ func (s *Server) patchSession(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		fail(w, 404, l.T("Session not found", "会话不存在"))
 		return
+	}
+	if hasOverrides {
+		base, _, err := prefs.LoadProvider(s.cfg.DataDir, x.Provider)
+		if err != nil {
+			log.Printf("preferences: %v", err)
+		}
+		s.noteSettings(base, before, x)
 	}
 	if rt := s.procs[id]; hasOverrides && rt != nil && x.Provider == "codex" {
 		if proc, ok := rt.proc.(engine.Configurer); ok {

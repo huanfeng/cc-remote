@@ -426,12 +426,14 @@ func (s *Server) preferenceCommand(l i18n.Lang, x store.Session, name, args stri
 	default:
 		req.PermissionMode = &value
 	}
+	before := fresh
 	if err = req.apply(l, &fresh); err != nil {
 		return i18n.Text(l, err), nil, 400
 	}
 	if err = s.store.SetOverrides(fresh.ID, fresh.PermissionMode, fresh.Model, fresh.Effort); err != nil {
 		return l.T("Could not save session settings", "无法保存会话设置"), nil, 500
 	}
+	s.noteSettings(current, before, fresh)
 	data["session"] = fresh
 	message := l.F("The current session's %s is now %s, on the next send after current work and background tasks finish.", "当前会话%s已设为：%s，在当前工作及后台任务结束后，下次发送时生效。", label, displayDefault(l, value))
 	if value == "" {
