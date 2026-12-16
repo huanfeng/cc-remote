@@ -162,6 +162,10 @@ export interface PendingMessage {
   payload?: { attachments?: Attachment[] };
   editable?: boolean;
   canSendNow?: boolean;
+  /** Also sendable by stopping the running task first (a running command is ended). */
+  canInterrupt?: boolean;
+  /** How the host released it ahead of the queue: read at the next step ('now') or after a stop ('interrupt'). */
+  dispatch?: 'now' | 'interrupt' | string;
   delivery?: 'pending' | 'unknown' | string;
   /** A plain send nothing was ahead of: shown in the conversation, not in the queue. */
   sending?: boolean;
