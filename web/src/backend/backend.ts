@@ -128,6 +128,8 @@ export interface Backend {
   editQueued(id: string, messageId: string, text: string): Promise<void>;
   removeQueued(id: string, messageId: string): Promise<void>;
   sendQueuedNow(id: string, messageId: string): Promise<void>;
+  /** Stops the running task, then sends the queued message (only when it is flagged canInterrupt). */
+  interruptQueued(id: string, messageId: string): Promise<void>;
 
   // Requests (approvals, questions, plans)
   answer(requestId: string, answer: RequestAnswer): Promise<void>;

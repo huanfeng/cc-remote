@@ -513,6 +513,7 @@ export function Composer({ session, transcript, mobile, referenceTarget, quoteTa
 
   const queueOps = {
     onSendNow: (m: PendingMessage) => backend.sendQueuedNow(id, m.id!),
+    onInterruptSend: (m: PendingMessage) => backend.interruptQueued(id, m.id!),
     onEdit: (m: PendingMessage, v: string) => backend.editQueued(id, m.id!, v),
     onRemove: (m: PendingMessage) => backend.removeQueued(id, m.id!),
   };

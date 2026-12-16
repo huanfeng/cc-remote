@@ -351,7 +351,7 @@ export class MockBackend implements Backend {
     await latency();
     const s = this.session(id);
     if (s.status === 'running' || s.status === 'waiting') {
-      (s.queued ??= []).push({ id: nanoid(6), text: body.text, editable: true, canSendNow: true, delivery: 'pending' });
+      (s.queued ??= []).push({ id: nanoid(6), text: body.text, editable: true, canSendNow: true, canInterrupt: true, delivery: 'pending' });
       this.emitList(); this.emit(id, []);
       return { status: 'queued' as const };
     }
@@ -480,6 +480,16 @@ export class MockBackend implements Backend {
     if (!m) return;
     s.queued = s.queued?.filter(q => q.id !== mid);
     this.append(id, 'user', { text: m.text, payload: { steer: true } });
+    this.emitList();
+  }
+  async interruptQueued(id: string, mid: string) {
+    await latency();
+    const s = this.session(id);
+    const m = s.queued?.find(q => q.id === mid);
+    if (!m) return;
+    s.queued = s.queued?.filter(q => q.id !== mid);
+    this.append(id, 'status', { text: 'interrupted' });
+    this.append(id, 'user', { text: m.text });
     this.emitList();
   }
 

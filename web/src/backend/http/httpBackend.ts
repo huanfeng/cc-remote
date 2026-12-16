@@ -646,6 +646,7 @@ export class HttpBackend implements Backend {
   async editQueued(id: string, messageId: string, text: string) { await this.call('PATCH', this.queuePath(id, messageId), { text }); this.refresh(id); }
   async removeQueued(id: string, messageId: string) { await this.call('DELETE', this.queuePath(id, messageId)); this.refresh(id); }
   async sendQueuedNow(id: string, messageId: string) { await this.call('POST', `${this.queuePath(id, messageId)}/send`); this.refresh(id); }
+  async interruptQueued(id: string, messageId: string) { await this.call('POST', `${this.queuePath(id, messageId)}/interrupt`); this.refresh(id); }
 
   // ---------- requests ----------
   async answer(requestId: string, a: RequestAnswer) {

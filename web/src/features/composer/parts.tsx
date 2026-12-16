@@ -1,7 +1,7 @@
 // Pieces of the composer: the inline menus (slash commands, @mentions), the
 // attachment strip, the pending queue, the suggestion bar and the context ring.
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowUpRight, File, FileText, Folder, Pencil, X } from 'lucide-react';
+import { ArrowUpRight, CircleStop, File, FileText, Folder, Pencil, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -170,9 +170,10 @@ function RemoveButton({ name, onClick, mobile }: { name: string; onClick(): void
 
 // ---------- pending queue ----------
 
-export function PendingQueue({ items, controls, onSendNow, onEdit, onRemove, mobile }: {
+export function PendingQueue({ items, controls, onSendNow, onInterruptSend, onEdit, onRemove, mobile }: {
   items: PendingMessage[]; controls: boolean; mobile?: boolean;
-  onSendNow(m: PendingMessage): Promise<void>; onEdit(m: PendingMessage, text: string): Promise<void>; onRemove(m: PendingMessage): Promise<void>;
+  onSendNow(m: PendingMessage): Promise<void>; onInterruptSend?(m: PendingMessage): Promise<void>;
+  onEdit(m: PendingMessage, text: string): Promise<void>; onRemove(m: PendingMessage): Promise<void>;
 }) {
   const [editing, setEditing] = useState<string>();
   const [text, setText] = useState('');
@@ -199,7 +200,10 @@ export function PendingQueue({ items, controls, onSendNow, onEdit, onRemove, mob
           const note = !m.editable
             ? m.delivery === 'unknown'
               ? t('Delivery could not be confirmed. It will not be resent automatically; removing it only dismisses this notice.', '无法确认是否送达，不会自动重发；移除仅清除此提示。')
-              : m.delivery === 'pending' ? t('Confirming delivery…', '正在确认送达…') : t('Delivered; waiting for the agent to take it.', '已投递，等待处理。')
+              : m.delivery === 'pending' ? t('Confirming delivery…', '正在确认送达…')
+              : m.dispatch === 'now' ? t('Sent. Running commands move to the background and it is read at the next step; while a reply is being written, after that.', '已发送：运行中的命令会转入后台，下一步读取；正在写回复时则在回复结束后读取。')
+              : m.dispatch === 'interrupt' ? t('Stopping the current task, then sending.', '正在停止当前任务，随后发送。')
+              : t('Delivered; waiting for the agent to take it.', '已投递，等待处理。')
             : undefined;
           return (
             <li key={m.id ?? `legacy-${i}`} className="group/q flex items-start gap-2 rounded-lg px-1.5 py-1 hover:bg-surface-hover">
@@ -236,8 +240,15 @@ export function PendingQueue({ items, controls, onSendNow, onEdit, onRemove, mob
                   ) : (
                     <>
                       {m.canSendNow && (
-                        <Button size={mobile ? 'lg' : 'sm'} variant="ghost" className={cn(mobile && 'h-9')} disabled={busy} onClick={() => void run(() => onSendNow(m))}>
+                        <Button size={mobile ? 'lg' : 'sm'} variant="ghost" className={cn(mobile && 'h-9')} disabled={busy} onClick={() => void run(() => onSendNow(m))}
+                          title={t('Moves running commands to the background and delivers this at the next step. A reply being written is not cut short.', '把运行中的命令转入后台，在下一步送达；正在写的回复不会被打断。')}>
                           <ArrowUpRight className="size-3" />{t('Send now', '立即发送')}
+                        </Button>
+                      )}
+                      {m.canInterrupt && onInterruptSend && (
+                        <Button size={mobile ? 'lg' : 'sm'} variant="ghost" className={cn(mobile && 'h-9')} disabled={busy} onClick={() => void run(() => onInterruptSend(m))}
+                          title={t('Stops the current task (a running command is ended), then sends this.', '停止当前任务（运行中的命令会被终止），然后发送这条消息。')}>
+                          <CircleStop className="size-3" />{t('Interrupt & send', '打断并发送')}
                         </Button>
                       )}
                       {m.editable && (

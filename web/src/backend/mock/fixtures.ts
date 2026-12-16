@@ -98,7 +98,7 @@ const s1Session: Session = {
   id: 's1', provider: 'claude', title: '用量轮询改为自适应', cwd: 'D:/Develop/workspace/cc-remote', status: 'running',
   mode: 'managed', online: true, createdAt: ago(42), updatedAt: ago(0), lastConversationAt: ago(1),
   permissionMode: 'acceptEdits', model: 'opus', effort: 'high', profileName: 'Anthropic 官方',
-  queued: [{ id: 'q1', text: '改完之后顺便更新一下 docs/architecture.md 里关于轮询节奏的描述', editable: true, canSendNow: true, delivery: 'pending' }],
+  queued: [{ id: 'q1', text: '改完之后顺便更新一下 docs/architecture.md 里关于轮询节奏的描述', editable: true, canSendNow: true, canInterrupt: true, delivery: 'pending' }],
   live: {
     model: 'Opus 5.5', modelId: 'claude-opus-5-5', effort: 'high', costUSD: 1.82, durationMs: 1_840_000,
     contextTokens: 96_400, contextSize: 200_000, contextPercent: 48.2, activity: '正在运行 Bash：类型检查并运行用量测试', permissionMode: 'acceptEdits',
