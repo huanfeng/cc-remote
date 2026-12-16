@@ -17,6 +17,7 @@ import {
   type HostAddr, type Pin, type PinDuration, type RouteState, type Status, type StoredAddr, type Standing,
 } from '@/domain/hostRoute';
 import { createVerifier, guardedFetch, isLocalName, needsProof, probeAddress, type ProbeStatus } from '@/lib/hostProbe';
+import { resetConnections } from '@/platform/nativeConnections';
 
 declare const __APP_VERSION__: string | undefined;
 
@@ -379,7 +380,7 @@ function moveTo(id: string, reason: 'pinned' | 'down' | 'better') {
 }
 
 function evaluate(): boolean {
-  if (!currentHost || !activeAddr || leaving) return false;
+  if (!currentHost || !activeAddr || leaving || followingEntry) return false;
   const decision = decide({ list: routes, current: activeAddr.id, state, pin: readPin(currentHost.id), now: Date.now() });
   if (decision) moveTo(decision.to, decision.reason);
   return !!decision;
@@ -456,59 +457,113 @@ if (STANDALONE && browser && (!DESKTOP || DESKTOP_TAB) && currentHost && routes.
   connection?.addEventListener('change', () => { if (connection.type !== type) { type = connection.type; networkChanged(); } else wake(); });
 }
 
-/** After the current host stopped answering: asks every address and moves where the answers lead (the
- * page reopens there); then, for each address found through an entry (the main one or another) that does not
- * answer either, asks the entry for the address again (a tunnel's port changed) and, when it moved, reopens
- * the page with the new address saved. Resolves true when it moved, a message when an entry led elsewhere,
- * false otherwise; each entry at most once a minute, across reloads, so a bad entry cannot loop. */
+/** After the current host stopped answering (or is slow to): asks every address and, at the same time, the
+ * entries the addresses were found through (a tunnel's port changed). A new address from an entry that the host
+ * proves itself at is taken at once, without waiting for the old one to be given up; one that does not answer
+ * yet is followed only once the old address is down. Otherwise the page moves where the addresses' answers lead.
+ * Moving reopens the page (with the new address saved). Resolves true when it moved, a message when an entry led
+ * elsewhere, false otherwise; each entry that answered is asked at most once a minute, across reloads, so a bad
+ * entry cannot loop. */
 let relocating: Promise<boolean | string> | undefined;
 export function relocateHost(): Promise<boolean | string> {
   const host = currentHost;
   if (!host || leaving) return Promise.resolve(false);
   if (relocating) return relocating;
   if (routes.length < 2 && !routes.some(a => a.entry)) return Promise.resolve(false);
+  // A native client may still hold connections from before a sleep or a network change: a request on one waits
+  // for an answer that never comes, the probes below included. They start over on fresh connections.
+  resetConnections();
   return relocating = (async (): Promise<boolean | string> => {
-    await checkRoutes(true);
+    const asked = askEntries(host, routes);
+    const checked = checkRoutes(true);
+    const proven = (answer: EntryAnswer) => answer.moves.filter(m => m.ok);
+    const early = await Promise.race([asked.then(a => (proven(a).length ? a : undefined)), checked.then(() => undefined)]);
+    if (early) return followMoves(host, proven(early));
+    await checked;
     if (pendingMove) return true;
-    return refreshEntries(host);
+    const answer = await asked;
+    const moves = answer.moves.filter(m => m.ok || standing(state.health[m.addr.id]) === 'down');
+    return moves.length ? followMoves(host, moves) : answer.refused || false;
   })().finally(() => { relocating = undefined; });
 }
 
-/** Asks the entry of every address that is not answering for where it is now, and saves what moved. */
+/** Asks the entry of every address that is not answering for where it is now, and follows what moved. */
 async function refreshEntries(host: HostEntry): Promise<boolean | string> {
-  const moves: { addr: HostAddr; url: string }[] = [];
+  const answer = await askEntries(host, routes.filter(a => standing(state.health[a.id]) !== 'up'));
+  return answer.moves.length ? followMoves(host, answer.moves) : answer.refused || false;
+}
+
+/** A new address an entry gave; ok: the host proved itself there. */
+type EntryMove = { addr: HostAddr; url: string; ok: boolean };
+type EntryAnswer = { moves: EntryMove[]; refused: string };
+const askingEntry = new Set<string>();
+
+/** Asks the entries of addrs, all at once, where their addresses are now, and probes each new one. Only a new
+ * port is followed; a new name or scheme comes back as refused. */
+async function askEntries(host: HostEntry, addrs: HostAddr[]): Promise<EntryAnswer> {
   let refused = '';
-  for (const addr of routes) {
-    if (!addr.entry || standing(state.health[addr.id]) === 'up') continue;
+  const answers = await Promise.all(addrs.map(async (addr): Promise<EntryMove | undefined> => {
+    if (!addr.entry) return;
     const key = `cc-relocated@${host.id}${addr.main ? '' : '@' + addr.id}`;
+    if (askingEntry.has(key)) return;
     try {
-      if (Date.now() - Number(sessionStorage.getItem(key) || 0) < 60_000) continue;
-      sessionStorage.setItem(key, String(Date.now()));
+      if (Date.now() - Number(sessionStorage.getItem(key) || 0) < 60_000) return;
     } catch { /* storage unavailable: no loop guard across reloads, the in-page one still holds */ }
-    const url = await resolveEntry(addr.entry).catch(() => '');
-    if (!url || url === addr.url) continue;
-    if (!samePlace(addr.url, url)) {
-      refused ||= t(`${addr.entry} now leads to ${url}, not ${addr.url}. Only a new port is followed by itself; add the host again to trust the new address.`, `${addr.entry} 现在指向 ${url}，而不是 ${addr.url}。只有端口变化会自动跟随；如信任新地址，请重新添加该宿主。`);
-      continue;
-    }
-    moves.push({ addr, url });
-  }
-  if (!moves.length) return refused || false;
+    askingEntry.add(key);
+    try {
+      const url = await resolveEntry(addr.entry).catch(() => '');
+      // Only an answer counts against the minute: an entry that could not be read (a phone waking before its
+      // network is up) is asked again on the next retry, not a minute later. An answer, stale or new, is what
+      // could loop through reloads, so that is what waits.
+      if (!url) return;
+      try { sessionStorage.setItem(key, String(Date.now())); } catch { /* storage unavailable */ }
+      if (url === addr.url) return;
+      if (!samePlace(addr.url, url)) {
+        refused ||= t(`${addr.entry} now leads to ${url}, not ${addr.url}. Only a new port is followed by itself; add the host again to trust the new address.`, `${addr.entry} 现在指向 ${url}，而不是 ${addr.url}。只有端口变化会自动跟随；如信任新地址，请重新添加该宿主。`);
+        return;
+      }
+      // A first connection to a tunnel (name, TCP, TLS) can take longer than a probe of a known address.
+      const ok = (await probeAddress(url, host.token, { timeout: ENTRY_PROBE_MS })).status === 'ok';
+      return { addr, url, ok };
+    } finally { askingEntry.delete(key); }
+  }));
+  return { moves: answers.filter((m): m is EntryMove => !!m), refused };
+}
+const ENTRY_PROBE_MS = 5000;
+
+/** Saves the new addresses of host. */
+function saveMoves(id: string, moves: EntryMove[]) {
+  const list = loadHosts();
+  list.hosts = list.hosts.map(x => {
+    if (x.id !== id) return x;
+    const main = moves.find(m => m.addr.main);
+    return {
+      ...x, ...(main ? { url: main.url } : {}),
+      addrs: x.addrs?.map(a => { const moved = moves.find(m => !m.addr.main && m.addr.id === a.id); return moved ? { ...a, url: moved.url } : a; }),
+    };
+  });
+  saveHosts(list);
+}
+
+let followingEntry = false;
+function followMoves(host: HostEntry, moves: EntryMove[]): true {
+  // The page is leaving for the new address: the address checks still running must not send it elsewhere.
+  followingEntry = true;
   // Saving the new address is what reloads a phone's page (the shell watches the host list), so it waits too.
-  reloadWhenIdle(() => {
-    const list = loadHosts();
-    list.hosts = list.hosts.map(x => {
-      if (x.id !== host.id) return x;
-      const main = moves.find(m => m.addr.main);
-      return {
-        ...x, ...(main ? { url: main.url } : {}),
-        addrs: x.addrs?.map(a => { const moved = moves.find(m => !m.addr.main && m.addr.id === a.id); return moved ? { ...a, url: moved.url } : a; }),
-      };
-    });
-    saveHosts(list);
-    reopen();
-  }, t('The server address changed.\nRefresh to reconnect.', '服务器地址已变化。\n刷新后重新连接。'));
+  reloadWhenIdle(() => { saveMoves(host.id, moves); reopen(); }, t('The server address changed.\nRefresh to reconnect.', '服务器地址已变化。\n刷新后重新连接。'));
   return true;
+}
+
+/** For a host this page does not have open (the switcher, notifications), none of whose addresses answered:
+ * asks its entries where it is now and saves an address the host proves itself at. True when one moved. */
+export async function followHostEntries(host: HostEntry): Promise<boolean> {
+  if (host.id === currentHost?.id || !host.token) return false;
+  const addrs = hostAddresses(host);
+  if (!addrs.some(a => a.entry)) return false;
+  resetConnections();
+  const moves = (await askEntries(host, addrs)).moves.filter(m => m.ok);
+  if (moves.length) saveMoves(host.id, moves);
+  return moves.length > 0;
 }
 
 /** An automatic move reloads the page: at once when nothing is being typed; otherwise a toast offers
@@ -590,7 +645,7 @@ export type Ping = { online: boolean; running: number; waiting: number };
 
 /** Checks a host with its saved token: reachable, and how many sessions run or wait. Of a host that is
  * not open, every address is tried, the one used last first. */
-export async function pingHost(host: HostEntry, signal?: AbortSignal): Promise<Ping> {
+export async function pingHost(host: HostEntry, signal?: AbortSignal, followed = false): Promise<Ping> {
   for (const base of host.id === currentHost?.id ? [apiBase] : hostUrls(host)) {
     try {
       if (!(await tokenAllowed(base, host.token))) continue;
@@ -599,6 +654,11 @@ export async function pingHost(host: HostEntry, signal?: AbortSignal): Promise<P
       const items: { status?: string }[] = await response.json();
       return { online: true, running: items.filter(x => x.status === 'running').length, waiting: items.filter(x => x.status === 'waiting').length };
     } catch { /* this address did not answer: the next one */ }
+  }
+  // None answered: a host found through an entry may have moved (a tunnel's port changed) while it was not open.
+  if (!followed && !signal?.aborted && await followHostEntries(host)) {
+    const moved = loadHosts().hosts.find(x => x.id === host.id);
+    if (moved) return pingHost(moved, signal, true);
   }
   return { online: false, running: 0, waiting: 0 };
 }

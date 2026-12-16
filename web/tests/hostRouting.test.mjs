@@ -24,8 +24,8 @@ function storage(initial = {}) {
 let serial = 0;
 /** Loads the page with `host` saved, `memory` of earlier visits, and `network` saying which addresses answer
  * (origin → 'host' | 'other' | 'old' | 'down'). */
-async function openPage({ host, memory = {}, network }) {
-  const local = storage({ 'cc-hosts:v1': JSON.stringify({ current: 'h', hosts: [{ id: 'h', token: TOKEN, ...host }] }), ...memory });
+async function openPage({ host, others = [], memory = {}, network }) {
+  const local = storage({ 'cc-hosts:v1': JSON.stringify({ current: 'h', hosts: [{ id: 'h', token: TOKEN, ...host }, ...others] }), ...memory });
   const asked = [], reloads = [];
   Object.assign(globalThis, {
     __reloads: [], localStorage: local, sessionStorage: storage(),
@@ -38,12 +38,13 @@ async function openPage({ host, memory = {}, network }) {
       const url = new URL(String(input));
       asked.push(url.origin + url.pathname + (init?.headers?.Authorization ? ' +token' : ''));
       const kind = network[url.origin] ?? 'down';
+      if (typeof kind === 'function') return kind(url, init);
       if (kind === 'down') throw new TypeError('network down');
       if (url.pathname === '/api/hello') {
         if (kind === 'old') return json({ error: 'Invalid access token' }, 401);
         return json({ proof: proofOf(kind === 'other' ? 'someone-elses-token' : TOKEN, url.searchParams.get('nonce')), scope: 'network' });
       }
-      return json({});
+      return json(url.pathname === '/api/sessions' ? [] : {});
     },
   });
   globalThis.window = globalThis;
@@ -130,4 +131,106 @@ test('a better address is taken only once it has answered steadily', async () =>
   assert.equal(page.reloads.length, 1, 'the home address answered the confirming probes in a row');
   assert.equal(memoryOf(page.local).current, 'home');
   assert.match(page.messages[0], /Home is reachable again/);
+});
+
+test('an entry that could not be read does not hold back the next try', async () => {
+  // A tunnel's port changed while the phone slept; on waking, the network is not up yet and the entry cannot be read.
+  let entryUp = false;
+  const page = await openPage({
+    host: { url: 'https://home.example.com:1111', entry: 'https://addr.example.com/', via: 'text' },
+    network: {
+      'https://addr.example.com': () => {
+        if (!entryUp) throw new TypeError('network down');
+        return new Response('https://home.example.com:2222\n');
+      },
+      'https://home.example.com:2222': 'host',
+    },
+  });
+  assert.equal(await page.hosts.relocateHost(), false);
+  assert.equal(page.reloads.length, 0);
+  // Seconds later the network is back: the entry is asked again at once, not a minute later.
+  entryUp = true;
+  assert.equal(await page.hosts.relocateHost(), true);
+  assert.equal(page.reloads.length, 1);
+  assert.equal(JSON.parse(page.local.getItem('cc-hosts:v1')).hosts[0].url, 'https://home.example.com:2222');
+});
+
+test('an entry that answered is asked at most once a minute, so a stale answer cannot loop', async () => {
+  let asked = 0;
+  const page = await openPage({
+    host: { url: 'https://home.example.com:1111', entry: 'https://addr.example.com/', via: 'text' },
+    network: { 'https://addr.example.com': () => { asked++; return new Response('https://home.example.com:1111'); } },
+  });
+  assert.equal(await page.hosts.relocateHost(), false);
+  assert.equal(await page.hosts.relocateHost(), false);
+  assert.equal(asked, 1);
+});
+
+/** An address that takes no connection: the request waits until it is given up. */
+const hangs = (_url, init) => new Promise((_, reject) => init?.signal?.addEventListener('abort', () => reject(init.signal.reason)));
+const tunnel = { url: 'https://home.example.com:1111', entry: 'https://addr.example.com/', via: 'text' };
+
+test('a new port the host proves itself at is taken without waiting for the old address to time out', async () => {
+  const page = await openPage({
+    host: tunnel,
+    network: {
+      'https://home.example.com:1111': hangs,
+      'https://addr.example.com': () => new Response('https://home.example.com:2222'),
+      'https://home.example.com:2222': 'host',
+    },
+  });
+  const started = Date.now();
+  assert.equal(await page.hosts.relocateHost(), true);
+  assert.ok(Date.now() - started < 2000, `followed the entry after ${Date.now() - started} ms`);
+  assert.equal(page.reloads.length, 1);
+  assert.equal(JSON.parse(page.local.getItem('cc-hosts:v1')).hosts[0].url, 'https://home.example.com:2222');
+});
+
+test('a new port that does not answer is not taken while the old address still answers', async () => {
+  const page = await openPage({
+    host: tunnel,
+    network: {
+      'https://home.example.com:1111': 'host',
+      'https://addr.example.com': () => new Response('https://home.example.com:2222'),
+    },
+  });
+  assert.equal(await page.hosts.relocateHost(), false);
+  assert.equal(page.reloads.length, 0);
+  assert.equal(JSON.parse(page.local.getItem('cc-hosts:v1')).hosts[0].url, 'https://home.example.com:1111');
+});
+
+test('a new port that does not answer yet is still followed once the old address is down', async () => {
+  const page = await openPage({
+    host: tunnel,
+    network: { 'https://addr.example.com': () => new Response('https://home.example.com:2222') },
+  });
+  assert.equal(await page.hosts.relocateHost(), true);
+  assert.equal(page.reloads.length, 1);
+});
+
+test('an entry leading to another name is refused, and the page says so', async () => {
+  const page = await openPage({
+    host: tunnel,
+    network: { 'https://addr.example.com': () => new Response('https://elsewhere.example.com:2222'), 'https://elsewhere.example.com:2222': 'host' },
+  });
+  assert.match(String(await page.hosts.relocateHost()), /Only a new port is followed/);
+  assert.equal(page.reloads.length, 0);
+});
+
+test('a host not open here follows its entry when none of its addresses answers, without reloading the page', async () => {
+  const other = { id: 'o', token: TOKEN, url: 'https://far.example.com:1111', entry: 'https://far-addr.example.com/', via: 'text' };
+  const page = await openPage({
+    host: { url: 'https://here.example.com' }, others: [other],
+    network: {
+      'https://here.example.com': 'host',
+      'https://far-addr.example.com': () => new Response('https://far.example.com:3333'),
+      'https://far.example.com:3333': 'host',
+    },
+  });
+  const ping = await page.hosts.pingHost(other);
+  assert.equal(ping.online, true);
+  assert.equal(JSON.parse(page.local.getItem('cc-hosts:v1')).hosts[1].url, 'https://far.example.com:3333');
+  assert.equal(page.reloads.length, 0);
+  // The open host is left to its own page.
+  assert.equal(await page.hosts.followHostEntries(JSON.parse(page.local.getItem('cc-hosts:v1')).hosts[0]), false);
 });
