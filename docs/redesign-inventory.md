@@ -230,7 +230,7 @@
 | GET/POST `/commands` | — |
 | `/stop`、`/exit` | — |
 | `/steer` | 失败 409 带 `delivery`；查询用 `GET /steer/{sendId}` |
-| `/queue/{mid}` | PATCH 或 DELETE；立即发送用 `/send` |
+| `/queue/{mid}` | PATCH 或 DELETE；立即发送用 `/send`，打断并发送用 `/interrupt`（仅 Claude 托管，消息带 `canInterrupt` 时） |
 | `/uploads` | multipart；读取用 `GET /uploads/{uid}` |
 | `/file?path&base` | 带 X-CC-Path；过大 413；下载链接 `/file/link` → `/api/download/{ticket}` |
 | `/mentions?q` | 返回 `{paths}` |

@@ -350,6 +350,9 @@ func (rt *sessionRuntime) queuedMessages() []store.QueuedMessage {
 		q := m.QueuedMessage
 		q.Editable = m.deferred && i >= len(rt.sent)-rt.unwritten && m.Delivery == ""
 		q.CanSendNow = q.Editable && rt.turn && rt.approvals == 0 && !rt.steering && (rt.provider == engine.Claude || len(m.Payload) == 0)
+		// Stopping first also works with an open approval (it is denied), but not
+		// while a stop is already under way: a second stop ends the process.
+		q.CanInterrupt = q.Editable && rt.turn && !rt.steering && !rt.interrupting && !rt.stopping && rt.proc != nil && rt.provider == engine.Claude
 		out = append(out, q)
 	}
 	return append(out, rt.uncertain...)

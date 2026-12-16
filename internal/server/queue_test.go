@@ -319,7 +319,7 @@ func TestTerminalSendQueuedNowUsesNativeShortcut(t *testing.T) {
 }
 
 func TestClaudeSendQueuedItemPromotesOnlySelectedMessage(t *testing.T) {
-	_, ts, _, procs := withFakeProc(t)
+	s, ts, _, procs := withFakeProc(t)
 	x := createSession(t, ts)
 	base := "/api/sessions/" + x.ID
 	request(t, ts, "POST", base+"/messages", map[string]string{"text": "start"}, testToken)
@@ -342,12 +342,80 @@ func TestClaudeSendQueuedItemPromotesOnlySelectedMessage(t *testing.T) {
 	if got := p.nowCopy(); len(got) != 1 || got[0] != "queued-0003" {
 		t.Fatalf("SendNow used for %q", got)
 	}
+	if p.stopCount() != 0 {
+		t.Fatal("send now stopped the turn")
+	}
+	s.mu.Lock()
+	for _, item := range s.procs[x.ID].queuedMessages() {
+		if item.ID == "queued-0003" && (item.Dispatch != "now" || item.Delivery != "") {
+			t.Errorf("released item: dispatch %q delivery %q (a delivery would change how an exit treats it)", item.Dispatch, item.Delivery)
+		}
+	}
+	s.mu.Unlock()
 	p.result(nil)
 	p.replay("queued-0003")
 	p.result(nil)
 	await(t, func() bool { return len(p.sentCopy()) == 3 })
 	if got := p.sentCopy()[2]; got != "queued-0002" {
 		t.Fatalf("remaining queue reordered: %q", got)
+	}
+}
+
+// Interrupt and send stops the turn once and writes only the chosen message
+// next, as a plain message (the running tool is ended, nothing is moved
+// aside); the held messages behind it keep their order.
+func TestClaudeInterruptQueuedItemStopsTurnAndSendsChosenMessage(t *testing.T) {
+	s, ts, _, procs := withFakeProc(t)
+	x := createSession(t, ts)
+	base := "/api/sessions/" + x.ID
+	request(t, ts, "POST", base+"/messages", map[string]string{"text": "start"}, testToken)
+	p := <-procs
+	await(t, func() bool { return len(p.sentCopy()) == 1 })
+	p.replay("start")
+	for _, id := range []string{"queued-0002", "queued-0003"} {
+		request(t, ts, "POST", base+"/messages", map[string]any{"text": id, "defer": true, "sendId": id}, testToken)
+	}
+	s.mu.Lock()
+	for _, item := range s.procs[x.ID].queuedMessages() {
+		if !item.CanSendNow || !item.CanInterrupt {
+			t.Errorf("%s offers send now %v, interrupt %v", item.ID, item.CanSendNow, item.CanInterrupt)
+		}
+	}
+	s.mu.Unlock()
+	for i := 0; i < 2; i++ { // a repeated request is answered, not run again
+		if c, b := request(t, ts, "POST", base+"/queue/queued-0003/interrupt", nil, testToken); c != 202 {
+			t.Fatalf("interrupt %d %s", c, b)
+		}
+	}
+	await(t, func() bool { return len(p.sentCopy()) == 2 && p.stopCount() == 1 })
+	if got := p.sentCopy()[1]; got != "queued-0003" {
+		t.Fatalf("sent wrong item %q", got)
+	}
+	if got := p.nowCopy(); len(got) != 0 {
+		t.Fatalf("an interrupting send went through SendNow: %q", got)
+	}
+	s.mu.Lock()
+	for _, item := range s.procs[x.ID].queuedMessages() {
+		if item.ID == "queued-0003" && (item.Dispatch != "interrupt" || item.Editable || item.CanSendNow || item.CanInterrupt) {
+			t.Errorf("released item still offers actions: %+v", item)
+		}
+		if item.ID == "queued-0002" && item.CanInterrupt {
+			t.Error("a stop is under way; a second one would end the process")
+		}
+	}
+	s.mu.Unlock()
+	if c, _ := request(t, ts, "POST", base+"/queue/queued-0002/interrupt", nil, testToken); c != 409 {
+		t.Fatalf("second interrupt while stopping answered %d", c)
+	}
+	p.result(errors.New("interrupted"))
+	p.replay("queued-0003")
+	p.result(nil)
+	await(t, func() bool { return len(p.sentCopy()) == 3 })
+	if got := p.sentCopy()[2]; got != "queued-0002" {
+		t.Fatalf("remaining queue reordered: %q", got)
+	}
+	if p.stopCount() != 1 {
+		t.Fatalf("stopped %d times", p.stopCount())
 	}
 }
 
