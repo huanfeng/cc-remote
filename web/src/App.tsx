@@ -15,11 +15,14 @@ import { HttpBackend } from '@/backend/http/httpBackend';
 import { useApp } from '@/store/app';
 import { useCompletionRead } from '@/store/completionRead';
 import { releaseMissing, releaseSessionCache, releaseTranscriptWatches } from '@/store/transcripts';
-import { ProofError, STANDALONE, apiBase, connectError, hostFetch, hostKey, relocateHost, useHosts } from '@/lib/hosts';
+import { ProofError, STANDALONE, apiBase, connectError, currentHost, hostAddresses, hostFetch, hostKey, relocateHost, useHosts } from '@/lib/hosts';
+import { isLocalNetworkHost } from '@/domain/localNetwork';
+import { ensureLocalNetwork, recheckLocalNetwork } from '@/platform/mobileLocalNetwork';
 import { applyIdentity } from '@/lib/identity';
 import { useApplyTheme } from '@/lib/theme';
 import { useIsMobile } from '@/lib/hooks';
 import { lang, t } from '@/lib/i18n';
+import { connLog, connStep, nextAttempt } from '@/lib/connectionLog';
 import { trackVisualViewport } from '@/domain/viewport';
 import { toast } from '@/components/ui/toast';
 import { DesktopShell } from '@/app/DesktopShell';
@@ -96,6 +99,19 @@ function HostApp() {
     return () => b.dispose();
   }, [token]);
 
+  // Android 17 keeps the app off the local network until allowed: a LAN address of this host asks for it as the
+  // page opens, and coming back (from the app's settings) checks again. Allowed just now: connect at once.
+  useEffect(() => {
+    if (!MOBILE_HOST || !currentHost) return;
+    const lan = hostAddresses(currentHost).map(a => a.url).find(isLocalNetworkHost);
+    if (!lan) return;
+    const allowed = (now: boolean) => { if (now) useConnection.getState().retry(); };
+    void ensureLocalNetwork(lan).then(allowed);
+    const back = () => { if (!document.hidden) void recheckLocalNetwork().then(allowed); };
+    document.addEventListener('visibilitychange', back);
+    return () => document.removeEventListener('visibilitychange', back);
+  }, []);
+
   // Checks the token with /api/info. A host that does not answer (restarting, a
   // tunnel moving) is tried again every 10 s; a refused token is not.
   useEffect(() => {
@@ -105,18 +121,25 @@ function HostApp() {
     // A host that is slow to answer may have moved (a tunnel's port changed): the addresses and entries are asked
     // alongside, rather than after the 15 s the check may take. What an entry refused is shown if the check fails.
     let refusedEarly = '';
+    const tryNo = nextAttempt();
+    const started = Date.now();
+    const checked = connStep(t(`Try ${tryNo}: ask ${apiBase || 'this host'} for /api/info`, `第 ${tryNo} 次连接：向 ${apiBase || '本页宿主'} 请求 /api/info`));
     const slow = STANDALONE ? window.setTimeout(() => {
+      connLog(t(`No answer after ${SLOW_INFO_MS / 1000} s: looking for a working address alongside`, `${SLOW_INFO_MS / 1000} 秒无应答，同时开始查找可用地址`), 'warn');
       void relocateHost().then(moved => { if (typeof moved === 'string') refusedEarly = moved; });
     }, SLOW_INFO_MS) : 0;
     backend.info().then(info => {
       window.clearTimeout(slow);
+      checked(t(`connected, ${Date.now() - started} ms`, `已连接，${Date.now() - started} ms`), 'ok');
       if (!live) return;
       useApp.getState().setInfo(info);
       useConnection.getState().connected();
     }, (e: unknown) => {
       window.clearTimeout(slow);
-      if (!live) return;
       const status = e instanceof BackendError ? e.status : 0;
+      const reason = e instanceof Error ? e.message : String(e);
+      checked(t(`failed after ${Date.now() - started} ms: ${reason}`, `${Date.now() - started} ms 后失败：${reason}`), 'error');
+      if (!live) return;
       if (status === 401) { useConnection.getState().unauthorized(); return; }
       // No answer, or a proxy in front of the host saying it is down: both pass, so try again.
       const unreachable = !status || status === 502 || status === 503 || status === 504;
@@ -126,12 +149,14 @@ function HostApp() {
       // A host found through an entry may have moved (a tunnel's port changed), or the LAN address
       // may have stopped answering: ask again; the page reopens there when it moved.
       if (STANDALONE) void relocateHost().then(moved => { const refused = typeof moved === 'string' ? moved : refusedEarly; if (live && refused) show(refused); });
+      connLog(t(`Trying again in ${RETRY_MS / 1000} s`, `${RETRY_MS / 1000} 秒后重试`));
       timer = window.setTimeout(() => useConnection.getState().retry(), RETRY_MS);
     });
     const retryOnResume = () => {
       if (timer && !document.hidden && window.__CC_MOBILE_ACTIVE__ !== false) {
         window.clearTimeout(timer);
         timer = 0;
+        connLog(t('Back in view or online again: trying now', '回到前台或网络恢复，立即重试'));
         useConnection.getState().retry();
       }
     };
@@ -190,6 +215,7 @@ function Connected({ backend }: { backend: Backend }) {
         }
       }
       useApp.getState().setSessions(s);
+      if (useConnection.getState().offline) connLog(t('The session list answers again', '会话列表恢复'), 'ok');
       useConnection.setState({ offline: '' });
       // Sessions gone from the host (deleted here or elsewhere) release their cache and draft.
       releaseMissing(new Set(s.map(x => x.id)));
@@ -201,6 +227,7 @@ function Connected({ backend }: { backend: Backend }) {
       }
     }, e => {
       if (!live) return;
+      if (!useConnection.getState().offline) connLog(t(`The session list stopped answering: ${e.message}`, `会话列表请求失败：${e.message}`), 'error');
       useConnection.setState({ offline: e.status || NATIVE ? e.message : connectError() });
       // The list stopped answering: on the standalone page the host may have moved (LAN, tunnel port).
       if (!STANDALONE || e.status) return;

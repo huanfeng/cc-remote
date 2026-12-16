@@ -234,3 +234,19 @@ test('a host not open here follows its entry when none of its addresses answers,
   // The open host is left to its own page.
   assert.equal(await page.hosts.followHostEntries(JSON.parse(page.local.getItem('cc-hosts:v1')).hosts[0]), false);
 });
+
+test('the connection log tells which address was tried and what the entry gave', async () => {
+  const { useConnectionLog } = await import('../src/lib/connectionLog.ts');
+  const page = await openPage({
+    host: tunnel,
+    network: { 'https://addr.example.com': () => new Response('https://home.example.com:2222'), 'https://home.example.com:2222': 'host' },
+  });
+  const before = useConnectionLog.getState().entries.length;
+  assert.equal(await page.hosts.relocateHost(), true);
+  const lines = useConnectionLog.getState().entries.slice(before).map(e => e.text).join('\n');
+  assert.match(lines, /1\/1.*https:\/\/home\.example\.com:1111/, lines);  // the current address, by its place
+  assert.match(lines, /https:\/\/addr\.example\.com\/.*https:\/\/home\.example\.com:2222/, lines); // the entry's answer
+  // Every step of this page ended (an earlier test's page may still wait on an address that hangs).
+  assert.ok(!useConnectionLog.getState().steps.some(x => /addr\.example\.com|:2222/.test(x.text)), 'every step ended');
+  assert.ok(JSON.parse(page.local.getItem('ccn-connlog@h')).length > 0, 'saved for the next page');
+});

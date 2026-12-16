@@ -15,6 +15,8 @@ import { ErrorText, errorMessage } from '@/features/dialogs/common';
 import { GroupTitle, HOST_ICONS, HostGlyph, SectionHeader, useReportDirty } from './parts';
 import { SignOutRow } from '@/features/auth/SignOut';
 import { ConnectionAddresses } from './ConnectionAddresses';
+import { ConnectionLogPanel } from '@/features/standalone/ConnectionLogPanel';
+import { STANDALONE } from '@/lib/hosts';
 import { ServerUpdates } from './ServerUpdates';
 import { UploadLimitSetting } from './UploadLimitSetting';
 
@@ -67,6 +69,7 @@ export function HostSection({ mobile }: { mobile: boolean }) {
 
       <ServerUpdates info={info} />
       <ConnectionAddresses />
+      {STANDALONE && <ConnectionLogPanel className="mb-4 mt-2 px-1" />}
       <UploadLimitSetting />
 
       <GroupTitle>{t('Host', '宿主')}</GroupTitle>

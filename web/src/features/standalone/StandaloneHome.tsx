@@ -3,7 +3,7 @@
 // the add form by itself: on an unsteady network the page would sit on a form
 // asking for the token again. An unreachable host is tried again every 10 s.
 import { useState } from 'react';
-import { ArrowRight, Pencil, Plus, RefreshCw } from 'lucide-react';
+import { ArrowRight, Pencil, Plus, RefreshCw, Wifi } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/components/lib/utils';
@@ -17,6 +17,8 @@ import { SafetyNotice, useSafetyAck } from '@/features/auth/SafetyNotice';
 import { useConnection } from '@/features/auth/connection';
 import { HostFormDialog } from './HostForm';
 import { MobileServerManagerButton } from './MobileServerManagerButton';
+import { ConnectionLogPanel, ConnectionSteps } from './ConnectionLogPanel';
+import { requestLocalNetwork, useLocalNetwork } from '@/platform/mobileLocalNetwork';
 import { AllowHint, HideAddressesButton, useHiddenAddresses } from './parts';
 import { DESKTOP } from '@/platform/desktop';
 import { NATIVE } from '@/platform/runtime';
@@ -43,6 +45,8 @@ export function StandaloneHome({ choose = false }: { choose?: boolean }) {
   const retrying = useConnection(s => s.retrying);
   const token = useConnection(s => s.token);
   const retry = useConnection(s => s.retry);
+  const lanBlocked = useLocalNetwork(s => s.blocked);
+  const lanState = useLocalNetwork(s => s.state);
   const host = choose ? undefined : currentHost;
   const others = loadHosts().hosts.filter(x => x.id !== host?.id);
   const big = cn(mobile && 'h-10');
@@ -116,12 +120,24 @@ export function StandaloneHome({ choose = false }: { choose?: boolean }) {
           <HideAddressesButton hidden={hidden} set={setHidden} />
         </div>
 
+        {lanBlocked && (
+          <div role="alert" className="flex flex-col gap-2 rounded-lg border border-warning/40 bg-warning-surface px-3 py-2.5 text-ui-sm">
+            <p className="leading-5">{t(
+              'Android has not allowed this app on the local network, so a host at a local address (192.168.x.x, 10.x.x.x, .local) never answers here, even though a browser reaches it.',
+              '系统未允许本应用访问局域网，所以局域网地址（192.168.x.x、10.x.x.x、.local 等）上的宿主在这里会一直连接超时，即使浏览器能打开。')}</p>
+            <Button size="sm" className="self-start" onClick={() => void requestLocalNetwork().then(ok => { if (ok) retry(); })}>
+              <Wifi className="size-4" />{lanState === 'denied' ? t('Allow in app settings', '去应用设置中允许') : t('Allow local network access', '允许访问局域网')}
+            </Button>
+          </div>
+        )}
+
         {connecting ? (
-          <p role="status" className="flex items-center gap-2 text-ui-sm text-foreground-subtle"><Spinner className="size-3.5" />{t('Connecting…', '正在连接…')}</p>
+          <ConnectionSteps />
         ) : (
           <div className="flex flex-col gap-1.5">
             <ErrorText>{error || (noToken ? t('Signed out of this host. Edit it to enter its access token.', '已退出此宿主。编辑宿主以重新输入访问令牌。') : '')}</ErrorText>
             {retrying && <p className="text-ui-xs text-foreground-subtlest">{t('Trying again every 10 seconds; the page opens by itself once the host answers.', '每 10 秒自动重试，宿主恢复后自动进入。')}</p>}
+            <ConnectionSteps header={false} />
           </div>
         )}
 
@@ -135,6 +151,8 @@ export function StandaloneHome({ choose = false }: { choose?: boolean }) {
             <Pencil className="size-4" />{t('Edit host', '编辑宿主')}
           </Button>
         </div>
+
+        <ConnectionLogPanel />
 
         {DESKTOP && <ThisComputer />}
         {DESKTOP && <Button variant="ghost" className="self-start" onClick={openDesktopAbout}>{t('About & updates', '关于与更新')}</Button>}

@@ -12,7 +12,8 @@ import { hmacSha256Hex } from './hmac.ts';
  * mismatch: something answers as a host but does not hold this token. old: a host from before
  * the proof, which cannot be trusted over plain http. */
 export type ProbeStatus = 'ok' | 'down' | 'mismatch' | 'old';
-export interface ProbeResult { status: ProbeStatus; ms?: number }
+/** reason: why an address counts as down (a timeout, an HTTP status, the network error), for the connection log. */
+export interface ProbeResult { status: ProbeStatus; ms?: number; reason?: string }
 
 export const isLocalName = (hostname: string) => {
   const host = hostname.replace(/^\[|\]$/g, '');
@@ -39,24 +40,27 @@ export async function probeAddress(url: string, token: string, options: ProbeOpt
   let response: Response;
   try {
     response = await fetcher(`${url}/api/hello?nonce=${challenge}&scope=network`, { cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(timeout) });
-  } catch { return { status: 'down' }; }
+  } catch (err) {
+    const name = (err as { name?: string })?.name;
+    return { status: 'down', ms: Math.round(now() - started), reason: name === 'TimeoutError' || name === 'AbortError' ? `timeout ${timeout} ms` : String((err as Error)?.message || err) };
+  }
   // A host before the proof answers 401 (it wants the token for everything) or 404.
   const before = response.status === 401 || response.status === 404;
-  if (!response.ok && !before) return { status: 'down' };
+  if (!response.ok && !before) return { status: 'down', reason: `HTTP ${response.status}` };
   let reply: { proof?: unknown; scope?: unknown } | undefined;
   if (response.ok) {
-    try { reply = await response.json(); } catch { return { status: 'down' }; } // a page that is not a host
+    try { reply = await response.json(); } catch { return { status: 'down', reason: 'not a cc-remote host' }; } // a page that is not a host
   }
   if (reply?.scope === 'network') {
     if (!token) return done('ok');
     const expected = await hmacSha256Hex(token, PROOF_PREFIX + challenge);
     return done(reply.proof === expected ? 'ok' : 'mismatch');
   }
-  if (response.ok && typeof reply?.proof !== 'string') return { status: 'down' };
+  if (response.ok && typeof reply?.proof !== 'string') return { status: 'down', reason: 'not a cc-remote host' };
   // A host that cannot prove itself: acceptable where the certificate vouches for it.
   if (needsProof(url)) return done('old');
   const legacy = await fetcher(`${url}/api/info`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(timeout) }).catch(() => undefined);
-  return legacy?.ok ? done('ok') : { status: 'down' };
+  return legacy?.ok ? done('ok') : { status: 'down', reason: legacy ? `HTTP ${legacy.status}` : 'no answer' };
 }
 
 /** Remembers a verified address for a short while, so the requests of one page do not each ask. The proof is
