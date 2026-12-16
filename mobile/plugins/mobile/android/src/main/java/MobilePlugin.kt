@@ -50,7 +50,15 @@ class HostConfigArgs { lateinit var value: String }
 class UpdateFileProvider : FileProvider()
 
 /** Serial worker owns update/download state. Only intents run on the UI thread. */
-@TauriPlugin(permissions = [Permission(alias = "notifications", strings = [Manifest.permission.POST_NOTIFICATIONS])])
+/** Android 17 (API 37) cuts apps targeting it off the local network (192.168.x.x, 10.x.x.x, .local ...) until
+ * the user grants this: connections to a LAN host just time out. Spelled out, the constant is API 37 only. */
+private const val ACCESS_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
+private const val LOCAL_NETWORK_SDK = 37
+
+@TauriPlugin(permissions = [
+    Permission(alias = "notifications", strings = [Manifest.permission.POST_NOTIFICATIONS]),
+    Permission(alias = "localNetwork", strings = [ACCESS_LOCAL_NETWORK]),
+])
 class MobilePlugin(private val activity: Activity) : Plugin(activity) {
     private val worker = Executors.newSingleThreadExecutor()
     private val prefs = activity.getSharedPreferences("cc-mobile", Context.MODE_PRIVATE)
@@ -127,6 +135,39 @@ class MobilePlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     private fun notificationPermission() = JSObject().apply { put("allowed", notifications.allowed()) }
+
+    /** required: this Android asks for it at all; allowed: granted (or not required); state: what asking would do. */
+    private fun localNetworkPermission() = JSObject().apply {
+        val required = Build.VERSION.SDK_INT >= LOCAL_NETWORK_SDK
+        val state = if (required) getPermissionState("localNetwork") else PermissionState.GRANTED
+        put("required", required)
+        put("allowed", state == PermissionState.GRANTED)
+        put("state", when (state) {
+            PermissionState.GRANTED -> "granted"
+            PermissionState.PROMPT, PermissionState.PROMPT_WITH_RATIONALE -> "prompt"
+            else -> "denied"
+        })
+    }
+
+    @Command fun localNetworkStatus(invoke: Invoke) = invoke.resolve(localNetworkPermission())
+
+    /** Asks the user; once they said no for good, opens the app's settings where it can still be switched on. */
+    @Command fun localNetworkRequest(invoke: Invoke) = notificationAction(invoke) {
+        if (Build.VERSION.SDK_INT < LOCAL_NETWORK_SDK) { invoke.resolve(localNetworkPermission()); return@notificationAction }
+        when (getPermissionState("localNetwork")) {
+            PermissionState.GRANTED -> invoke.resolve(localNetworkPermission())
+            PermissionState.PROMPT, PermissionState.PROMPT_WITH_RATIONALE ->
+                requestPermissionForAlias("localNetwork", invoke, "localNetworkPermissionResult")
+            else -> {
+                activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                invoke.resolve(localNetworkPermission())
+            }
+        }
+    }
+
+    @PermissionCallback
+    private fun localNetworkPermissionResult(invoke: Invoke) = invoke.resolve(localNetworkPermission())
 
     private fun notificationAction(invoke: Invoke, action: () -> Unit) = activity.runOnUiThread {
         try { action() }
