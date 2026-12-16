@@ -145,6 +145,7 @@ type fakeProc struct {
 	mu     sync.Mutex
 	sent   []string
 	now    []string        // the messages written through SendNow (also in sent)
+	stops  int             // how often the turn was asked to stop
 	tasks  map[string]bool // tasks this process tracks as running
 	closed bool
 	done   chan struct{}
@@ -165,12 +166,23 @@ func (p *fakeProc) SendNow(text string) error {
 	return nil
 }
 
+func (p *fakeProc) stopCount() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.stops
+}
+
 func (p *fakeProc) nowCopy() []string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return append([]string(nil), p.now...)
 }
-func (p *fakeProc) Interrupt() error     { return nil } // ignores it, like a stuck turn
+func (p *fakeProc) Interrupt() error { // counted, but the turn goes on: it ends when the test says so
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.stops++
+	return nil
+}
 func (p *fakeProc) BackgroundTasks() int { return 0 }
 func (p *fakeProc) HasTask(id string) bool {
 	p.mu.Lock()

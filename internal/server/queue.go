@@ -279,19 +279,7 @@ func (s *Server) sendQueueMessage(w http.ResponseWriter, r *http.Request) {
 		// until the replay confirms consumption, just as with native typing.
 		// Move only the selected item ahead of the host-held tail. The
 		// remaining deferred messages retain their relative order.
-		start := len(rt.sent) - rt.unwritten
-		for i := start; i < len(rt.sent); i++ {
-			if rt.sent[i].ID == mid {
-				next := rt.sent[i]
-				next.deferred = false
-				// A command (/compact, a skill) has its own handling; only plain
-				// messages are pushed in ahead of the running tool.
-				next.now = !strings.HasPrefix(next.Text, "/")
-				copy(rt.sent[start+1:i+1], rt.sent[start:i])
-				rt.sent[start] = next
-				break
-			}
-		}
+		promoteLocked(rt, mid, "now")
 		s.sent.remember(id, operation, "queue-delivered")
 		s.writeLocked(rt)
 		s.mu.Unlock()
@@ -368,6 +356,60 @@ func (s *Server) sendQueueMessage(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "Instruction delivered but could not be saved; retry the same queue ID")
 		return
 	}
+	respond(w, 202, map[string]string{"status": "queue-delivered"})
+}
+
+// promoteLocked moves one message the host still holds ahead of the others and
+// releases it for writing; the rest keep their order. dispatch is "now" (read at
+// the next tool boundary, brought forward) or "interrupt" (the caller stops the
+// running turn).
+func promoteLocked(rt *sessionRuntime, mid, dispatch string) {
+	start := len(rt.sent) - rt.unwritten
+	for i := start; i < len(rt.sent); i++ {
+		if rt.sent[i].ID != mid {
+			continue
+		}
+		next := rt.sent[i]
+		next.deferred = false
+		next.Dispatch = dispatch
+		// A command (/compact, a skill) has its own handling; only plain
+		// messages are pushed in ahead of the running tool.
+		next.now = dispatch == "now" && !strings.HasPrefix(next.Text, "/")
+		copy(rt.sent[start+1:i+1], rt.sent[start:i])
+		rt.sent[start] = next
+		return
+	}
+}
+
+// interruptQueueMessage stops the running turn and sends the chosen queued
+// message right after it (Claude Code, managed). Unlike send now, the running
+// command is ended, which is also the only way to get ahead of a reply that is
+// being written. The other held messages stay behind it, as after a stop.
+func (s *Server) interruptQueueMessage(w http.ResponseWriter, r *http.Request) {
+	id, mid := r.PathValue("id"), r.PathValue("messageId")
+	s.mu.Lock()
+	operation := "queue-interrupt:" + mid
+	if status, ok := s.sent.seen(id, operation); ok {
+		s.mu.Unlock()
+		if status == "queue-delivered" {
+			respond(w, 202, map[string]any{"status": status, "duplicate": true})
+			return
+		}
+		steerFailure(w, 409, "unknown", s.lang(r).T("Delivery is pending or unknown; it will not be repeated", "投递尚未确认，不会重复发送"))
+		return
+	}
+	m, _ := s.queuedItemLocked(id, mid)
+	rt := s.procs[id]
+	if m == nil || rt == nil || rt.provider != engine.Claude || rt.proc == nil || rt.steering || rt.stopping || rt.interrupting || !rt.turn {
+		s.mu.Unlock()
+		queueConflict(w, r, s)
+		return
+	}
+	promoteLocked(rt, mid, "interrupt")
+	s.sent.remember(id, operation, "queue-delivered")
+	s.interruptLocked(rt)
+	s.writeLocked(rt)
+	s.mu.Unlock()
 	respond(w, 202, map[string]string{"status": "queue-delivered"})
 }
 

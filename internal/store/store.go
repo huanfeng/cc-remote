@@ -94,7 +94,15 @@ type QueuedMessage struct {
 	ID         string `json:"id,omitempty"`
 	Editable   bool   `json:"editable,omitempty"`
 	CanSendNow bool   `json:"canSendNow,omitempty"`
-	Delivery   string `json:"delivery,omitempty"`
+	// CanInterrupt: it can also be sent by stopping the running turn first
+	// (Claude Code, managed); the running tool is then ended, not moved aside.
+	CanInterrupt bool `json:"canInterrupt,omitempty"`
+	// Dispatch is how the host released it ahead of the queue: "now" (read at
+	// the next tool boundary, which is brought forward) or "interrupt" (after
+	// the running turn is stopped). Display only; unlike Delivery it does not
+	// change how a process exit treats the message.
+	Dispatch string `json:"dispatch,omitempty"`
+	Delivery string `json:"delivery,omitempty"`
 	// Sending: nothing was ahead of it, so it is a plain send the transcript has
 	// not shown yet. Clients show it in the conversation, not in the queue.
 	Sending bool            `json:"sending,omitempty"`

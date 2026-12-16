@@ -294,6 +294,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/sessions/{id}/queue/{messageId}", s.withdrawQueueMessage)
 	mux.HandleFunc("PATCH /api/sessions/{id}/queue/{messageId}", s.updateQueueMessage)
 	mux.HandleFunc("POST /api/sessions/{id}/queue/{messageId}/send", s.sendQueueMessage)
+	mux.HandleFunc("POST /api/sessions/{id}/queue/{messageId}/interrupt", s.interruptQueueMessage)
 	mux.HandleFunc("GET /api/requests", s.pending)
 	mux.HandleFunc("POST /api/requests/{id}", s.resolve)
 	mux.HandleFunc("GET /api/native/sessions", s.nativeList)
