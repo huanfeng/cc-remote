@@ -173,6 +173,47 @@ func TestModelAndPermissionCommandsUseSessionAndPreferences(t *testing.T) {
 	}
 }
 
+func TestSessionSettingChangesAreNotedInTranscript(t *testing.T) {
+	isolateModels(t)
+	s, ts, st := setup(t, nil)
+	s.cfg.DataDir = t.TempDir()
+	x := createSession(t, ts)
+	path := "/api/sessions/" + x.ID + "/commands"
+	steps := []struct {
+		method string
+		path   string
+		body   map[string]string
+	}{
+		{"POST", path, map[string]string{"command": "/model opus"}},
+		{"POST", path, map[string]string{"command": "/model opus"}},            // unchanged: no note
+		{"POST", path, map[string]string{"command": "/effort --default high"}}, // CC Remote default: not this transcript
+		{"PATCH", "/api/sessions/" + x.ID, map[string]string{"model": "", "effort": "max"}},
+	}
+	for _, step := range steps {
+		if code, b := request(t, ts, step.method, step.path, step.body, testToken); code != 200 {
+			t.Fatalf("%v %d %s", step.body, code, b)
+		}
+	}
+	events, err := st.Events(x.ID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var notes []string
+	for _, e := range events {
+		if e.Kind == "setting" {
+			notes = append(notes, string(e.Payload))
+		}
+	}
+	want := []string{
+		`{"setting":{"from":"","name":"model","to":"opus"}}`,
+		`{"setting":{"from":"opus","name":"model","to":""}}`,
+		`{"setting":{"from":"high","name":"effort","to":"max"}}`,
+	}
+	if strings.Join(notes, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("notes:\n%s", strings.Join(notes, "\n"))
+	}
+}
+
 func TestSettingsWriterPreservesFormattingBacksUpAndConfirmsDangerous(t *testing.T) {
 	s, ts, _ := setup(t, nil)
 	path := filepath.Join(s.cfg.ClaudeConfigDir, "settings.json")
