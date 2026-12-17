@@ -7,7 +7,8 @@
 //  - leaving takes evidence: a failed address is probed again, and it is `down` only after
 //    FAIL_LIMIT answers in a row are missing;
 //  - going back up takes evidence too: UPGRADE_OK probes in a row, and not while the page
-//    has been moving between addresses (each move within FLAP_WINDOW makes the wait longer).
+//    has been moving between addresses (each move within FLAP_WINDOW makes the wait longer);
+//  - except from an address that has not answered once on this page: there is nothing to keep.
 
 /** An address as saved: the main one stands for the host's own `url` (which a text entry may move). Any other
  * may also be found through a text entry (`entry`, a URL whose plain-text answer is the address): its `url` is
@@ -88,7 +89,8 @@ export function ranked(list: HostAddr[], pin?: Pin): HostAddr[] {
 // ---- What the probes found ----
 
 export type Status = 'ok' | 'down' | 'mismatch' | 'old';
-export interface Health { ok: number; fail: number; status?: Status; ms?: number; at?: number }
+/** ok, fail: answers and misses in a row; seen: it answered at least once on this page. */
+export interface Health { ok: number; fail: number; status?: Status; ms?: number; at?: number; seen?: boolean }
 export interface RouteState { health: Record<string, Health>; moves: number[] }
 
 export const newState = (moves: number[] = []): RouteState => ({ health: {}, moves });
@@ -96,8 +98,8 @@ export const newState = (moves: number[] = []): RouteState => ({ health: {}, mov
 export function record(state: RouteState, id: string, result: { status: Status; ms?: number }, now: number): RouteState {
   const was = state.health[id] ?? { ok: 0, fail: 0 };
   const next: Health = result.status === 'ok'
-    ? { ok: was.ok + 1, fail: 0, status: 'ok', ms: result.ms, at: now }
-    : { ok: 0, fail: was.fail + 1, status: result.status, at: now };
+    ? { ok: was.ok + 1, fail: 0, status: 'ok', ms: result.ms, at: now, seen: true }
+    : { ok: 0, fail: was.fail + 1, status: result.status, at: now, ...(was.seen ? { seen: true } : {}) };
   return { ...state, health: { ...state.health, [id]: next } };
 }
 
@@ -132,6 +134,13 @@ export function decide(input: { list: HostAddr[]; current: string; state: RouteS
   if (!here || at(here.id) === 'down') {
     const best = order.find(a => a.id !== current && at(a.id) === 'up');
     return best ? { to: best.id, reason: 'down' } : undefined;
+  }
+  // The page opened on an address that has not answered once (the tunnel used last time, out of reach at home):
+  // there is nothing to stay for. One miss is enough to take an address ranked above it that answers.
+  const mine = state.health[here.id];
+  if (mine && !mine.seen && mine.fail > 0) {
+    const above = order.slice(0, order.indexOf(here)).find(a => at(a.id) === 'up');
+    if (above) return { to: above.id, reason: 'better' };
   }
   const better = order.slice(0, order.indexOf(here)).find(a => at(a.id) === 'up' && state.health[a.id].ok >= UPGRADE_OK);
   if (!better) return undefined;

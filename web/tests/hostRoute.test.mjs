@@ -48,7 +48,8 @@ test('nothing is decided before anything is known', () => {
 });
 
 test('one missed answer does not leave the current address; FAIL_LIMIT in a row does', () => {
-  let state = ok(newState(), 'home', 1);
+  // The current address worked on this page (one that never did: see below).
+  let state = ok(ok(newState(), MAIN_ID), 'home', 1);
   state = miss(state, MAIN_ID, FAIL_LIMIT - 1);
   assert.equal(decide({ list, current: MAIN_ID, state, now: 0 }), undefined);
   state = miss(state, MAIN_ID, 1);
@@ -134,4 +135,18 @@ test('an address found through a text entry keeps its entry, the main one takes 
   const all = candidates({ ...host, entry: 'https://example.com/main.txt', addrs: [found, home, { id: 'main', main: true, url: '' }] });
   assert.deepEqual(all.map(a => a.entry), ['https://example.com/tun.txt', undefined, 'https://example.com/main.txt']);
   assert.deepEqual(storedAddrs(all)?.map(a => [a.id, a.entry]), [['tun', 'https://example.com/tun.txt'], ['home', undefined], [MAIN_ID, undefined]]);
+});
+
+test('an address that has not answered once on this page is left at its first miss for a higher one that answers', () => {
+  // At home, the page opens on the tunnel used last time, which the home network cannot reach.
+  let state = ok(miss(newState(), MAIN_ID), 'home');
+  assert.deepEqual(decide({ list, current: MAIN_ID, state, now: 0 }), { to: 'home', reason: 'better' });
+  // Even while the page has been moving: it never worked here.
+  for (let i = 1; i <= 4; i++) state = moved(state, i);
+  assert.deepEqual(decide({ list, current: MAIN_ID, state, now: 5 }), { to: 'home', reason: 'better' });
+  // An address that did answer on this page keeps the usual rules: one miss is a blip.
+  const worked = ok(miss(ok(newState(), MAIN_ID), MAIN_ID), 'home');
+  assert.equal(decide({ list, current: MAIN_ID, state: worked, now: 0 }), undefined);
+  // Nothing better answering, or only a lower one: the usual rules too.
+  assert.equal(decide({ list, current: 'vpn', state: ok(miss(newState(), 'vpn'), MAIN_ID), now: 0 }), undefined);
 });

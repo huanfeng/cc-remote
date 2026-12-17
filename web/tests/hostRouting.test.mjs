@@ -8,6 +8,8 @@ import { test } from 'node:test';
 register('./support/aliasLoader.mjs', import.meta.url);
 
 const TOKEN = 'fixture-key-not-real';
+// openPage stubs setInterval; a probe that waits for its timeout needs a timer that keeps node running.
+const keepAlive = globalThis.setInterval.bind(globalThis), stopKeepAlive = globalThis.clearInterval.bind(globalThis);
 const proofOf = (token, nonce) => createHmac('sha256', token).update('cc-remote network proof\0' + nonce).digest('hex');
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
 
@@ -249,4 +251,20 @@ test('the connection log tells which address was tried and what the entry gave',
   // Every step of this page ended (an earlier test's page may still wait on an address that hangs).
   assert.ok(!useConnectionLog.getState().steps.some(x => /addr\.example\.com|:2222/.test(x.text)), 'every step ended');
   assert.ok(JSON.parse(page.local.getItem('ccn-connlog@h')).length > 0, 'saved for the next page');
+});
+
+test('opened on a tunnel the home network cannot reach, the page moves home at the tunnel\'s first miss', async () => {
+  const page = await openPage({
+    host: { url: 'https://tunnel.example.com:53236', addrs: [{ id: 'home', url: 'https://home.example.com' }, { id: 'main', main: true, url: '' }] },
+    memory: { 'cc-route@h': JSON.stringify({ current: 'main', moves: [] }) },
+    network: { 'https://tunnel.example.com:53236': hangs, 'https://home.example.com': 'host' },
+  });
+  assert.equal(page.hosts.activeAddr.id, 'main');
+  const started = Date.now();
+  const alive = keepAlive(() => {}, 100);
+  await page.hosts.checkRoutes(true).finally(() => stopKeepAlive(alive));
+  assert.equal(page.reloads.length, 1);
+  assert.equal(memoryOf(page.local).current, 'home');
+  // One probe timeout, not two of them plus the confirmations a working address would need.
+  assert.ok(page.reloads[0] - started < 4000, `moved after ${page.reloads[0] - started} ms`);
 });
