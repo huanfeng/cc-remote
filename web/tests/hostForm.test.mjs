@@ -40,6 +40,8 @@ function formHarness({ editing = existing, ack = false, reachable = true, entrie
       rememberHost: record => { calls.push(['remember', structuredClone(record)]); return { ...record, id: 'new-host' }; },
       reopen: id => calls.push(['reopen', id]), samePlace: (a, b) => new URL(a).hostname === new URL(b).hostname, resolveEntry: async entry => { calls.push(['resolve', entry]); if (entry in entries) return entries[entry]; throw new Error('Unexpected entry lookup'); },
       shownColor: () => '#123456', shownName: host => host.name,
+      probeWithoutToken: async url => { calls.push(['probe', url]); return { status: 'ok', ms: 7 }; },
+      probeText: probe => probe.status,
       updateHost: (id, change) => calls.push(['update', id, structuredClone(change)]),
     },
     '@/lib/i18n': { t: en => en },
@@ -289,4 +291,37 @@ test('without a token typed again, a saved entry may only move within its place'
   await elsewhere.submit();
   assert.match(elsewhere.error(), /Enter the access token/);
   assert.ok(!elsewhere.calls.some(call => call[0] === 'check' || call[0] === 'update'));
+});
+
+test('testing an address sends the saved token only where saving would, and says how it went', async () => {
+  const form = formHarness({ entries: { 'https://addr.example.com/p1': 'https://old.example.com:4000', 'https://addr.example.com/evil': 'https://evil.example.com' } });
+  const { onTest, rows } = form.addresses();
+  const main = rows.find(row => row.main);
+  // The saved address, with the saved token: a full check.
+  let result = await onTest({ ...main, url: 'https://old.example.com' });
+  assert.deepEqual(form.calls.at(-1), ['check', 'https://old.example.com', existing.token]);
+  assert.equal(result.level, 'ok');
+  // A new address without a token typed: only whether a host answers there, without the token.
+  form.calls.length = 0;
+  result = await onTest({ ...main, url: 'https://new.example.com' });
+  assert.deepEqual(form.calls, [['probe', 'https://new.example.com']]);
+  assert.equal(result.level, 'warn');
+  assert.match(result.text, /token was not checked/);
+  // An entry leading to the saved host on a new port is that host; one leading elsewhere is not.
+  const saved = { id: 'tunnel', label: '', url: 'https://old.example.com:3000', main: false, entry: 'https://addr.example.com/p1' };
+  form.addresses().onChange([main, saved]);
+  form.calls.length = 0;
+  const editing = { ...existing, addrs: [{ id: 'main', main: true, url: '' }, saved] };
+  const withEntry = formHarness({ editing, entries: { 'https://addr.example.com/p1': 'https://old.example.com:4000', 'https://addr.example.com/evil': 'https://evil.example.com' } });
+  result = await withEntry.addresses().onTest(saved);
+  assert.deepEqual(withEntry.calls.slice(-1), [['check', 'https://old.example.com:4000', existing.token]]);
+  assert.match(result.text, /gave https:\/\/old\.example\.com:4000/);
+  withEntry.calls.length = 0;
+  result = await withEntry.addresses().onTest({ ...saved, entry: 'https://addr.example.com/evil' });
+  assert.ok(!withEntry.calls.some(call => call[0] === 'check'), JSON.stringify(withEntry.calls));
+  // With the token typed in, anywhere is checked with it.
+  form.input('Leave empty to keep the current token', 'typed-token');
+  form.calls.length = 0;
+  await form.addresses().onTest({ ...main, url: 'https://new.example.com' });
+  assert.deepEqual(form.calls.at(-1), ['check', 'https://new.example.com', 'typed-token']);
 });

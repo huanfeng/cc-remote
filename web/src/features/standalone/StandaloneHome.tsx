@@ -18,6 +18,7 @@ import { useConnection } from '@/features/auth/connection';
 import { HostFormDialog } from './HostForm';
 import { MobileServerManagerButton } from './MobileServerManagerButton';
 import { ConnectionLogPanel, ConnectionSteps } from './ConnectionLogPanel';
+import { ConnectionAddresses } from '@/features/settings/ConnectionAddresses';
 import { requestLocalNetwork, useLocalNetwork } from '@/platform/mobileLocalNetwork';
 import { AllowHint, HideAddressesButton, useHiddenAddresses } from './parts';
 import { DESKTOP } from '@/platform/desktop';
@@ -151,6 +152,9 @@ export function StandaloneHome({ choose = false }: { choose?: boolean }) {
             <Pencil className="size-4" />{t('Edit host', '编辑宿主')}
           </Button>
         </div>
+
+        {/* Choosing an address by hand matters most while the automatic choice is not getting through. */}
+        <div><ConnectionAddresses /></div>
 
         <ConnectionLogPanel />
 

@@ -13,7 +13,7 @@ import { importedAddrs, type HostConnectionConfig } from '@/domain/hostConnectio
 import { MAIN_ID, candidates, storedAddrs, type HostAddr } from '@/domain/hostRoute';
 import {
   PALETTE, blockedHttp, checkHost, connectError, findHost, loadHosts, normalizeHostUrl, randomColor, rememberHost, reopen,
-  resolveEntry, samePlace, shownColor, shownName, updateHost, type HostEntry,
+  probeText, probeWithoutToken, resolveEntry, samePlace, shownColor, shownName, updateHost, type HostEntry,
 } from '@/lib/hosts';
 import { t } from '@/lib/i18n';
 import { SurfaceShell, TOUCH } from '@/features/dialogs/SurfaceShell';
@@ -21,7 +21,7 @@ import { ErrorText } from '@/features/dialogs/common';
 import { SafetyNotice, useSafetyAck } from '@/features/auth/SafetyNotice';
 import { AllowHint, ColorChoices, IconChoices } from './parts';
 import { HostConfigExport, HostConfigImport } from './HostFormTransfer';
-import { HostAddressEditor, newAddrId } from './HostAddressEditor';
+import { HostAddressEditor, newAddrId, type AddrTestResult } from './HostAddressEditor';
 import { NATIVE } from '@/platform/runtime';
 
 interface HostFormDialogProps {
@@ -108,6 +108,41 @@ function HostForm({ editing, mobile, onDone }: Pick<HostFormDialogProps, 'editin
     setError('');
   }
 
+  /** Tests one address as typed: through its entry when it has one, then the host there. The token only goes where
+   * saving would send it: typed in, or an address (or an entry's new port) already saved for this host. Anywhere
+   * else the test only asks whether a cc-remote host answers, without the token. */
+  async function testRow(row: HostAddr): Promise<AddrTestResult> {
+    const started = Date.now();
+    const ms = () => Date.now() - started;
+    let url: string;
+    let via = '';
+    const entry = row.entry !== undefined ? entryUrl(row.entry) : undefined;
+    if (entry !== undefined) {
+      if (!row.entry?.trim()) return { level: 'error', text: t('Enter the address URL first.', '请先填写地址获取 URL。') };
+      try { url = await resolveEntry(entry); }
+      catch (error) { return { level: 'error', text: error instanceof Error ? error.message : String(error) }; }
+      via = t(`The address URL gave ${url}. `, `入口返回 ${url}。`);
+    } else {
+      url = normalizeHostUrl(row.url);
+      if (!url) return { level: 'error', text: t('Enter the address, such as https://ccr.example.com', '请输入地址，例如 https://ccr.example.com') };
+      if (blockedHttp(url)) return { level: 'error', text: t('This page is served over HTTPS and cannot reach a plain http:// address.', '本页面通过 HTTPS 提供，无法访问 http:// 的地址。') };
+    }
+    const typed = token.trim();
+    const saved = editing ? candidates(editing) : [];
+    const known = saved.some(b => (entry !== undefined ? b.entry === entry && samePlace(b.url, url) : b.url === url));
+    const key = typed || editing?.token || '';
+    if (!key || (!typed && !known)) {
+      const probe = await probeWithoutToken(url);
+      if (probe.status !== 'ok') return { level: 'error', text: via + probeText(probe) };
+      return { level: 'warn', text: via + t(
+        `A cc-remote host answers (${probe.ms} ms). The token was not checked: it is sent to a new address only once you enter it.`,
+        `有 cc-remote 宿主应答（${probe.ms} ms）。令牌未验证：新地址要先填写令牌，才会向它发送令牌。`) };
+    }
+    const reply = await checkHost(url, key);
+    if (reply.ok) return { level: 'ok', text: via + t(`Connected in ${ms()} ms`, `连接成功，${ms()} ms`) + (reply.name ? ` · ${reply.name}` : '') };
+    return { level: 'error', text: via + connectError(reply.status, reply.cause) + t(` (${ms()} ms)`, `（${ms()} ms）`) };
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (busy || (!editing && !safety.ack)) return;
@@ -190,8 +225,8 @@ function HostForm({ editing, mobile, onDone }: Pick<HostFormDialogProps, 'editin
       {/* Not a Field: its label would make a click on the hint focus the first row. */}
       <div className="flex flex-col gap-1.5">
         <span className="text-ui-sm font-medium text-foreground-subtle">{t('Host addresses', '宿主地址')}</span>
-        <HostAddressEditor rows={addrs} onChange={setAddrs} mobile={mobile} />
-        <span className="text-ui-xs leading-5 text-foreground-subtlest">{t('One address is enough. Add more for the same host reached another way (home network, VPN, a tunnel): they are tried in this order, the first that answers is used, and a better one is taken only once it answers steadily. Each is either typed in (Direct) or an address URL that answers with the address as plain text, such as https://home.example.com:45678, for a tunnel whose port changes (it must allow this page, CORS; it is asked again when the address stops answering). Fix one on this device later in Settings → Server.', '一个地址就够了。同一台宿主还有其他访问方式（家里内网、VPN、隧道）时可以再添加：按这个顺序使用第一个能连上的地址，更靠前的地址要稳定应答后才会切换过去。每个地址可以「直连」，也可以是一个以纯文本返回地址（如 https://home.example.com:45678）的「文本地址」URL，用于端口会变化的隧道（必须允许本页面读取，即 CORS；地址连不上时会重新获取）。之后可在 设置 → 服务器 里在本设备上固定某个地址。')}</span>
+        <HostAddressEditor rows={addrs} onChange={setAddrs} onTest={testRow} mobile={mobile} />
+        <span className="text-ui-xs leading-5 text-foreground-subtlest">{t('One address is enough. Add more for the same host reached another way (home network, VPN, a tunnel): they are tried in this order, the first that answers is used, and a better one is taken only once it answers steadily. Each is either typed in (Direct) or an address URL that answers with the address as plain text, such as https://home.example.com:45678, for a tunnel whose port changes (it must allow this page, CORS; it is asked again when the address stops answering). Fix one on this device later on the connection screen or in Settings → Server; the lightning button tests an address as typed.', '一个地址就够了。同一台宿主还有其他访问方式（家里内网、VPN、隧道）时可以再添加：按这个顺序使用第一个能连上的地址，更靠前的地址要稳定应答后才会切换过去。每个地址可以「直连」，也可以是一个以纯文本返回地址（如 https://home.example.com:45678）的「文本地址」URL，用于端口会变化的隧道（必须允许本页面读取，即 CORS；地址连不上时会重新获取）。之后可在连接界面或 设置 → 服务器 里在本设备上固定某个地址；闪电按钮可以测试填写的地址能否连上。')}</span>
       </div>
 
       {(editing || imported) && (
