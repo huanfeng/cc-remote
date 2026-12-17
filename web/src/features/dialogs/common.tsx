@@ -105,7 +105,7 @@ export function SimpleSelect({ value, onChange, options, disabled, className, ar
 /** Inline error text. */
 export function ErrorText({ children }: { children?: ReactNode }) {
   if (!children) return null;
-  return <p role="alert" className="whitespace-pre-line rounded-lg bg-destructive-surface px-3 py-2 text-ui-sm text-destructive-surface-foreground">{children}</p>;
+  return <p role="alert" className="whitespace-pre-line rounded-lg bg-destructive-surface [overflow-wrap:anywhere] px-3 py-2 text-ui-sm text-destructive-surface-foreground">{children}</p>;
 }
 
 export const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e));

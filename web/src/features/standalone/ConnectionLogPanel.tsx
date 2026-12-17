@@ -1,7 +1,7 @@
 // How the page is getting to its host: the steps running now (the address probes and the entry run side by
 // side) and the log of what happened, kept across reloads. Shown while connecting and in the host settings.
 import { useEffect, useRef, useState } from 'react';
-import { ChevronRight, Trash2 } from 'lucide-react';
+import { ChevronRight, CircleX, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/components/lib/utils';
@@ -23,8 +23,10 @@ const useMask = () => {
   return (text: string) => (hidden ? maskAddresses(text, t('[address hidden]', '[地址已隐藏]')) : text);
 };
 
-/** The steps running now, under a "connecting" line with the number of the try (or alone, after a failure). */
-export function ConnectionSteps({ header = true }: { header?: boolean }) {
+/** Where connecting stands, in a box that keeps its height whatever happens inside it, so the buttons and the
+ * address list under it stay where they are: the state on top ("connecting, try N" or the error, cut to three
+ * lines, its whole text in the log), an optional hint, then the steps running now, scrolling inside the box. */
+export function ConnectionStatus({ connecting, error, hint }: { connecting: boolean; error?: string; hint?: string }) {
   const steps = useConnectionLog(s => s.steps);
   const attempt = useConnectionLog(s => s.attempt);
   const mask = useMask();
@@ -35,20 +37,30 @@ export function ConnectionSteps({ header = true }: { header?: boolean }) {
     const id = window.setInterval(() => tick(n => n + 1), 500);
     return () => window.clearInterval(id);
   }, [steps.length]);
-  if (!header && !steps.length) return null;
   return (
-    <div role="status" className="flex flex-col gap-1 text-ui-sm text-foreground-subtle">
-      {header && <p className="flex items-center gap-2">
-        <Spinner className="size-3.5" />
-        {attempt > 1 ? t(`Connecting… (try ${attempt})`, `正在连接…（第 ${attempt} 次尝试）`) : t('Connecting…', '正在连接…')}
-      </p>}
-      {steps.map(step => (
-        <p key={step.id} className="flex items-start gap-2 pl-5 text-ui-xs leading-5">
-          {!header && <Spinner className="-ml-5 mt-1 size-3 shrink-0" />}
-          <span className="min-w-0 flex-1 break-all">{mask(step.text)}</span>
-          <span className="shrink-0 tabular-nums text-foreground-subtlest">{((Date.now() - step.at) / 1000).toFixed(1)} s</span>
+    <div role="status" data-testid="connection-status"
+      className="flex h-[9.5rem] flex-col gap-1.5 overflow-hidden rounded-lg border border-border/70 bg-surface/40 px-3 py-2.5 text-ui-sm">
+      {connecting ? (
+        <p className="flex shrink-0 items-center gap-2 text-foreground-subtle">
+          <Spinner className="size-3.5" />
+          {attempt > 1 ? t(`Connecting… (try ${attempt})`, `正在连接…（第 ${attempt} 次尝试）`) : t('Connecting…', '正在连接…')}
         </p>
-      ))}
+      ) : error ? (
+        <p role="alert" title={mask(error)} className="flex shrink-0 items-start gap-2 leading-5 text-destructive">
+          <CircleX className="mt-[3px] size-3.5 shrink-0" />
+          <span className="line-clamp-3 min-w-0 [overflow-wrap:anywhere]">{mask(error)}</span>
+        </p>
+      ) : null}
+      {hint && <p className="shrink-0 truncate text-ui-xs text-foreground-subtlest">{hint}</p>}
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        {steps.map(step => (
+          <p key={step.id} className="flex items-start gap-2 text-ui-xs leading-5 text-foreground-subtle">
+            <Spinner className="mt-1 size-3 shrink-0" />
+            <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{mask(step.text)}</span>
+            <span className="shrink-0 tabular-nums text-foreground-subtlest">{((Date.now() - step.at) / 1000).toFixed(1)} s</span>
+          </p>
+        ))}
+      </div>
     </div>
   );
 }
