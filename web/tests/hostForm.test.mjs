@@ -34,7 +34,9 @@ function formHarness({ editing = existing, ack = false, reachable = true, entrie
     '@/lib/hosts': {
       PALETTE: ['#123456'], blockedHttp: () => false,
       normalizeHostUrl: value => { try { return new URL(value).origin; } catch { return ''; } },
-      checkHost: async (url, token) => { calls.push(['check', url, token]); return { ok: reachable, status: reachable ? 200 : 0, name: 'My host' }; },
+      checkHost: async (url, token) => { calls.push(['check', url, token]); const up = typeof reachable === 'function' ? reachable(url, token) : reachable;
+        // false: nothing answers; 'refused': the host answers 401 (another token).
+        return up === true ? { ok: true, status: 200, name: 'My host' } : up === 'refused' ? { ok: false, status: 401 } : { ok: false, status: 0, unreachable: true }; },
       connectError: () => 'Host is unreachable', findHost: () => undefined,
       loadHosts: () => ({ hosts: [existing] }), randomColor: () => '#123456',
       rememberHost: record => { calls.push(['remember', structuredClone(record)]); return { ...record, id: 'new-host' }; },
@@ -79,6 +81,7 @@ function formHarness({ editing = existing, ack = false, reachable = true, entrie
     addresses: () => find(render(), node => node.type === 'address-editor')?.props,
     exportHost: () => find(render(), node => node.type === 'host-config-export')?.props.host,
     save: () => find(render(), node => node.type === 'button' && node.props.type === 'submit'),
+    saveAnyway: () => find(render(), node => node.type === 'button' && [node.props.children].flat().includes('Save without connecting')),
     notice: () => find(render(), node => node.type === 'safety-notice'),
     error: () => find(render(), node => node.type === 'error-text')?.props.children,
     import(config) {
@@ -324,4 +327,71 @@ test('testing an address sends the saved token only where saving would, and says
   form.calls.length = 0;
   await form.addresses().onTest({ ...main, url: 'https://new.example.com' });
   assert.deepEqual(form.calls.at(-1), ['check', 'https://new.example.com', 'typed-token']);
+});
+
+test('a new token is saved when any address takes it, even with the main one a tunnel that is down', async () => {
+  // Added through its tunnel (the main address), with the home address added later; the host was reinstalled.
+  const tunnel = { id: 'main', main: true, url: '' };
+  const home = { id: 'home', label: 'Home', url: 'https://home.example.com' };
+  const editing = { ...existing, url: 'https://old.example.com:4000', entry: 'https://addr.example.com/p1', via: 'text', addrs: [home, tunnel] };
+  const form = formHarness({ editing, reachable: url => url === home.url, entries: {} });
+  form.input('Leave empty to keep the current token', 'new-token');
+  await form.submit();
+  // Both asked at once with the typed token; the entry that does not answer keeps its saved address.
+  assert.deepEqual(form.calls.filter(c => c[0] === 'check').map(c => c[1]).sort(), ['https://home.example.com', 'https://old.example.com:4000']);
+  const update = form.calls.find(call => call[0] === 'update');
+  assert.ok(update, JSON.stringify(form.calls) + ' ' + form.error());
+  assert.equal(update[2].token, 'new-token');
+  assert.equal(update[2].url, 'https://old.example.com:4000', 'the host is still known by its main address');
+});
+
+test('when no address takes the token, each one says why', async () => {
+  const home = { id: 'home', label: 'Home', url: 'https://home.example.com' };
+  const form = formHarness({ editing: { ...existing, addrs: [home, { id: 'main', main: true, url: '' }] }, reachable: false });
+  form.input('Leave empty to keep the current token', 'new-token');
+  await form.submit();
+  assert.match(form.error(), /Address 1 \(Home\): Host is unreachable\nAddress 2 \(https:\/\/old\.example\.com\): Host is unreachable/);
+  assert.ok(!form.calls.some(call => call[0] === 'update'));
+});
+
+test('without a token typed, the saved token goes only to the main address and addresses already saved', async () => {
+  const home = { id: 'home', label: 'Home', url: 'https://home.example.com' };
+  const form = formHarness({ editing: { ...existing, addrs: [home, { id: 'main', main: true, url: '' }] } });
+  const editor = form.addresses();
+  // The main address changes (so it is checked) and a new address is added: the new one is not sent the token.
+  editor.onChange([...editor.rows.map(r => (r.main ? { ...r, url: 'https://moved.example.com' } : r)), { id: 'x', label: '', url: 'https://new.example.com', main: false }]);
+  await form.submit();
+  const checked = form.calls.filter(c => c[0] === 'check').map(c => c[1]).sort();
+  assert.deepEqual(checked, ['https://home.example.com', 'https://moved.example.com']);
+});
+
+test('when no address answers, the form can be saved without connecting, as it was checked', async () => {
+  const form = formHarness({ reachable: false });
+  form.input('Leave empty to keep the current token', 'new-token');
+  await form.submit();
+  assert.ok(form.error());
+  const anyway = form.saveAnyway();
+  assert.ok(anyway, 'offered after nothing answered');
+  form.calls.length = 0;
+  anyway.props.onClick();
+  await setImmediate();
+  assert.ok(!form.calls.some(call => call[0] === 'check'), 'nothing goes out');
+  const update = form.calls.find(call => call[0] === 'update');
+  assert.equal(update?.[2].token, 'new-token');
+  assert.ok(!('name' in update[2]), 'the saved name stays');
+  assert.ok(form.calls.some(call => call[0] === 'done'));
+});
+
+test('a refused token is not offered for saving anyway, and a changed form needs checking again', async () => {
+  const refused = formHarness({ reachable: () => 'refused' });
+  refused.input('Leave empty to keep the current token', 'wrong-token');
+  await refused.submit();
+  assert.ok(refused.error());
+  assert.equal(refused.saveAnyway(), undefined);
+  const form = formHarness({ reachable: false });
+  form.input('Leave empty to keep the current token', 'new-token');
+  await form.submit();
+  assert.ok(form.saveAnyway());
+  form.input('Leave empty to keep the current token', 'other-token');
+  assert.equal(form.saveAnyway(), undefined);
 });
