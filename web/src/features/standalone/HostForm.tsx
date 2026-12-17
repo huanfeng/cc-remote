@@ -67,7 +67,12 @@ async function resolveExtras(rows: HostAddr[], before: HostAddr[], freshMain: bo
         return t(`${row.entry} now leads to ${url}, not ${old.url}. Enter the access token to trust the new address.`, `${row.entry} 现在指向 ${url}，而不是 ${old.url}。要信任新地址，请填写访问令牌。`);
       }
       out.push({ ...row, url });
-    } catch (err) { return (err as Error).message; }
+    } catch (err) {
+      // A saved entry that does not answer now (a tunnel that is down) keeps the address it had: another address
+      // may well reach the host, and this one is asked again when it is used.
+      if (old) { out.push({ ...row, url: old.url }); continue; }
+      return (err as Error).message;
+    }
   }
   return out;
 }
@@ -92,6 +97,9 @@ function HostForm({ editing, mobile, onDone }: Pick<HostFormDialogProps, 'editin
   const [tab, setTab] = useState('edit');
   const editTab = useRef<HTMLButtonElement>(null);
   const [error, setError] = useState('');
+  // After a check where no address answered at all: the form as it was then may be saved without connecting.
+  const [unchecked, setUnchecked] = useState('');
+  const formKey = JSON.stringify([token, addrs]);
   const [busy, setBusy] = useState(false);
   const safety = useSafetyAck();
   const input = cn(mobile && 'h-10 text-mobile-input-safe');
@@ -143,8 +151,8 @@ function HostForm({ editing, mobile, onDone }: Pick<HostFormDialogProps, 'editin
     return { level: 'error', text: via + connectError(reply.status, reply.cause) + t(` (${ms()} ms)`, `（${ms()} ms）`) };
   }
 
-  async function submit(e: FormEvent) {
-    e.preventDefault();
+  async function submit(e: FormEvent | undefined, anyway = false) {
+    e?.preventDefault();
     if (busy || (!editing && !safety.ack)) return;
     // Every address is on a level: the one the host is known by (the main one) is the first kept, or the one it already had.
     const list: HostAddr[] = [];
@@ -178,7 +186,7 @@ function HostForm({ editing, mobile, onDone }: Pick<HostFormDialogProps, 'editin
     const sameAddress = !!editing && (first.entry ? editing.via === 'text' && first.entry === editing.entry : !editing.via && first.url === editing.url);
     // Only the name, colour, icon or the other addresses changed: nothing to check on the host, which may be offline.
     const quick = !!editing && !token.trim() && sameAddress;
-    setBusy(true); setError('');
+    setBusy(true); setError(''); setUnchecked('');
     try {
       // An address found through a URL is looked up when it is new or changed; one left as it was keeps what it has
       // (away from home its entry may not answer now, and it is looked up again when it stops answering).
@@ -196,15 +204,34 @@ function HostForm({ editing, mobile, onDone }: Pick<HostFormDialogProps, 'editin
       const taken = findHost(base, main.entry, editing?.id);
       if (taken && editing) { setError(t(`${shownName(taken)} is already on this page with that address`, `${shownName(taken)} 已经使用这个地址`)); return; }
       const key = token.trim() || editing?.token || '';
-      const reply = await checkHost(base, key);
-      if (!reply.ok) { setError((main.entry ? t(`Found ${base}. `, `解析到 ${base}。`) : '') + connectError(reply.status, reply.cause)); return; }
-      const record = { url: base, token: key, name: reply.name, color: reply.color, icon: reply.icon, entry: main.entry, via: main.entry ? 'text' as const : undefined };
-      if (editing) {
-        updateHost(editing.id, { ...record, ...look }); // reopens the page when it is the current host
-        onDone();
+      const save = (record: Omit<HostEntry, 'id'>) => {
+        if (editing) {
+          updateHost(editing.id, { ...record, ...look }); // reopens the page when it is the current host
+          onDone();
+          return;
+        }
+        reopen(rememberHost({ ...record, ...(imported ? look : { addrs: look.addrs }) }).id);
+      };
+      const place = { url: base, token: key, entry: main.entry, via: main.entry ? 'text' as const : undefined };
+      // Saved as typed, the host unreachable for now: its name and colour stay what they were (a new host reports
+      // its own once it answers). Nothing goes out.
+      if (anyway) { save(place); return; }
+      // Any address that answers with the token will do (one of them may be a tunnel that is down), asked all at
+      // once; the first in the list that answers gives the host's name. The token goes where saving sends it: a
+      // typed one anywhere, the saved one to the main address and to addresses already saved for this host.
+      const known = (a: HostAddr) => before.some(b => (a.entry ? b.entry === a.entry && samePlace(b.url, a.url) : b.url === a.url));
+      const tried = found.filter(a => a.url && (a === main || !!token.trim() || known(a)));
+      const replies = await Promise.all(tried.map(a => checkHost(a.url, key)));
+      const reply = replies.find(r => r.ok);
+      if (!reply?.ok) {
+        const why = (a: HostAddr, r: (typeof replies)[number]) => (a.entry ? t(`found ${a.url}, `, `解析到 ${a.url}，`) : '') + (r.ok ? '' : connectError(r.status, r.cause));
+        setError(tried.length === 1 ? why(tried[0], replies[0]) : tried.map((a, i) => t(`Address ${found.indexOf(a) + 1} (${a.label || a.entry || a.url}): `, `地址 ${found.indexOf(a) + 1}（${a.label || a.entry || a.url}）：`) + why(a, replies[i])).join('\n'));
+        // Nowhere answered (a host that is off, a tunnel that is down): that may pass. An answer that refused (the
+        // token, another device) would only fail again later.
+        if (replies.every(r => !r.ok && r.unreachable)) setUnchecked(formKey);
         return;
       }
-      reopen(rememberHost({ ...record, ...(imported ? look : { addrs: look.addrs }) }).id);
+      save({ ...place, name: reply.name, color: reply.color, icon: reply.icon });
     } finally {
       setBusy(false);
     }
@@ -251,6 +278,14 @@ function HostForm({ editing, mobile, onDone }: Pick<HostFormDialogProps, 'editin
 
       {!editing && safety.show && <SafetyNotice checked={safety.ack} onChange={safety.setAck} />}
       <ErrorText>{error}</ErrorText>
+      {error && unchecked === formKey && (
+        <div className="-mt-2 flex flex-col gap-1.5 text-ui-xs leading-5 text-foreground-subtlest">
+          <span>{t('No address answered. If the host is only out of reach for now, save without connecting: it is used as entered and checked when it is next reached.', '所有地址都没有应答。如果宿主只是暂时连不上，可以不连接直接保存：按填写的内容保存，下次能连上时再验证。')}</span>
+          <Button type="button" variant="outline" size="sm" className="w-fit" disabled={busy} onClick={() => void submit(undefined, true)}>
+            {t('Save without connecting', '不连接，直接保存')}
+          </Button>
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center justify-end gap-2">
         <Button type="button" variant="ghost" size="lg" onClick={onDone} disabled={busy}>{t('Cancel', '取消')}</Button>

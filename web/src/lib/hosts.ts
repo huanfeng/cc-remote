@@ -756,13 +756,15 @@ export const probeWithoutToken = (url: string) => probeAddress(url, '', { timeou
 /** How long the check of a host being added, edited or tested may take. */
 const CHECK_MS = 15_000;
 
-export async function checkHost(base: string, token: string): Promise<{ ok: true; name?: string; color?: string; icon?: string } | { ok: false; status?: number; cause?: unknown }> {
+/** unreachable: nothing answered (or a proxy said the host is down), as opposed to an answer that refused: a wrong
+ * token, another device at the address. Only the first may pass for now, when saving. */
+export async function checkHost(base: string, token: string): Promise<{ ok: true; name?: string; color?: string; icon?: string } | { ok: false; status?: number; cause?: unknown; unreachable?: boolean }> {
   let response: Response;
   const proof = needsProof(base) ? (await verifier.verify(base, token)).status : 'ok';
-  if (proof !== 'ok') return { ok: false, cause: refusal(proof) };
+  if (proof !== 'ok') return { ok: false, cause: refusal(proof), unreachable: proof === 'down' };
   try { response = await fetch(`${base}/api/info`, { headers: { Authorization: `Bearer ${token}`, 'X-CC-Lang': lang }, cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(CHECK_MS) }); }
-  catch (cause) { return { ok: false, cause }; }
-  if (!response.ok) return { ok: false, status: response.status };
+  catch (cause) { return { ok: false, cause, unreachable: true }; }
+  if (!response.ok) return { ok: false, status: response.status, unreachable: [502, 503, 504].includes(response.status) };
   try {
     const info: { name?: string; color?: string; icon?: string } = await response.json();
     return { ok: true, name: info.name, color: info.color, icon: info.icon };
