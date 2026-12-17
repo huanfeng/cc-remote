@@ -55,7 +55,7 @@ export function ConnectionAddresses() {
                 </div>
                 <div className="truncate text-ui-xs text-foreground-subtlest">{shownAddress(a.url, hidden)}</div>
               </div>
-              <span className="shrink-0 text-ui-sm text-foreground-subtle">{stateText(a)}</span>
+              <span className="min-w-[4.5rem] shrink-0 text-right text-ui-sm tabular-nums text-foreground-subtle">{stateText(a)}</span>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button type="button" variant="ghost" size="icon-sm" className="shrink-0 max-md:size-9"

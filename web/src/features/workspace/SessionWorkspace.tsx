@@ -3,7 +3,9 @@
 import { useCallback, useRef, useState } from 'react';
 import { useBackend } from '@/backend/backend';
 import type { Provider, Session } from '@/backend/types';
-import { hasFeature, selectionKey, useApp, useSelectedSession } from '@/store/app';
+import { hasFeature, leaveSelection, selectionKey, useApp, useSelectedSession } from '@/store/app';
+import { ArrowLeft } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { useTranscript } from '@/store/transcripts';
 import { usePrefs } from '@/lib/prefs';
 import { useUnclaimedEscape } from '@/lib/hooks';
@@ -27,9 +29,15 @@ export function SessionWorkspace({ mobile }: { mobile: boolean }) {
   if (selection.kind === 'native') return <NativeWorkspace key={selectionKey(selection)} id={selection.id} provider={selection.provider} mobile={mobile} />;
   if (!session) {
     return (
-      <div className="flex h-full items-center justify-center p-6 text-center text-ui-base text-foreground-subtle">
+      <div className="flex h-full flex-col items-center justify-center gap-4 p-6 text-center text-ui-base text-foreground-subtle">
         <StuckEscape delayMs={loaded ? 0 : 5000} />
         {loaded ? t('The session does not exist or was deleted.', '会话不存在或已被删除。') : t('Loading…', '加载中…')}
+        {/* The list is the way on, and on a phone the only one: this view has no header with a back button. */}
+        {loaded && (
+          <Button variant="outline" size={mobile ? 'lg' : 'default'} onClick={leaveSelection}>
+            <ArrowLeft className="size-4" />{t('Back to sessions', '返回会话列表')}
+          </Button>
+        )}
       </div>
     );
   }

@@ -10,14 +10,13 @@ import { cn } from '@/components/lib/utils';
 import { useIsMobile } from '@/lib/hooks';
 import { currentHost, loadHosts, shownAddress, shownColor, shownIcon, shownName, switchHost } from '@/lib/hosts';
 import { t } from '@/lib/i18n';
-import { ErrorText } from '@/features/dialogs/common';
 import { HostGlyph } from '@/features/settings/parts';
 import { AuthFrame } from '@/features/auth/AuthFrame';
 import { SafetyNotice, useSafetyAck } from '@/features/auth/SafetyNotice';
 import { useConnection } from '@/features/auth/connection';
 import { HostFormDialog } from './HostForm';
 import { MobileServerManagerButton } from './MobileServerManagerButton';
-import { ConnectionLogPanel, ConnectionSteps } from './ConnectionLogPanel';
+import { ConnectionLogPanel, ConnectionStatus } from './ConnectionLogPanel';
 import { ConnectionAddresses } from '@/features/settings/ConnectionAddresses';
 import { requestLocalNetwork, useLocalNetwork } from '@/platform/mobileLocalNetwork';
 import { AllowHint, HideAddressesButton, useHiddenAddresses } from './parts';
@@ -132,15 +131,9 @@ export function StandaloneHome({ choose = false }: { choose?: boolean }) {
           </div>
         )}
 
-        {connecting ? (
-          <ConnectionSteps />
-        ) : (
-          <div className="flex flex-col gap-1.5">
-            <ErrorText>{error || (noToken ? t('Signed out of this host. Edit it to enter its access token.', '已退出此宿主。编辑宿主以重新输入访问令牌。') : '')}</ErrorText>
-            {retrying && <p className="text-ui-xs text-foreground-subtlest">{t('Trying again every 10 seconds; the page opens by itself once the host answers.', '每 10 秒自动重试，宿主恢复后自动进入。')}</p>}
-            <ConnectionSteps header={false} />
-          </div>
-        )}
+        <ConnectionStatus connecting={connecting}
+          error={error || (noToken ? t('Signed out of this host. Edit it to enter its access token.', '已退出此宿主。编辑宿主以重新输入访问令牌。') : '')}
+          hint={!connecting && retrying ? t('Trying again every 10 seconds; the page opens by itself once the host answers.', '每 10 秒自动重试，宿主恢复后自动进入。') : ''} />
 
         <div className="flex flex-wrap gap-2">
           {!noToken && (

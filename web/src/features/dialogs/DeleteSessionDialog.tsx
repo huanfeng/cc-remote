@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { BackendError, useBackend } from '@/backend/backend';
 import type { Session } from '@/backend/types';
-import { select, useApp } from '@/store/app';
+import { deletedHere, select, useApp } from '@/store/app';
 import { t } from '@/lib/i18n';
 import { ConfirmDialog, ErrorText, errorMessage } from './common';
 
@@ -18,6 +18,7 @@ export function DeleteSessionDialog({ session: s, open, onOpenChange, onDeleted 
     if (busy) return;
     setBusy(true); setError('');
     try {
+      deletedHere.add(s.id);
       await backend.deleteSession(s.id, active ? { stop: true } : undefined);
       onOpenChange(false);
       const sel = useApp.getState().selection;

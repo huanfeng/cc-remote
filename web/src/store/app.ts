@@ -105,6 +105,20 @@ export function select(s: Selection) {
   });
 }
 
+/** Sessions deleted from this page, so their leaving the list is not announced as news. */
+export const deletedHere = new Set<string>();
+
+/** Back to the session list in place of what is selected, without leaving the gone session behind in the history
+ * (the phone's back button would only bring it back). */
+export function leaveSelection() {
+  overlayHistory().afterClose(() => {
+    if (location.hash !== '#/' && location.hash !== '') history.replaceState(history.state, '', location.pathname + location.search + '#/');
+    useApp.setState(current => ({ ...selectionUpdate(null, current), drawerOpen: false }));
+    // Listeners keeping the route (the phone's saved page, desktop tabs) hear of it as of any other move.
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+  });
+}
+
 if (typeof window !== 'undefined') {
   window.addEventListener('hashchange', () => useApp.setState(current => selectionUpdate(parseHash(location.hash), current)));
 }

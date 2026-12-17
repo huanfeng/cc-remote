@@ -12,7 +12,8 @@ import { WifiOff } from 'lucide-react';
 import { BackendContext, type Backend } from '@/backend/backend';
 import { BackendError } from '@/backend/errors';
 import { HttpBackend } from '@/backend/http/httpBackend';
-import { useApp } from '@/store/app';
+import { deletedHere, leaveSelection, useApp } from '@/store/app';
+import { missingSelection } from '@/domain/missingSelection';
 import { useCompletionRead } from '@/store/completionRead';
 import { releaseMissing, releaseSessionCache, releaseTranscriptWatches } from '@/store/transcripts';
 import { ProofError, STANDALONE, apiBase, connectError, currentHost, hostAddresses, hostFetch, hostKey, relocateHost, useHosts } from '@/lib/hosts';
@@ -214,7 +215,17 @@ function Connected({ backend }: { backend: Backend }) {
           }
         }
       }
+      const before = useApp.getState();
+      const gone = missingSelection(before.selection, before.sessionsLoaded ? before.sessions : undefined, s);
       useApp.getState().setSessions(s);
+      // The session on screen is gone: back to the list, where everything can be reached (a phone has no other way out).
+      if (gone) {
+        leaveSelection();
+        // Deleted from its own dialog here: that was the point, nothing to tell.
+        if (!(before.selection?.kind === 'session' && deletedHere.has(before.selection.id))) toast(gone === 'stale'
+          ? t('The session open last time no longer exists. Back to the session list.', '上次打开的会话已不存在，已返回会话列表。')
+          : t('This session was deleted. Back to the session list.', '当前会话已被删除，已返回会话列表。'));
+      }
       if (useConnection.getState().offline) connLog(t('The session list answers again', '会话列表恢复'), 'ok');
       useConnection.setState({ offline: '' });
       // Sessions gone from the host (deleted here or elsewhere) release their cache and draft.
