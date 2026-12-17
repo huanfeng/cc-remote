@@ -245,7 +245,8 @@ export function addrDesc(addr: HostAddr): string {
   return `${t('address', '地址')}${place}${name} ${addr.url}`;
 }
 
-const probeText = (r: ProbeResult) => r.status === 'ok' ? t(`answers, ${r.ms} ms`, `可用，${r.ms} ms`)
+/** A probe's answer in words, for the connection log and the address test. */
+export const probeText = (r: ProbeResult) => r.status === 'ok' ? t(`answers, ${r.ms} ms`, `可用，${r.ms} ms`)
   : r.status === 'mismatch' ? t('answers, but does not hold this token', '有应答，但令牌不符（不是这台宿主）')
     : r.status === 'old' ? t('host too old to prove itself over http', '宿主版本过旧，无法经 http 验证')
       : t(`no answer (${r.reason || 'unknown'})`, `不通（${r.reason || '原因未知'}）`);
@@ -381,7 +382,13 @@ async function probeOne(addr: HostAddr, what = '') {
   const result = await probeAddress(addr.url, token(), { timeout: PROBE_MS });
   if (end) end(probeText(result), result.status === 'ok' ? 'ok' : 'warn');
   else if (result.status !== 'ok') connLog(`${t('Probe', '探测')}${addrDesc(addr)}${what} → ${probeText(result)}`, 'warn');
-  if (!leaving) { state = record(state, addr.id, result, Date.now()); publish(); }
+  if (!leaving) {
+    state = record(state, addr.id, result, Date.now());
+    publish();
+    // Each answer may settle it (an address that never answered here missed, one above it answered): no waiting
+    // for the slowest probe of the round.
+    if (checking) evaluate();
+  }
   return result;
 }
 /** A phone's first request to an address (name, TCP, TLS through a tunnel) can take longer than a desktop's. */
@@ -743,11 +750,17 @@ export function connectError(status?: number, cause?: unknown): string {
 }
 
 /** Asks a host for /api/info with token: its name and colour, or why it refused. */
+/** Whether a cc-remote host answers at url, without sending it a token (testing an address not trusted yet). */
+export const probeWithoutToken = (url: string) => probeAddress(url, '', { timeout: 10_000 });
+
+/** How long the check of a host being added, edited or tested may take. */
+const CHECK_MS = 15_000;
+
 export async function checkHost(base: string, token: string): Promise<{ ok: true; name?: string; color?: string; icon?: string } | { ok: false; status?: number; cause?: unknown }> {
   let response: Response;
   const proof = needsProof(base) ? (await verifier.verify(base, token)).status : 'ok';
   if (proof !== 'ok') return { ok: false, cause: refusal(proof) };
-  try { response = await fetch(`${base}/api/info`, { headers: { Authorization: `Bearer ${token}`, 'X-CC-Lang': lang }, cache: 'no-store', credentials: 'omit' }); }
+  try { response = await fetch(`${base}/api/info`, { headers: { Authorization: `Bearer ${token}`, 'X-CC-Lang': lang }, cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(CHECK_MS) }); }
   catch (cause) { return { ok: false, cause }; }
   if (!response.ok) return { ok: false, status: response.status };
   try {
