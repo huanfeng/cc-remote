@@ -108,7 +108,21 @@ func ReadOAuthToken(configDir string) (OAuthToken, error) {
 var UsageURL = "https://api.anthropic.com/api/oauth/usage"
 
 // UsageStatusError is a refused usage request; 429 asks to come back later.
-type UsageStatusError struct{ Status int }
+type UsageStatusError struct {
+	Status     int
+	RetryAfter time.Duration // zero when the reply does not say
+}
+
+func usageStatusError(resp *http.Response) UsageStatusError {
+	e := UsageStatusError{Status: resp.StatusCode}
+	v := strings.TrimSpace(resp.Header.Get("Retry-After"))
+	if secs, err := strconv.ParseInt(v, 10, 32); err == nil {
+		e.RetryAfter = max(0, time.Duration(secs)*time.Second)
+	} else if at, err := http.ParseTime(v); err == nil {
+		e.RetryAfter = max(0, time.Until(at))
+	}
+	return e
+}
 
 func (e UsageStatusError) Error() string { return fmt.Sprintf("usage request refused (HTTP %d)", e.Status) }
 
@@ -130,7 +144,7 @@ func FetchUsage(ctx context.Context, client *http.Client, token OAuthToken, user
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return Usage{}, UsageStatusError{resp.StatusCode}
+		return Usage{}, usageStatusError(resp)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
@@ -258,7 +272,7 @@ func FetchUsageFromHeaders(ctx context.Context, client *http.Client, token OAuth
 		return u, nil
 	}
 	if resp.StatusCode != http.StatusOK {
-		return Usage{}, UsageStatusError{resp.StatusCode}
+		return Usage{}, usageStatusError(resp)
 	}
 	return Usage{}, ErrNoLimitHeaders
 }

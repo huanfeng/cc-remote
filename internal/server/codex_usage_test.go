@@ -12,6 +12,12 @@ import (
 	"cc-remote/internal/codex"
 )
 
+func expireCodexUsage(s *Server) {
+	for _, e := range s.codexUsageCache.entries {
+		e.retryAt = time.Time{}
+	}
+}
+
 func TestCodexQuotaCacheAndStaleFallback(t *testing.T) {
 	s, ts, _ := setup(t, nil)
 	calls := 0
@@ -43,7 +49,7 @@ func TestCodexQuotaCacheAndStaleFallback(t *testing.T) {
 		t.Fatalf("uncached fetches: %d", calls)
 	}
 	s.codexUsageCache.mu.Lock()
-	s.codexUsageCache.retryAt = time.Time{}
+	expireCodexUsage(s)
 	s.codexUsageCache.mu.Unlock()
 	stale := read()
 	if !stale.Available || !stale.Stale || stale.Error != "request-failed" || stale.Usage.Windows[0].Percent != 42 || !stale.FetchedAt.Equal(*first.FetchedAt) {

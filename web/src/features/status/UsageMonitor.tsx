@@ -9,6 +9,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { Section } from '@/features/dialogs/SurfaceShell';
 import { ErrorText, errorMessage } from '@/features/dialogs/common';
 import { t, locale } from '@/lib/i18n';
+import { usageIntervalOptions } from '@/features/settings/usageQueryState';
 import { cn } from '@/components/lib/utils';
 import { providerName } from '@/domain/providers';
 import { useNow } from '@/lib/hooks';
@@ -58,11 +59,11 @@ export function UsageMonitor({ fallback }: { fallback: ReactNode }) {
     return () => { live = false; };
   }, [backend, account?.id, account?.fetchedAt, account?.stale, account?.error, hours, historyTick]);
 
-  const act = async (interval?: 10 | 30) => {
+  const act = async (interval?: number) => {
     if (busy) return;
     setBusy(true);
     try {
-      const v = interval ? await backend.saveUsageMonitor?.(interval) : await backend.refreshUsageMonitor?.();
+      const v = interval !== undefined ? await backend.saveUsageMonitor?.({ intervalMinutes: interval }) : await backend.refreshUsageMonitor?.();
       if (v) { setMonitor(v); setError(''); setHistoryTick(n => n + 1); }
     } catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
   };
@@ -77,8 +78,9 @@ export function UsageMonitor({ fallback }: { fallback: ReactNode }) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-ui-sm text-foreground-subtle">{t(`${groups.current.length} current · ${groups.archived.length} historical records`, `${groups.current.length} 个当前账号 · ${groups.archived.length} 条历史记录`)}</span>
           <label className="text-ui-xs text-foreground-subtle">{t('Sampling', '采样间隔')}{' '}
-            <select className={selectClass} value={monitor.intervalMinutes} disabled={busy} onChange={e => void act(Number(e.target.value) as 10 | 30)}>
-              <option value={10}>{t('10 minutes', '10 分钟')}</option><option value={30}>{t('30 minutes', '30 分钟')}</option>
+            <select className={selectClass} title={monitor.query && t('More in Settings, Host configuration', '更多选项见「设置 → 宿主配置」')} value={monitor.query?.intervalMinutes ?? monitor.intervalMinutes} disabled={busy} onChange={e => void act(Number(e.target.value))}>
+              {monitor.recommended && <option value={0}>{t(`Recommended (${monitor.recommended.intervalMinutes} minutes)`, `推荐（${monitor.recommended.intervalMinutes} 分钟）`)}</option>}
+              {(monitor.query ? usageIntervalOptions : [10, 30]).map(n => <option key={n} value={n}>{t(`${n} minutes`, `${n} 分钟`)}</option>)}
             </select>
           </label>
         </div>

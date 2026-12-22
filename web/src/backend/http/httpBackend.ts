@@ -10,7 +10,7 @@ import type {
 } from '../backend.ts';
 import { BackendError } from '../errors.ts';
 import type { SupplierConfigs, SupplierConfigWrite, SupplierProbe, SupplierProbeResult } from '../supplierConfig.ts';
-import type { HostProxy, HostSettings, HostSettingsWrite, ProxyTestResult,
+import type { HostProxy, HostSettings, HostSettingsWrite, ProxyTestResult, UsageQuery,
   Attachment, UploadLimit, CodexAccount, CodexAccountLoginStatus, CommandReply, FileContent, FileScope, ResolvedFile, HistoryEditAnchor, HistoryEditPreview, HistoryEditRequest, HostFeature, HostIdentity, HostInfo, HostStatus, ModelContext, ModelList, NativeSession,
   NewSessionRequest, PendingRequest, Preferences, ProfileCatalog, ProfileUsageReply, Provider, RequestAnswer, SendRequest, Session,
   HostDirectoryListing, HostFileListing, ProjectFileListing, ProjectTextFile, ProjectGitChanges, ProjectGitDiff, ProjectGitStage, ProjectShell, ProjectShellHandlers, ProjectShellStart, ProjectShellStream,
@@ -1046,7 +1046,8 @@ export class HttpBackend implements Backend {
     return () => { live = false; p.stop(); this.usagePollers.delete(p); };
   }
   refreshUsageMonitor() { return this.client.json<UsageMonitor>('/api/usage/monitor/refresh', { method: 'POST' }); }
-  saveUsageMonitor(intervalMinutes: 10 | 30) { return this.client.json<UsageMonitor>('/api/usage/monitor/settings', { method: 'PUT', body: { intervalMinutes } }); }
+  usageMonitor() { return this.get<UsageMonitor>('/api/usage/monitor'); }
+  saveUsageMonitor(patch: Partial<UsageQuery>) { return this.client.json<UsageMonitor>('/api/usage/monitor/settings', { method: 'PUT', body: patch }); }
   monitorHistory(account: string, hours: number) { return this.get<MonitorHistory>(`/api/usage/monitor/history?account=${enc(account)}&hours=${hours}`); }
 
   status() { return this.get<HostStatus>('/api/status'); }

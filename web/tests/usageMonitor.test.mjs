@@ -58,7 +58,7 @@ test('monitor HTTP mutations use authentication and history account ids are enco
   const backend=new HttpBackend({baseUrl:'http://localhost:8790',token:'test-token',lang:'zh',fetch:async(url,init)=>{
     log.push({url,...init}); return new Response(JSON.stringify({intervalMinutes:30,accounts:[],points:[]}),{status:200});
   }});
-  await backend.saveUsageMonitor(30);
+  await backend.saveUsageMonitor({intervalMinutes:30});
   await backend.refreshUsageMonitor();
   const id='claude:account/with?reserved&chars';
   await backend.monitorHistory(id,168);

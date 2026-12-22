@@ -25,7 +25,14 @@ export interface MonitorAccount {
   stale?: boolean;
   error?: string;
 }
-export interface UsageMonitor { intervalMinutes: 10 | 30; accounts: MonitorAccount[] }
+export interface UsagePace { intervalMinutes: number; minGapMinutes: number }
+/** What was chosen; 0 follows the recommendation for the number of hosts. */
+export interface UsageQuery extends UsagePace { hosts: number }
+export interface UsageMonitor {
+  /** In effect, as is minGapMinutes. Older hosts send only this and the accounts. */
+  intervalMinutes: number; accounts: MonitorAccount[];
+  minGapMinutes?: number; query?: UsageQuery; recommended?: UsagePace;
+}
 export interface MonitorHistory {
   hours: number;
   points: { at: string; intervalMinutes?: number; windows: MonitorWindow[] | null; error?: string }[];

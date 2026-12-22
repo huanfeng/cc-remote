@@ -20,7 +20,7 @@ type agyUsageReply struct {
 }
 
 // agyUsageCache serves one account's quota: every page asks, but agy is run at
-// most once per usageFresh, and a failed read keeps the last good numbers,
+// most once per usageGap, and a failed read keeps the last good numbers,
 // marked stale.
 type agyUsageCache struct {
 	mu      sync.Mutex
@@ -48,7 +48,7 @@ func (s *Server) readAgyUsage(ctx context.Context) agyUsageReply {
 	ctx, cancel := context.WithTimeout(ctx, agyUsageTimeout)
 	usage, err := fetch(ctx, s.cfg.AgyExecutable)
 	cancel()
-	c.retryAt = now.Add(usageFresh)
+	c.retryAt = now.Add(s.usageGap())
 	if err != nil {
 		c.reply.Stale, c.reply.Error = true, "request-failed"
 		return c.reply

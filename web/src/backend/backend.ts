@@ -7,7 +7,7 @@ import { createContext, useContext, useEffect, useState } from 'react';
 import { BackendError } from './errors';
 import type { SupplierConfigs, SupplierConfigWrite, SupplierProbe, SupplierProbeResult } from './supplierConfig';
 import type {
-  Attachment, UploadLimit, HostProxy, HostSettings, HostSettingsWrite, ProxyTestResult, CodexAccount, CodexAccountLogin, CodexAccountLoginStatus, CommandReply, FileContent, FileScope, ResolvedFile, HistoryEditAnchor, HistoryEditPreview, HistoryEditRequest, HostIdentity, HostInfo, HostStatus, ModelContext, ModelList, NativeSession,
+  Attachment, UploadLimit, HostProxy, HostSettings, HostSettingsWrite, ProxyTestResult, UsageQuery, CodexAccount, CodexAccountLogin, CodexAccountLoginStatus, CommandReply, FileContent, FileScope, ResolvedFile, HistoryEditAnchor, HistoryEditPreview, HistoryEditRequest, HostIdentity, HostInfo, HostStatus, ModelContext, ModelList, NativeSession,
   NewSessionRequest, PendingRequest, Preferences, ProfileCatalog, ProfileUsageReply, Provider, RequestAnswer, SendRequest, Session,
   HostDirectoryListing, HostFileListing, ProjectFileListing, ProjectTextFile, ProjectGitChanges, ProjectGitDiff, ProjectGitStage, ProjectShell, ProjectShellHandlers, ProjectShellStart, ProjectShellStream,
   SessionEvent, SessionForkReply, SessionForkRequest, SessionPatch, SessionStats, SlashCommand, TaskInfo, TerminalHandlers, TerminalStream,
@@ -212,7 +212,9 @@ export interface Backend {
   usageHistory(hours: number): Promise<UsageHistory>;
   watchUsageMonitor?(onChange: (v: UsageMonitor) => void, onError: (e: unknown) => void): Unsubscribe;
   refreshUsageMonitor?(): Promise<UsageMonitor>;
-  saveUsageMonitor?(intervalMinutes: 10 | 30): Promise<UsageMonitor>;
+  /** Reads the settings and cached accounts once, without querying a provider. */
+  usageMonitor?(): Promise<UsageMonitor>;
+  saveUsageMonitor?(patch: Partial<UsageQuery>): Promise<UsageMonitor>;
   monitorHistory?(account: string, hours: number): Promise<MonitorHistory>;
   status(): Promise<HostStatus>;
   /** The cheap part of status() (no totals, daily chart, session rows or log tail) for a fast first paint. */

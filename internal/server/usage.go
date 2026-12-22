@@ -30,6 +30,7 @@ const (
 	usageKeep         = 30 * 24 * time.Hour
 	usageTimeout      = 10 * time.Second
 	usageMaxBackoff   = 30 * time.Minute
+	usageMaxWait      = 6 * time.Hour // the longest Retry-After followed
 	usageExpiryMargin = 30 * time.Second
 	// A token the usage endpoint refuses is read through a one-token inference
 	// call instead; that costs a request, so it is made rarely.
@@ -56,6 +57,47 @@ type usageCache struct {
 	backoff   time.Duration
 	probe     bool   // the token lacks the usage scope: read the rate limit headers
 	tokenKey  string // fingerprint of the token the state above belongs to
+	asked     time.Time
+}
+
+// usageReadings shares each token's latest attempt between the caches that show
+// it (the pages' and the monitor's), so one host asks once, not once per view.
+type usageReadings struct {
+	mu   sync.Mutex
+	byID map[string]*usageReading
+}
+type usageReading struct {
+	mu        sync.Mutex
+	last      *claude.Usage
+	fetchedAt time.Time
+	asked     time.Time
+	err       string
+	retryAt   time.Time
+	backoff   time.Duration
+	probe     bool
+}
+
+func (a *usageReadings) get(key string, now time.Time) *usageReading {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.byID == nil {
+		a.byID = map[string]*usageReading{}
+	}
+	r := a.byID[key]
+	if r == nil {
+		// Logins rotate their tokens; drop those no longer asked about.
+		for k, old := range a.byID {
+			if old.mu.TryLock() {
+				if now.Sub(old.asked) > 24*time.Hour {
+					delete(a.byID, k)
+				}
+				old.mu.Unlock()
+			}
+		}
+		r = &usageReading{asked: now}
+		a.byID[key] = r
+	}
+	return r
 }
 
 type usageReply struct {
@@ -155,10 +197,10 @@ func (s *Server) readUsageOfContext(ctx context.Context, source string, c *usage
 		c.tokenKey, c.probe, c.err, c.retryAt, c.backoff = key, false, "", time.Time{}, 0
 	}
 	if c.probe {
-		maxAge = max(maxAge, usageProbeEvery)
+		maxAge = max(maxAge, s.usageProbeGap())
 	}
 	if (changedToken || c.last == nil || now.Sub(c.fetchedAt) >= maxAge) && !now.Before(c.retryAt) {
-		s.fetchUsageLocked(ctx, source, c, token, now)
+		s.askUsageLocked(ctx, source, c, token, key, maxAge, now)
 	}
 	reply := usageReply{Available: true, Plan: token.Plan, Usage: c.last, Error: c.err, Stale: c.err != ""}
 	if c.last != nil {
@@ -166,6 +208,50 @@ func (s *Server) readUsageOfContext(ctx context.Context, source string, c *usage
 		reply.FetchedAt = &at
 	}
 	return reply
+}
+
+// askUsageLocked takes the reading another view of this token just made, or asks
+// the service and leaves the outcome for the others.
+func (s *Server) askUsageLocked(ctx context.Context, source string, c *usageCache, token claude.OAuthToken, key string, maxAge time.Duration, now time.Time) {
+	r := s.usageReadings.get(key, now)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.probe {
+		maxAge = max(maxAge, s.usageProbeGap())
+	}
+	fresh := r.last != nil && now.Sub(r.fetchedAt) < maxAge
+	if r.asked.After(c.asked) && (now.Before(r.retryAt) || r.err == "" && fresh) {
+		c.asked, c.err, c.retryAt, c.backoff, c.probe = r.asked, r.err, r.retryAt, r.backoff, r.probe
+		if r.last != nil && !r.fetchedAt.Equal(c.fetchedAt) {
+			s.setUsageLocked(source, c, *r.last, r.fetchedAt)
+		}
+		return
+	}
+	before := c.fetchedAt
+	s.fetchUsageLocked(ctx, source, c, token, now)
+	if ctx.Err() != nil {
+		return // the asker left: that says nothing about the service
+	}
+	c.asked = now
+	r.asked, r.err, r.retryAt, r.backoff, r.probe = now, c.err, c.retryAt, c.backoff, c.probe
+	if !c.fetchedAt.Equal(before) {
+		r.last, r.fetchedAt = c.last, c.fetchedAt
+	}
+}
+
+// setUsageLocked shows a reading and adds it to the source's history.
+func (s *Server) setUsageLocked(source string, c *usageCache, u claude.Usage, at time.Time) {
+	changed := c.last == nil || !sameUsage(*c.last, u)
+	c.last, c.fetchedAt = &u, at
+	if changed || at.Sub(c.recorded) >= usageSampleGap {
+		if data, e := json.Marshal(u); e == nil {
+			if e = s.addUsageSample(source, at, data); e != nil {
+				log.Printf("usage history: %v", e)
+			} else {
+				c.recorded = at
+			}
+		}
+	}
 }
 
 func (s *Server) fetchUsageLocked(parent context.Context, source string, c *usageCache, token claude.OAuthToken, now time.Time) {
@@ -188,6 +274,8 @@ func (s *Server) fetchUsageLocked(parent context.Context, source string, c *usag
 	}
 	var status claude.UsageStatusError
 	refused := errors.As(err, &status)
+	limited := refused && status.Status == http.StatusTooManyRequests
+	retryAfter := status.RetryAfter
 	// A gateway behind a custom address may not serve the usage endpoint at all
 	// (404, or a page instead of JSON), yet pass the headers of inference replies.
 	var transport *url.Error
@@ -212,26 +300,29 @@ func (s *Server) fetchUsageLocked(parent context.Context, source string, c *usag
 		// Asking again costs an inference request and gives the same answer.
 		c.err, c.retryAt = "unsupported", now.Add(usageMaxBackoff)
 	case err == nil:
-		c.err, c.backoff, c.retryAt = "", 0, time.Time{}
-		changed := c.last == nil || !sameUsage(*c.last, u)
-		c.last, c.fetchedAt = &u, now
-		if changed || now.Sub(c.recorded) >= usageSampleGap {
-			if data, e := json.Marshal(u); e == nil {
-				if e = s.addUsageSample(source, now, data); e != nil {
-					log.Printf("usage history: %v", e)
-				} else {
-					c.recorded = now
-				}
-			}
+		c.err, c.retryAt = "", time.Time{}
+		if limited {
+			// The headers stood in, but the endpoint still wants to be left alone.
+			c.waitLocked(now, retryAfter)
+		} else {
+			c.backoff = 0
 		}
+		s.setUsageLocked(source, c, u, now)
 	case errors.As(err, &status) && status.Status == http.StatusTooManyRequests:
-		c.backoff = min(max(5*time.Minute, c.backoff*2), usageMaxBackoff)
-		c.err, c.retryAt = "rate-limited", now.Add(c.backoff)
+		c.err = "rate-limited"
+		c.waitLocked(now, max(retryAfter, status.RetryAfter))
 	case errors.As(err, &status) && status.Status == http.StatusUnauthorized:
 		c.err, c.retryAt = "expired", now.Add(5*time.Minute)
 	default:
-		c.err, c.retryAt = err.Error(), now.Add(usageFresh)
+		c.err, c.retryAt = err.Error(), now.Add(s.usageGap())
 	}
+}
+
+// waitLocked holds the next request off after a 429: longer each time, and at
+// least as long as the service asked for.
+func (c *usageCache) waitLocked(now time.Time, retryAfter time.Duration) {
+	c.backoff = min(max(5*time.Minute, c.backoff*2), usageMaxBackoff)
+	c.retryAt = now.Add(max(c.backoff, min(retryAfter, usageMaxWait)))
 }
 
 func sameUsage(a, b claude.Usage) bool {
@@ -260,7 +351,7 @@ func (s *Server) usage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if strings.HasPrefix(x.ProfileID, oauthIDPrefix) {
-			respond(w, 200, s.readOAuthUsage(x.ProfileID, usageFresh))
+			respond(w, 200, s.readOAuthUsage(x.ProfileID, s.usageGap()))
 			return
 		}
 		if x.ProfileID != "" {
@@ -273,10 +364,10 @@ func (s *Server) usage(w http.ResponseWriter, r *http.Request) {
 			fail(w, 404, "OAuth profile not found")
 			return
 		}
-		respond(w, 200, s.readOAuthUsage(profile, usageFresh))
+		respond(w, 200, s.readOAuthUsage(profile, s.usageGap()))
 		return
 	}
-	respond(w, 200, s.readUsage(usageFresh))
+	respond(w, 200, s.readUsage(s.usageGap()))
 }
 
 type usagePoint struct {

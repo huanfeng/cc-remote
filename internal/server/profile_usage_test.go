@@ -99,7 +99,7 @@ func TestProfileUsageStaleUnknownAndInactive(t *testing.T) {
 		t.Fatalf("old success looks fresh: %+v", v)
 	}
 	m.mu.Lock()
-	m.state.IntervalMinutes = 30
+	m.state.Query = usageQuery{Hosts: 1, IntervalMinutes: 30}
 	m.mu.Unlock()
 	if v = s.cachedProfileUsage(claude.OAuthToken{AccessToken: "credential"}); v.Stale {
 		t.Fatalf("30-minute schedule marked stale early: %+v", v)

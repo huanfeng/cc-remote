@@ -48,7 +48,7 @@ func (s *Server) cachedProfileUsage(token claude.OAuthToken) profileUsageSummary
 		return emptyProfileUsage("pending")
 	}
 	windows := append([]codex.QuotaWindow{}, a.Windows...)
-	ageLimit := time.Duration(m.state.IntervalMinutes) * time.Minute * 2
+	ageLimit := time.Duration(m.state.Query.pace().IntervalMinutes) * time.Minute * 2
 	if ageLimit < 20*time.Minute {
 		ageLimit = 20 * time.Minute
 	}

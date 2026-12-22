@@ -157,6 +157,7 @@ type Server struct {
 	accountUsage      accountUsage
 	codexAccounts     codexAccountRegistry
 	codexAccountUsers map[string]int // child processes using each account home, guarded by mu
+	usageReadings     usageReadings
 	codexUsageCache   codexUsageCache
 	agyUsageCache     agyUsageCache
 	monitor           usageMonitor

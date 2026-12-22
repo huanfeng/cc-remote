@@ -40,12 +40,18 @@ type monitorBinding struct {
 	RetryAt time.Time `json:"retryAt"`
 }
 type monitorState struct {
+	// Only 10 or 30, which is all an older host accepts here; Query is what counts.
 	IntervalMinutes int                       `json:"intervalMinutes"`
+	Query           usageQuery                `json:"query,omitzero"`
 	Accounts        map[string]monitorAccount `json:"accounts"`
 	Bindings        map[string]monitorBinding `json:"bindings"`
 }
 type monitorReply struct {
+	// The values in effect; Query holds what was chosen (0 = recommended).
 	IntervalMinutes int              `json:"intervalMinutes"`
+	MinGapMinutes   int              `json:"minGapMinutes"`
+	Query           usageQuery       `json:"query"`
+	Recommended     usageQueryPace   `json:"recommended"`
 	Accounts        []monitorAccount `json:"accounts"`
 }
 type monitorPoint struct {
@@ -92,6 +98,12 @@ func (m *usageMonitor) loadLocked(dir string) error {
 	if state.IntervalMinutes != 10 && state.IntervalMinutes != 30 {
 		return fmt.Errorf("invalid monitor interval")
 	}
+	if !state.Query.valid() {
+		state.Query = usageQuery{Hosts: 1}
+		if state.IntervalMinutes == 30 { // chosen before there was more to choose
+			state.Query.IntervalMinutes = 30
+		}
+	}
 	if state.Accounts == nil {
 		state.Accounts = map[string]monitorAccount{}
 	}
@@ -130,7 +142,8 @@ func (s *Server) monitorSnapshot() (monitorReply, error) {
 	if err := m.loadLocked(s.cfg.DataDir); err != nil {
 		return monitorReply{}, err
 	}
-	reply := monitorReply{IntervalMinutes: m.state.IntervalMinutes, Accounts: []monitorAccount{}}
+	pace := m.state.Query.pace()
+	reply := monitorReply{IntervalMinutes: pace.IntervalMinutes, MinGapMinutes: pace.MinGapMinutes, Query: m.state.Query, Recommended: recommendedPace(m.state.Query.Hosts), Accounts: []monitorAccount{}}
 	for _, a := range m.state.Accounts {
 		if a.Windows == nil {
 			a.Windows = []codex.QuotaWindow{}
@@ -162,24 +175,36 @@ func (s *Server) monitorAPI(w http.ResponseWriter, r *http.Request) {
 }
 func (s *Server) monitorSettingsAPI(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		IntervalMinutes int `json:"intervalMinutes"`
+		Hosts           *int `json:"hosts"`
+		IntervalMinutes *int `json:"intervalMinutes"`
+		MinGapMinutes   *int `json:"minGapMinutes"`
 	}
 	if !decode(w, r, &body) {
-		return
-	}
-	if body.IntervalMinutes != 10 && body.IntervalMinutes != 30 {
-		fail(w, 400, "intervalMinutes must be 10 or 30")
 		return
 	}
 	m := &s.monitor
 	m.mu.Lock()
 	err := m.loadLocked(s.cfg.DataDir)
 	if err == nil {
-		old := m.state.IntervalMinutes
-		m.state.IntervalMinutes = body.IntervalMinutes
+		q := m.state.Query
+		for _, f := range []struct{ to, from *int }{{&q.Hosts, body.Hosts}, {&q.IntervalMinutes, body.IntervalMinutes}, {&q.MinGapMinutes, body.MinGapMinutes}} {
+			if f.from != nil {
+				*f.to = *f.from
+			}
+		}
+		if !q.valid() || body.Hosts == nil && body.IntervalMinutes == nil && body.MinGapMinutes == nil {
+			m.mu.Unlock()
+			fail(w, 400, s.lang(r).T("Unsupported usage query settings", "用量查询设置无效"))
+			return
+		}
+		old, oldInterval := m.state.Query, m.state.IntervalMinutes
+		m.state.Query, m.state.IntervalMinutes = q, 10
+		if q.pace().IntervalMinutes >= 30 {
+			m.state.IntervalMinutes = 30
+		}
 		err = m.saveLocked()
 		if err != nil {
-			m.state.IntervalMinutes = old
+			m.state.Query, m.state.IntervalMinutes = old, oldInterval
 		}
 	}
 	m.mu.Unlock()
@@ -293,7 +318,7 @@ func (s *Server) recordMonitor(a monitorAccount, at time.Time) error {
 	m := &s.monitor
 	m.mu.Lock()
 	old := m.state.Accounts[a.ID]
-	interval := m.state.IntervalMinutes
+	interval := m.state.Query.pace().IntervalMinutes
 	m.mu.Unlock()
 	// Cached successes are not new observations. Failures are explicit gaps.
 	if a.Stale || a.FetchedAt != nil && (old.FetchedAt == nil || !old.FetchedAt.Equal(*a.FetchedAt)) {
@@ -370,7 +395,7 @@ func (s *Server) refreshMonitor(ctx context.Context) error {
 			continue
 		}
 		active[id] = true
-		u := s.readUsageOfContext(ctx, "monitor-cache:"+id, s.accountUsage.get("monitor-cache:"+id), src.token, usageFresh)
+		u := s.readUsageOfContext(ctx, "monitor-cache:"+id, s.accountUsage.get("monitor-cache:"+id), src.token, s.usageGap())
 		collected[id] = !u.Stale
 		a := monitorAccount{ID: id, Provider: "claude", Name: src.name, Profile: src.profile, Active: true, IdentityKnown: known, Available: u.Available, Reason: u.Reason, Plan: u.Plan, Windows: claudeMonitorWindows(u.Usage), FetchedAt: u.FetchedAt, Stale: u.Stale, Error: u.Error}
 		if err := s.recordMonitor(a, time.Now()); err != nil {

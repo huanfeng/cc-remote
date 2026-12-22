@@ -105,7 +105,7 @@ func TestMonitorCodexSwitchAndFailureGaps(t *testing.T) {
 	}
 	refresh := func() {
 		s.monitor.nextRefresh = time.Time{}
-		s.codexUsageCache.retryAt = time.Time{}
+		expireCodexUsage(s)
 		if err := s.refreshMonitor(context.Background()); err != nil {
 			t.Fatal(err)
 		}
@@ -157,7 +157,7 @@ func TestMonitorCodexDiscardsObsoleteUnidentifiedSnapshot(t *testing.T) {
 	}
 	refresh := func() monitorReply {
 		s.monitor.nextRefresh = time.Time{}
-		s.codexUsageCache.retryAt = time.Time{}
+		expireCodexUsage(s)
 		if err := s.refreshMonitor(context.Background()); err != nil {
 			t.Fatal(err)
 		}

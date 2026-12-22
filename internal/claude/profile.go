@@ -26,7 +26,7 @@ func FetchAccountIdentity(ctx context.Context, client *http.Client, token OAuthT
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return "", UsageStatusError{resp.StatusCode}
+		return "", usageStatusError(resp)
 	}
 	var p struct {
 		Account struct {

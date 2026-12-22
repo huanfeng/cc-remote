@@ -18,10 +18,12 @@ type codexUsageReply struct {
 }
 type codexUsageCache struct {
 	mu      sync.Mutex
-	key     string
+	entries map[string]*codexUsageEntry
+	fetch   func(context.Context, claude.Options) (codex.SubscriptionUsage, error)
+}
+type codexUsageEntry struct {
 	reply   codexUsageReply
 	retryAt time.Time
-	fetch   func(context.Context, claude.Options) (codex.SubscriptionUsage, error)
 }
 
 func (s *Server) codexUsage(w http.ResponseWriter, r *http.Request) {
@@ -54,12 +56,19 @@ func (s *Server) readCodexUsage(ctx context.Context, o claude.Options) codexUsag
 	c := &s.codexUsageCache
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	key := o.ConfigDir + "\x00" + o.Executable + "\x00" + o.Cwd
-	if c.key != key {
-		c.key, c.reply, c.retryAt = key, codexUsageReply{}, time.Time{}
+	// The quota is the account's, whose login is in ConfigDir. Sessions in several
+	// folders share one reading, and accounts do not push each other's out.
+	key := o.ConfigDir + "\x00" + o.Executable
+	e := c.entries[key]
+	if e == nil {
+		if c.entries == nil {
+			c.entries = map[string]*codexUsageEntry{}
+		}
+		e = &codexUsageEntry{}
+		c.entries[key] = e
 	}
 	now := time.Now().UTC()
-	if !now.Before(c.retryAt) {
+	if !now.Before(e.retryAt) {
 		fetch := c.fetch
 		if fetch == nil {
 			fetch = codex.ReadSubscriptionUsage
@@ -67,12 +76,12 @@ func (s *Server) readCodexUsage(ctx context.Context, o claude.Options) codexUsag
 		ctx, cancel := context.WithTimeout(ctx, usageTimeout)
 		usage, err := fetch(ctx, o)
 		cancel()
-		c.retryAt = now.Add(usageFresh)
+		e.retryAt = now.Add(s.usageGap())
 		if err != nil {
-			c.reply.Stale, c.reply.Error = true, "request-failed"
+			e.reply.Stale, e.reply.Error = true, "request-failed"
 		} else {
-			c.reply = codexUsageReply{SubscriptionUsage: usage, FetchedAt: &now}
+			e.reply = codexUsageReply{SubscriptionUsage: usage, FetchedAt: &now}
 		}
 	}
-	return c.reply
+	return e.reply
 }

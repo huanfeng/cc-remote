@@ -12,6 +12,7 @@ import type { HostSettings, ProxyTestResult } from '@/backend/types';
 import { t } from '@/lib/i18n';
 import { ConfirmDialog, ErrorText, errorMessage } from '@/features/dialogs/common';
 import { GroupCard, InfoRow, Row } from '@/features/dialogs/SurfaceShell';
+import { UsageQueryGroup } from './UsageQueryGroup';
 import { GroupTitle, SectionHeader, useReportDirty } from './parts';
 import { originList, proxyActive, proxyChanged, proxyDraft, proxyValues, usesSocks, type ProxyDraft } from './hostConfigState';
 
@@ -136,6 +137,8 @@ export function HostConfigSection({ mobile }: { mobile: boolean }) {
         <Button size="lg" disabled={!originsDirty || locked} onClick={() => setConfirm('origins')}>{busy === 'origins' && <Spinner className="size-3.5" />}{t('Save', '保存')}</Button>
       </div>
       {error?.at === 'origins' && <div className="mt-2"><ErrorText>{error.text}</ErrorText></div>}
+
+      <UsageQueryGroup />
 
       <GroupTitle>{t('Start settings', '启动参数')}</GroupTitle>
       <GroupCard>

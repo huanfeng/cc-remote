@@ -33,7 +33,7 @@ const SECTIONS: { key: SettingsSection; icon: LucideIcon; title: () => string; h
   { key: 'codex', icon: SlidersHorizontal, title: () => 'Codex', hint: () => t('Supplier, model, effort and permissions', '供应商、模型、思考强度与权限') },
   { key: 'agy', icon: SlidersHorizontal, title: () => 'Antigravity', hint: () => t('Model, thought level and mode', '模型、思考强度与模式') },
   { key: 'host', icon: Monitor, title: () => t('Server', '服务器'), hint: () => t('Component updates and server identity', '组件更新与服务器标识') },
-  { key: 'hostConfig', icon: Network, title: () => t('Host configuration', '宿主配置'), hint: () => t('Proxy, web frontends and start settings', '网络代理、网页前端与启动参数') },
+  { key: 'hostConfig', icon: Network, title: () => t('Host configuration', '宿主配置'), hint: () => t('Proxy, web frontends, usage queries and start settings', '网络代理、网页前端、用量查询与启动参数') },
   { key: 'browser', icon: Globe2, title: () => t('Appearance & interaction', '外观与交互'), hint: () => MOBILE_HOST ? t('Language, theme, send key', '语言、主题、发送键') : t('Language, theme, send key, notifications', '语言、主题、发送键、通知') },
   ...(DESKTOP ? [{ key: 'computer' as const, icon: HardDrive, title: () => t('This computer', '本机服务'), hint: () => t('The cc-remote service here', '本机的 cc-remote 服务') }] : []),
   ...(DESKTOP ? [{ key: 'about' as const, icon: Info, title: () => t('About & updates', '关于与更新'), hint: () => t('Desktop version, updates and release notes', '桌面端版本、更新与发布说明') }] : []),

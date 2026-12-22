@@ -4,7 +4,7 @@
 // terminal is a small fake TUI that echoes and answers.
 import { nanoid } from 'nanoid';
 import { BackendError, type Backend, type ClaudeSettings, type StatuslineOptions, type StatuslineSettings, type StatuslineStyle, type TranscriptUpdate, type Unsubscribe, type UploadOptions } from '../backend';
-import type { HostProxy, HostSettings, HostSettingsWrite, ProxyTestResult,
+import type { HostProxy, HostSettings, HostSettingsWrite, ProxyTestResult, UsageQuery, UsageMonitor,
   Attachment, FileContent, ModelContext, NewSessionRequest, PendingRequest, Preferences, Provider, RequestAnswer, SendRequest,
   HostDirectoryListing, HostFileListing, ProjectFileListing, ProjectTextFile, ProjectGitChanges, ProjectGitDiff, ProjectGitStage, ProjectShell, ProjectShellStream,
   Session, SessionEvent, SessionForkReply, SessionForkRequest, SessionPatch, TerminalHandlers, TerminalStream, UsageReply, ProfileUsageReply,
@@ -747,6 +747,18 @@ export class MockBackend implements Backend {
     if (dangerousPermission(v.permissionMode, 'claude') && !v.confirmDangerous) throw new BackendError('危险权限模式需要确认。', 400, 'confirm-dangerous');
     this.claude = { ...this.claude, model: v.model, effortLevel: v.effortLevel, permissionMode: v.permissionMode, revision: `r${Number(v.revision.slice(1)) + 1}` };
     return clone(this.claude);
+  }
+  private usageQueryValue: UsageQuery = { hosts: 3, intervalMinutes: 0, minGapMinutes: 0 };
+  async usageMonitor(): Promise<UsageMonitor> {
+    await latency();
+    const query = this.usageQueryValue;
+    const recommended = { intervalMinutes: [10, 20, 30].find(n => n >= query.hosts * 10) ?? 60, minGapMinutes: [1, 2, 3, 5, 10, 15].find(n => n >= query.hosts) ?? 30 };
+    const intervalMinutes = query.intervalMinutes || recommended.intervalMinutes;
+    return { intervalMinutes, minGapMinutes: Math.min(query.minGapMinutes || recommended.minGapMinutes, intervalMinutes), query: clone(query), recommended, accounts: [] };
+  }
+  async saveUsageMonitor(patch: Partial<UsageQuery>) {
+    this.usageQueryValue = { ...this.usageQueryValue, ...patch };
+    return this.usageMonitor();
   }
   private hostSettingsValue: HostSettings = {
     editable: true, revision: '1', proxy: { https: 'http://127.0.0.1:7890', http: 'http://127.0.0.1:7890', all: '', no: 'localhost,127.0.0.1,::1', source: 'service', claudeOverrides: [] },
