@@ -23,7 +23,10 @@ func TestMonitorCacheAndSettings(t *testing.T) {
 		t.Fatal(code)
 	}
 	// A cache read and a settings change must never call a provider.
-	s.monitor.identity = func(context.Context, string) (string, error) { t.Fatal("network from cache read"); return "", nil }
+	s.monitor.identity = func(context.Context, claude.OAuthToken) (string, error) {
+		t.Fatal("network from cache read")
+		return "", nil
+	}
 	code, body := request(t, ts, "GET", "/api/usage/monitor", nil, testToken)
 	if code != 200 || !strings.Contains(string(body), `"intervalMinutes":10`) {
 		t.Fatalf("%d %s", code, body)
@@ -49,17 +52,17 @@ func TestMonitorUnknownCredentialsStaySeparateUntilVerified(t *testing.T) {
 	s.cfg.DataDir = t.TempDir()
 	_, _ = s.monitorSnapshot()
 	verified := false
-	s.monitor.identity = func(context.Context, string) (string, error) {
+	s.monitor.identity = func(context.Context, claude.OAuthToken) (string, error) {
 		if !verified {
 			return "", errors.New("scope unavailable")
 		}
 		return "real-account/org", nil
 	}
-	one, known, err := s.monitorClaudeIdentity(context.Background(), "token-one")
+	one, known, err := s.monitorClaudeIdentity(context.Background(), claude.OAuthToken{AccessToken: "token-one"})
 	if err != nil || known {
 		t.Fatalf("%v %v", known, err)
 	}
-	two, _, _ := s.monitorClaudeIdentity(context.Background(), "token-two")
+	two, _, _ := s.monitorClaudeIdentity(context.Background(), claude.OAuthToken{AccessToken: "token-two"})
 	if one == two {
 		t.Fatal("unknown credentials merged")
 	}
@@ -71,7 +74,7 @@ func TestMonitorUnknownCredentialsStaySeparateUntilVerified(t *testing.T) {
 	binding := s.monitor.state.Bindings[monitorHash("token-one")]
 	binding.RetryAt = time.Time{}
 	s.monitor.state.Bindings[monitorHash("token-one")] = binding
-	id, known, err := s.monitorClaudeIdentity(context.Background(), "token-one")
+	id, known, err := s.monitorClaudeIdentity(context.Background(), claude.OAuthToken{AccessToken: "token-one"})
 	if err != nil || !known || id == one {
 		t.Fatalf("%s %v %v", id, known, err)
 	}
@@ -246,8 +249,8 @@ func TestMonitorIdentityContinuityAndIsolation(t *testing.T) {
 	defer func() { claude.UsageURL = old }()
 	s, ts, st := setup(t, nil)
 	s.cfg.DataDir = t.TempDir()
-	s.monitor.identity = func(_ context.Context, token string) (string, error) {
-		if strings.Contains(token, "other") {
+	s.monitor.identity = func(_ context.Context, token claude.OAuthToken) (string, error) {
+		if strings.Contains(token.AccessToken, "other") {
 			return "account-b/org", nil
 		}
 		return "account-a/org", nil

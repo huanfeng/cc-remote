@@ -129,9 +129,9 @@ func (s *Server) runtimeLocked(x store.Session) *sessionRuntime {
 	if profileErr != nil {
 		starter = func(claude.Options, claude.ProcessHooks) (engine.Process, error) { return nil, profileErr }
 	}
-	// An OAuth snapshot holds no token, so a replaced or removed token must
-	// still change the key or the old process keeps running with the old one.
-	key := launchKey{x.ClaudeSessionID, opts.PermissionMode, opts.Model, opts.Effort, x.ProfileJSON + tokenFingerprint(opts.ProfileEnv[claude.OAuthEnvKey], profileErr)}
+	// An OAuth snapshot holds no token or address, so changing either must
+	// still change the key or the old process keeps running with the old ones.
+	key := launchKey{x.ClaudeSessionID, opts.PermissionMode, opts.Model, opts.Effort, x.ProfileJSON + tokenFingerprint(oauthLogin(opts.ProfileEnv).Key(), profileErr)}
 	if strings.HasPrefix(x.ProfileID, localSupplierPrefix) {
 		// Local snapshots contain no credentials: include resolved connection settings
 		// so edits and removals restart the process at the next safe launch.

@@ -61,8 +61,8 @@ type usageMonitor struct {
 	dir         string
 	loaded      bool
 	state       monitorState
-	// Injectable only in tests; production always asks the official endpoint.
-	identity func(context.Context, string) (string, error)
+	// Injectable only in tests; production asks the address the token belongs to.
+	identity func(context.Context, claude.OAuthToken) (string, error)
 }
 
 func monitorHash(value string) string {
@@ -234,9 +234,9 @@ func (s *Server) monitorHistoryAPI(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, map[string]any{"hours": hours, "points": points})
 }
 
-func (s *Server) monitorClaudeIdentity(ctx context.Context, token string) (string, bool, error) {
+func (s *Server) monitorClaudeIdentity(ctx context.Context, token claude.OAuthToken) (string, bool, error) {
 	m := &s.monitor
-	key := monitorHash(token)
+	key := monitorHash(token.Key())
 	m.mu.Lock()
 	binding, ok := m.state.Bindings[key]
 	m.mu.Unlock()
@@ -245,7 +245,7 @@ func (s *Server) monitorClaudeIdentity(ctx context.Context, token string) (strin
 	}
 	fetch := m.identity
 	if fetch == nil {
-		fetch = func(ctx context.Context, t string) (string, error) {
+		fetch = func(ctx context.Context, t claude.OAuthToken) (string, error) {
 			return claude.FetchAccountIdentity(ctx, usageClient, t)
 		}
 	}
@@ -349,7 +349,7 @@ func (s *Server) refreshMonitor(ctx context.Context) error {
 		return err
 	}
 	for _, entry := range entries {
-		sources = append(sources, source{profile: oauthIDPrefix + entry.ID, name: entry.Name, token: claude.OAuthToken{AccessToken: entry.Token}})
+		sources = append(sources, source{profile: oauthIDPrefix + entry.ID, name: entry.Name, token: entry.login()})
 	}
 	for _, src := range sources {
 		if ctx.Err() != nil {
@@ -361,7 +361,7 @@ func (s *Server) refreshMonitor(ctx context.Context) error {
 		default:
 		}
 		identityCtx, cancel := context.WithTimeout(ctx, usageTimeout)
-		id, known, err := s.monitorClaudeIdentity(identityCtx, src.token.AccessToken)
+		id, known, err := s.monitorClaudeIdentity(identityCtx, src.token)
 		cancel()
 		if err != nil {
 			return err

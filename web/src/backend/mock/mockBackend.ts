@@ -51,7 +51,7 @@ export class MockBackend implements Backend {
     codex: { provider: 'codex', permissionMode: 'workspace-write', model: '', effort: '', revision: 'r1' },
     agy: { provider: 'agy', permissionMode: 'default', model: '', effort: '', revision: 'r1' },
   };
-  private oauth: { id: string; name: string; notes?: string }[] = [{ id: 'oauth:yjw', name: 'yjw', notes: '' }];
+  private oauth: { id: string; name: string; notes?: string; baseUrl?: string }[] = [{ id: 'oauth:yjw', name: 'yjw', notes: '' }];
   private suppliers: SupplierConfigs = { revision: 'mock', ccSwitchHidden: false, profiles: [], capabilities: { advanced: true, modelNames: true, ccSwitchImport: true } };
   private identityValue = {
     name: 'Demo 工作站', color: '#3b82f6', icon: 'laptop', shownName: 'Demo 工作站', shownColor: '#3b82f6',
@@ -774,13 +774,14 @@ export class MockBackend implements Backend {
     const summary = { available: true, identityKnown: true, windows, fetchedAt: now() };
     return { profiles: Object.fromEntries(['@native', ...this.oauth.map(entry => entry.id)].map(id => [id, clone(summary)])) };
   }
-  async addOAuthProfile(name: string, _token: string, notes?: string) { await latency(); this.oauth.push({ id: `oauth:${nanoid(4)}`, name, notes }); }
-  async editOAuthProfile(id: string, patch: { name: string; token?: string; notes?: string }) {
+  async addOAuthProfile(name: string, _token: string, notes?: string, baseUrl?: string) { await latency(); this.oauth.push({ id: `oauth:${nanoid(4)}`, name, notes, baseUrl }); }
+  async editOAuthProfile(id: string, patch: { name: string; token?: string; notes?: string; baseUrl?: string }) {
     await latency();
     const entry = this.oauth.find(o => o.id === id);
     if (!entry) throw new BackendError('token not found', 404);
     entry.name = patch.name;
     if (patch.notes !== undefined) entry.notes = patch.notes;
+    if (patch.baseUrl !== undefined) entry.baseUrl = patch.baseUrl;
   }
   async removeOAuthProfile(id: string) { await latency(); this.oauth = this.oauth.filter(o => o.id !== id); }
 

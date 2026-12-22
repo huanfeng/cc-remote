@@ -77,7 +77,7 @@ test('OAuth editor preserves server errors and edits names without replacing cre
       assert.equal(tree.find(n => n.props?.type === 'submit')?.props.disabled, false);
       assert.equal(tree.find(n => n.type?.name === 'SurfaceShell')?.props.title, '编辑 OAuth 账号');
       await save(tree);
-      assert.deepEqual(calls, [['Renamed', '', undefined]]);
+      assert.deepEqual(calls, [['Renamed', '', undefined, undefined]]);
       assert.equal(closed, true);
     });
 
@@ -96,7 +96,7 @@ test('OAuth editor preserves server errors and edits names without replacing cre
       tree = render(props);
       input(tree, true).props.onChange({ target: { value: '  sk-ant-oat-replacement  ' } });
       await save(render(props));
-      assert.deepEqual(calls, [['Existing', 'sk-ant-oat-replacement', undefined]]);
+      assert.deepEqual(calls, [['Existing', 'sk-ant-oat-replacement', undefined, undefined]]);
     });
     await t.test('notes are editable and saved when supported', async () => {
       values = [];
@@ -106,7 +106,26 @@ test('OAuth editor preserves server errors and edits names without replacing cre
       assert.equal(tree.find(n => n.type === 'textarea').props.value, 'Old note');
       tree.find(n => n.type === 'textarea').props.onChange({ target: { value: ' New note ' } });
       await save(render(props));
-      assert.deepEqual(calls, [['Existing', '', 'New note']]);
+      assert.deepEqual(calls, [['Existing', '', 'New note', undefined]]);
+    });
+    await t.test('the API address is offered only by capable hosts, warned about, and can be cleared', async () => {
+      values = [];
+      const calls = [];
+      const replacing = { id: 'oauth:stable-id', name: 'Existing', baseUrl: 'https://gw.example.com' };
+      const base = { replacing, onClose() {}, onSave: async (...args) => { calls.push(args); } };
+      const address = tree => tree.find(n => n.type?.name === 'Input' && n.props.inputMode === 'url');
+      const warned = tree => tree.some(n => n.props?.className === 'block text-warning');
+      assert.equal(address(render(base)), undefined);
+      const props = { ...base, baseUrlSupported: true };
+      values = [];
+      let tree = render(props);
+      assert.equal(address(tree).props.value, 'https://gw.example.com');
+      assert.ok(warned(tree), 'say where the token goes');
+      address(tree).props.onChange({ target: { value: ' ' } });
+      tree = render(props);
+      assert.equal(warned(tree), false);
+      await save(tree);
+      assert.deepEqual(calls, [['Existing', '', undefined, '']], 'an empty address must be sent to restore the official one');
     });
     await t.test('the account list saves edits by stable ID and omits an empty credential', async () => {
       const { OAuthSection } = await import('../src/features/settings/OAuthSection.tsx');

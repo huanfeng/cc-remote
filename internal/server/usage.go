@@ -35,7 +35,7 @@ const (
 	usageProbeEvery = 5 * time.Minute
 )
 
-// usageClient follows no redirects: the login token goes to the usage endpoint only.
+// usageClient follows no redirects: the login token goes to the configured address only.
 var usageClient = &http.Client{
 	Timeout:       usageTimeout,
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
@@ -49,7 +49,7 @@ type usageCache struct {
 	last      *claude.Usage
 	fetchedAt time.Time
 	recorded  time.Time // the latest history sample
-	err       string    // why the latest attempt failed: "expired", "rate-limited" or a message
+	err       string    // why the latest attempt failed: "expired", "rate-limited", "unsupported" or a message
 	retryAt   time.Time
 	backoff   time.Duration
 	probe     bool   // the token lacks the usage scope: read the rate limit headers
@@ -146,7 +146,7 @@ func (s *Server) readUsageOfContext(ctx context.Context, source string, c *usage
 		}
 	}
 	now := time.Now()
-	key := tokenFingerprint(token.AccessToken, nil)
+	key := tokenFingerprint(token.Key(), nil)
 	changedToken := key != c.tokenKey
 	if changedToken {
 		// A replaced token starts over: it may have the scope the old one lacked.
@@ -182,16 +182,23 @@ func (s *Server) fetchUsageLocked(parent context.Context, source string, c *usag
 	var u claude.Usage
 	var err error
 	if !c.probe {
-		u, err = claude.FetchUsage(ctx, usageClient, token.AccessToken, agent)
+		u, err = claude.FetchUsage(ctx, usageClient, token, agent)
 	}
 	var status claude.UsageStatusError
-	if refused := errors.As(err, &status); c.probe || refused && (status.Status == http.StatusForbidden || status.Status == http.StatusTooManyRequests) {
+	refused := errors.As(err, &status)
+	// A gateway behind a custom address may not serve the usage endpoint at all
+	// (404, or a page instead of JSON), yet pass the headers of inference replies.
+	var transport *url.Error
+	missing := token.BaseURL != "" && err != nil && !errors.As(err, &transport) &&
+		(!refused || status.Status < 500 && status.Status != http.StatusUnauthorized && status.Status != http.StatusTooManyRequests)
+	if c.probe || missing || refused && (status.Status == http.StatusForbidden || status.Status == http.StatusTooManyRequests) {
 		// A setup-token has no user:profile scope: 403 here, but its limits
 		// are in the headers of an inference reply. That endpoint also answers
 		// 429 for long stretches (its limit is separate from the account's), so
-		// the headers stand in then too; only a 403 means "always use them".
-		forbidden := c.probe || refused && status.Status == http.StatusForbidden
-		fromHeaders, headerErr := claude.FetchUsageFromHeaders(ctx, usageClient, token.AccessToken, agent)
+		// the headers stand in then too; only a refusal for
+		// good (403, no such endpoint) means "always use them".
+		forbidden := c.probe || missing || refused && status.Status == http.StatusForbidden
+		fromHeaders, headerErr := claude.FetchUsageFromHeaders(ctx, usageClient, token, agent)
 		if headerErr == nil {
 			u, err, c.probe = fromHeaders, nil, forbidden
 		} else if forbidden {
@@ -199,6 +206,9 @@ func (s *Server) fetchUsageLocked(parent context.Context, source string, c *usag
 		}
 	}
 	switch {
+	case errors.Is(err, claude.ErrNoLimitHeaders):
+		// Asking again costs an inference request and gives the same answer.
+		c.err, c.retryAt = "unsupported", now.Add(usageMaxBackoff)
 	case err == nil:
 		c.err, c.backoff, c.retryAt = "", 0, time.Time{}
 		changed := c.last == nil || !sameUsage(*c.last, u)
@@ -336,7 +346,7 @@ func (s *Server) readOAuthUsage(id string, maxAge time.Duration) usageReply {
 		s.accountUsage.forget(id)
 		return usageReply{Reason: "no-login"}
 	}
-	reply := s.readUsageOf(id, s.accountUsage.get(id), claude.OAuthToken{AccessToken: entry.Token}, maxAge)
+	reply := s.readUsageOf(id, s.accountUsage.get(id), entry.login(), maxAge)
 	reply.Profile, reply.Account = id, entry.Name
 	return reply
 }

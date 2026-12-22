@@ -390,7 +390,7 @@ export const models: Record<Provider, ModelList> = {
 
 export const profiles: ProfileCatalog = {
   schemaVersion: 1,
-  capabilities: { resumeSelection: true, switchSupplier: true, oauthProfiles: true, oauthNotes: true, defaultProfile: true },
+  capabilities: { resumeSelection: true, switchSupplier: true, oauthProfiles: true, oauthNotes: true, oauthBaseUrl: true, defaultProfile: true },
   source: 'cc-switch', found: true,
   profiles: [
     { id: 'p-official', name: 'Anthropic 官方', app: 'claude' },

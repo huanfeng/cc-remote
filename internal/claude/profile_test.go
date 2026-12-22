@@ -21,19 +21,19 @@ func TestAccountIdentityRequiresServerConfirmedAccountAndOrganization(t *testing
 	old := ProfileURL
 	ProfileURL = api.URL
 	defer func() { ProfileURL = old }()
-	id, err := FetchAccountIdentity(context.Background(), api.Client(), "test-token")
+	id, err := FetchAccountIdentity(context.Background(), api.Client(), OAuthToken{AccessToken: "test-token"})
 	if err != nil || id != "account/org" {
 		t.Fatalf("%q %v", id, err)
 	}
 	for _, invalid := range []string{`{}`, `{"account":{"uuid":"account"}}`, `invalid`} {
 		body = invalid
-		if id, err = FetchAccountIdentity(context.Background(), api.Client(), "test-token"); err == nil || id != "" {
+		if id, err = FetchAccountIdentity(context.Background(), api.Client(), OAuthToken{AccessToken: "test-token"}); err == nil || id != "" {
 			t.Fatalf("accepted %s", invalid)
 		}
 	}
 	status = http.StatusForbidden
 	body = "private response body test-token"
-	if _, err = FetchAccountIdentity(context.Background(), api.Client(), "test-token"); err == nil || err.Error() == body {
+	if _, err = FetchAccountIdentity(context.Background(), api.Client(), OAuthToken{AccessToken: "test-token"}); err == nil || err.Error() == body {
 		t.Fatalf("unsafe error: %v", err)
 	}
 }

@@ -7,24 +7,25 @@ import { ConfirmDialog, CopyField, ErrorText, errorMessage } from '@/features/di
 import { t } from '@/lib/i18n';
 import { useReportDirty } from './parts';
 
-export function OAuthTokenEditor({ mobile, replacing, notesSupported = false, onClose, onSave }: {
-  mobile: boolean; replacing?: { id: string; name: string; notes?: string }; notesSupported?: boolean; onClose: () => void;
-  onSave: (name: string, token: string, notes?: string) => Promise<void>;
+export function OAuthTokenEditor({ mobile, replacing, notesSupported = false, baseUrlSupported = false, onClose, onSave }: {
+  mobile: boolean; replacing?: { id: string; name: string; notes?: string; baseUrl?: string }; notesSupported?: boolean; baseUrlSupported?: boolean; onClose: () => void;
+  onSave: (name: string, token: string, notes?: string, baseUrl?: string) => Promise<void>;
 }) {
   const [name, setName] = useState(replacing?.name ?? '');
   const [notes, setNotes] = useState(replacing?.notes ?? '');
   const [token, setToken] = useState('');
+  const [baseUrl, setBaseUrl] = useState(replacing?.baseUrl ?? '');
   const [busy, setBusy] = useState(false);
   const [discard, setDiscard] = useState(false);
   const [error, setError] = useState('');
-  const dirty = !!token || name !== (replacing?.name ?? '') || notes !== (replacing?.notes ?? '');
+  const dirty = !!token || name !== (replacing?.name ?? '') || notes !== (replacing?.notes ?? '') || baseUrl !== (replacing?.baseUrl ?? '');
   useReportDirty('oauth-editor', dirty);
   const close = () => { if (!busy) { if (dirty) setDiscard(true); else onClose(); } };
   const save = async () => {
     if (busy) return;
     if (!name.trim() || !replacing && !token.trim()) { setError(t('Enter an account name and OAuth token.', '请填写账号名称和 OAuth 令牌。')); return; }
     setBusy(true); setError('');
-    try { await onSave(name.trim(), token.trim(), notesSupported ? notes.trim() : undefined); setToken(''); onClose(); }
+    try { await onSave(name.trim(), token.trim(), notesSupported ? notes.trim() : undefined, baseUrlSupported ? baseUrl.trim() : undefined); setToken(''); onClose(); }
     catch (e) { setError(errorMessage(e)); }
     finally { setBusy(false); }
   };
@@ -34,11 +35,15 @@ export function OAuthTokenEditor({ mobile, replacing, notesSupported = false, on
       <Button type="submit" form="oauth-token-editor" disabled={busy || !name.trim() || !replacing && !token.trim()}>{busy && <Spinner className="size-3.5" />}{t('Save account', '保存账号')}</Button>
     </>}>
       <form id="oauth-token-editor" className="space-y-4 text-ui-sm" onSubmit={e => { e.preventDefault(); void save(); }}>
-        <p className="text-foreground-subtle">{t('Use your official Claude account. No API address or API key is required. Existing models, plugins and hooks on the server are retained.', '使用 Claude 官方账号，无需填写 API 地址或 API Key；会话沿用服务器原有的模型、插件和 hooks 配置。')}</p>
+        <p className="text-foreground-subtle">{t('Use your official Claude account. No API key is required. Existing models, plugins and hooks on the server are retained.', '使用 Claude 官方账号，无需填写 API Key；会话沿用服务器原有的模型、插件和 hooks 配置。')}</p>
         <label className="block space-y-2"><span>{t('Account display name', '账号显示名称')}</span><Input autoFocus size="lg" value={name} disabled={busy} maxLength={60} autoComplete="off" placeholder={t('For example: work account', '例如：工作账号')} onChange={e => setName(e.target.value)} /></label>
         <label className="block space-y-2"><span>{t('Notes', '备注')}</span><textarea className="w-full rounded-md border border-border bg-transparent px-3 py-2" rows={3} maxLength={2000} value={notes} disabled={busy || !notesSupported} onChange={e => setNotes(e.target.value)} placeholder={notesSupported ? t('Optional', '选填') : t('Upgrade the host to use notes', '升级宿主后可使用备注')} /></label>
         <label className="block space-y-2"><span>{replacing ? t('New OAuth token (optional)', '新的 OAuth 令牌（选填）') : t('OAuth token', 'OAuth 令牌')}</span><Input type="password" size="lg" autoComplete="new-password" spellCheck={false} disabled={busy} value={token} placeholder="sk-ant-oat…" onChange={e => setToken(e.target.value)} /></label>
         <p className="text-foreground-subtle">{replacing ? t('Leave the token empty to keep the saved credential. Saved tokens are never shown or filled in.', '令牌留空则保留原有凭据。已有令牌不会显示或回填。') : t('Saved tokens are never shown or filled in. The entered token is submitted only when you save.', '已有令牌不会显示或回填。点击保存后才会提交本次填写的令牌。')}</p>
+        {baseUrlSupported && <label className="block space-y-2"><span>{t('API address (optional)', 'API 地址（选填）')}</span><Input size="lg" inputMode="url" autoComplete="off" spellCheck={false} disabled={busy} maxLength={2048} value={baseUrl} placeholder="https://api.anthropic.com" onChange={e => setBaseUrl(e.target.value)} />
+          <span className="block text-foreground-subtle">{t('Replaces the official address (ANTHROPIC_BASE_URL). Leave empty to use the official one. HTTPS is required, except for the host itself.', '替换官方地址（ANTHROPIC_BASE_URL），留空使用官方地址。必须为 HTTPS，仅宿主本机地址可用 HTTP。')}</span>
+          {!!baseUrl.trim() && <span className="block text-warning">{t('The OAuth token and all conversation content are sent to this address, and usage is read from it. Use only a gateway you trust.', 'OAuth 令牌和全部会话内容都会发送到此地址，用量也从此地址读取。请只填写你信任的网关。')}</span>}
+        </label>}
         <details className="rounded-xl border border-border/60 p-3">
           <summary className="cursor-pointer font-medium">{t('How to get an OAuth token', '如何获取 OAuth 令牌')}</summary>
           <div className="mt-3 space-y-3 text-foreground-subtle">
@@ -47,7 +52,7 @@ export function OAuthTokenEditor({ mobile, replacing, notesSupported = false, on
             <p>{t('Copy the generated OAuth token and paste it into the token field above.', '复制命令生成的 OAuth 令牌，粘贴到上方的令牌输入框。')}</p>
           </div>
         </details>
-        <p className="text-foreground-subtle">{replacing ? t('Editing keeps this account’s ID. Saved defaults and session configuration snapshots are not rewritten; update them manually if needed. A new token applies to future launches.', '编辑保留此账号的 ID。已保存的默认项和会话配置快照不会自动改写，如有需要请手动更新；新令牌在后续启动会话时生效。') : t('After saving, select this account in Claude Code settings or a session. Saving does not change your default selection.', '保存后，可在 Claude Code 配置或会话中选择此账号。保存不会自动更改默认供应商。')}</p>
+        <p className="text-foreground-subtle">{replacing ? t('Editing keeps this account’s ID. Saved defaults and session configuration snapshots are not rewritten; update them manually if needed. A new token or address applies to future launches.', '编辑保留此账号的 ID。已保存的默认项和会话配置快照不会自动改写，如有需要请手动更新；新的令牌或地址在后续启动会话时生效。') : t('After saving, select this account in Claude Code settings or a session. Saving does not change your default selection.', '保存后，可在 Claude Code 配置或会话中选择此账号。保存不会自动更改默认供应商。')}</p>
         {error && <ErrorText>{error}</ErrorText>}
       </form>
     </SurfaceShell>

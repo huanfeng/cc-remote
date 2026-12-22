@@ -18,13 +18,14 @@ import (
 )
 
 // An OAuth profile is a Claude Code OAuth token (from `claude setup-token`)
-// kept on this host. Unlike a CC-Switch supplier it replaces nothing but the
-// credential: models, plugins, hooks and settings stay the host's own.
+// kept on this host, with an optional API address that replaces the official one.
+// Unlike a CC-Switch supplier it replaces nothing but these: models, plugins, hooks and settings stay the host's own.
 const (
 	oauthKind       = "oauth"
 	oauthIDPrefix   = "oauth:"
 	oauthFileName   = "oauth-profiles.json"
 	oauthTokenStart = "sk-ant-oat"
+	oauthBaseURLKey = "ANTHROPIC_BASE_URL"
 )
 
 type oauthEntry struct {
@@ -32,6 +33,7 @@ type oauthEntry struct {
 	Name      string `json:"name"`
 	Notes     string `json:"notes,omitempty"`
 	Token     string `json:"token"`
+	BaseURL   string `json:"baseUrl,omitempty"` // empty: the official address
 	CreatedAt string `json:"createdAt"`
 }
 
@@ -54,7 +56,23 @@ func (e oauthEntry) profile() supplierProfile {
 	p := supplierProfile{ID: oauthIDPrefix + e.ID, Name: e.Name, App: "claude"}
 	p.Settings.Kind = oauthKind
 	p.Settings.Env = map[string]string{claude.OAuthEnvKey: e.Token}
+	if e.BaseURL != "" {
+		p.Settings.Env[oauthBaseURLKey] = e.BaseURL
+	}
 	return p
+}
+
+func (e oauthEntry) login() claude.OAuthToken {
+	return claude.OAuthToken{AccessToken: e.Token, BaseURL: e.BaseURL}
+}
+
+// oauthLogin reads the login back from a profile's environment; it is empty for
+// every other kind of supplier.
+func oauthLogin(env map[string]string) claude.OAuthToken {
+	if env[claude.OAuthEnvKey] == "" {
+		return claude.OAuthToken{}
+	}
+	return claude.OAuthToken{AccessToken: env[claude.OAuthEnvKey], BaseURL: env[oauthBaseURLKey]}
 }
 
 func loadOAuthEntries(dataDir string) ([]oauthEntry, error) {
@@ -133,12 +151,13 @@ func validOAuthToken(token string) bool {
 }
 
 type oauthRequest struct {
-	Name  *string `json:"name"`
-	Token *string `json:"token"`
-	Notes *string `json:"notes"`
+	Name    *string `json:"name"`
+	Token   *string `json:"token"`
+	BaseURL *string `json:"baseUrl"` // empty restores the official address
+	Notes   *string `json:"notes"`
 }
 
-// listOAuthAPI serves GET /api/profiles/oauth: names only, independent of the
+// listOAuthAPI serves GET /api/profiles/oauth: names and addresses, never tokens; independent of the
 // CC-Switch catalog so the settings panel still works when that database does not.
 func (s *Server) listOAuthAPI(w http.ResponseWriter, r *http.Request) {
 	entries, err := loadOAuthEntries(s.cfg.DataDir)
@@ -148,7 +167,7 @@ func (s *Server) listOAuthAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	items := []map[string]string{}
 	for _, e := range entries {
-		items = append(items, map[string]string{"id": oauthIDPrefix + e.ID, "name": e.Name, "notes": e.Notes, "app": "claude", "kind": oauthKind})
+		items = append(items, map[string]string{"id": oauthIDPrefix + e.ID, "name": e.Name, "notes": e.Notes, "baseUrl": e.BaseURL, "app": "claude", "kind": oauthKind})
 	}
 	respond(w, 200, map[string]any{"profiles": items})
 }
@@ -211,6 +230,20 @@ func (s *Server) oauthAPI(w http.ResponseWriter, r *http.Request) {
 		if req.Notes != nil {
 			saved.Notes = strings.TrimSpace(*req.Notes)
 		}
+		if req.BaseURL != nil {
+			saved.BaseURL = strings.TrimSpace(*req.BaseURL)
+			if saved.BaseURL != "" {
+				if len(saved.BaseURL) > 2048 {
+					fail(w, 400, l.T("API address must not exceed 2048 bytes", "API 地址不能超过 2048 字节"))
+					return
+				}
+				// Same rule as API keys: https, or plain http to this machine only.
+				if saved.BaseURL, err = modelsBaseURL(l, saved.BaseURL); err != nil {
+					fail(w, 400, err.Error())
+					return
+				}
+			}
+		}
 		if len([]rune(saved.Notes)) > 2000 {
 			fail(w, 400, l.T("Notes must not exceed 2000 characters", "备注不能超过 2000 个字符"))
 			return
@@ -254,5 +287,5 @@ func (s *Server) oauthAPI(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPost {
 		status = 201
 	}
-	respond(w, status, map[string]string{"id": oauthIDPrefix + saved.ID, "name": saved.Name, "app": "claude", "kind": oauthKind})
+	respond(w, status, map[string]string{"id": oauthIDPrefix + saved.ID, "name": saved.Name, "baseUrl": saved.BaseURL, "app": "claude", "kind": oauthKind})
 }

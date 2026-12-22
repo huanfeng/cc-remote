@@ -13,12 +13,12 @@ var ProfileURL = "https://api.anthropic.com/api/oauth/profile"
 
 // FetchAccountIdentity only accepts server-confirmed account and organization
 // IDs. Local .claude.json metadata can lag behind a login switch.
-func FetchAccountIdentity(ctx context.Context, client *http.Client, token string) (string, error) {
-	r, err := http.NewRequestWithContext(ctx, http.MethodGet, ProfileURL, nil)
+func FetchAccountIdentity(ctx context.Context, client *http.Client, token OAuthToken) (string, error) {
+	r, err := http.NewRequestWithContext(ctx, http.MethodGet, token.endpoint(ProfileURL, "/api/oauth/profile"), nil)
 	if err != nil {
 		return "", err
 	}
-	r.Header.Set("Authorization", "Bearer "+token)
+	r.Header.Set("Authorization", "Bearer "+token.AccessToken)
 	r.Header.Set("anthropic-beta", "oauth-2025-04-20")
 	resp, err := client.Do(r)
 	if err != nil {

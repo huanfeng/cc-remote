@@ -86,3 +86,15 @@ func TestSupplierModelNamesClearAcrossSwitch(t *testing.T) {
 		}
 	}
 }
+
+func TestOAuthOverlayAppliesItsOwnBaseURL(t *testing.T) {
+	const base = "https://gw.example.com/relay"
+	values := SupplierEnv(map[string]string{OAuthEnvKey: "oat-new", "ANTHROPIC_BASE_URL": base})
+	if len(values) != 4 || values["ANTHROPIC_BASE_URL"] != base || values["ANTHROPIC_API_KEY"] != "" || values["ANTHROPIC_AUTH_TOKEN"] != "" {
+		t.Fatal(values)
+	}
+	env := strings.Join(ProfileEnvironment([]string{"ANTHROPIC_BASE_URL=https://third.example", "ANTHROPIC_MODEL=native-model"}, values), "\n")
+	if strings.Contains(env, "third.example") || !strings.Contains(env, "ANTHROPIC_BASE_URL="+base) || !strings.Contains(env, "ANTHROPIC_MODEL=native-model") {
+		t.Fatal(env)
+	}
+}

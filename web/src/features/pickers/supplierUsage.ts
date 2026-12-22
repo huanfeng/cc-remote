@@ -8,7 +8,7 @@ export function supplierUsageDescription(usage: ProfileUsageSummary | undefined,
   if (!usage) return [{ text: t('Quota unavailable', '用量暂不可用') }];
   const parts: PickerDescriptionPart[] = [];
   const windows = Array.isArray(usage.windows) ? usage.windows.filter(window => window && typeof window === 'object') : [];
-  if (usage.error) parts.push({ text: usage.error === 'expired' ? t('Login expired', '登录已过期') : t('Update failed', '更新失败'), tone: 'warn' });
+  if (usage.error) parts.push({ text: usage.error === 'expired' ? t('Login expired', '登录已过期') : usage.error === 'unsupported' ? t('Quota not reported', '不提供额度信息') : t('Update failed', '更新失败'), tone: 'warn' });
   if (usage.stale || usage.error && windows.length) parts.push({ text: t('Cached reading', '旧数据'), tone: 'warn' });
   if (windows.length) {
     parts.push({ text: t('Used', '已用') });

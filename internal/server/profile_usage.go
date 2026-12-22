@@ -32,14 +32,14 @@ func emptyProfileUsage(reason string) profileUsageSummary {
 
 // cachedProfileUsage never probes an account identity or contacts a provider.
 // A current credential must have its own binding even when a profile kept its ID.
-func (s *Server) cachedProfileUsage(token string) profileUsageSummary {
-	if token == "" {
+func (s *Server) cachedProfileUsage(token claude.OAuthToken) profileUsageSummary {
+	if token.AccessToken == "" {
 		return emptyProfileUsage("no-login")
 	}
 	m := &s.monitor
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	binding, ok := m.state.Bindings[monitorHash(token)]
+	binding, ok := m.state.Bindings[monitorHash(token.Key())]
 	if !ok {
 		return emptyProfileUsage("pending")
 	}
@@ -65,7 +65,7 @@ func (s *Server) cachedProfileUsage(token string) profileUsageSummary {
 
 func safeProfileUsageError(value string) string {
 	switch value {
-	case "", "expired", "rate-limited", "request-failed":
+	case "", "expired", "rate-limited", "unsupported", "request-failed":
 		return value
 	}
 	return "request-failed"
@@ -97,7 +97,7 @@ func (s *Server) profileUsageAPI(w http.ResponseWriter, r *http.Request) {
 	if reason != "" {
 		reply.Profiles["@native"] = emptyProfileUsage(reason)
 	} else {
-		reply.Profiles["@native"] = s.cachedProfileUsage(native.AccessToken)
+		reply.Profiles["@native"] = s.cachedProfileUsage(native)
 	}
 	counts := map[string]int{}
 	if id := reply.Profiles["@native"].AccountID; id != "" {
@@ -109,7 +109,7 @@ func (s *Server) profileUsageAPI(w http.ResponseWriter, r *http.Request) {
 		}
 		v := emptyProfileUsage("third-party")
 		if p.Settings.Kind == oauthKind {
-			v = s.cachedProfileUsage(p.Settings.Env[claude.OAuthEnvKey])
+			v = s.cachedProfileUsage(oauthLogin(p.Settings.Env))
 		}
 		reply.Profiles[p.ID] = v
 		if v.AccountID != "" {

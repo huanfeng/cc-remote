@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"cc-remote/internal/claude"
 	"cc-remote/internal/codex"
 )
 
@@ -31,7 +32,7 @@ func TestProfileUsageCacheBindingsAndPrivacy(t *testing.T) {
 	}
 	s.monitor.state.Accounts[id] = monitorAccount{ID: id, Provider: "claude", Active: true, Available: true, IdentityKnown: true, Plan: "max", FetchedAt: &at, Windows: []codex.QuotaWindow{{Name: "5h", Percent: 42, WindowMinutes: 300, ResetsAt: reset.Format(time.RFC3339)}}}
 	s.monitor.mu.Unlock()
-	s.monitor.identity = func(context.Context, string) (string, error) {
+	s.monitor.identity = func(context.Context, claude.OAuthToken) (string, error) {
 		t.Fatal("identity lookup from cache endpoint")
 		return "", nil
 	}
@@ -81,7 +82,7 @@ func TestProfileUsageStaleUnknownAndInactive(t *testing.T) {
 	m.state.Bindings[monitorHash("credential")] = monitorBinding{ID: id}
 	m.state.Accounts[id] = monitorAccount{ID: id, Provider: "claude", Active: true, Available: true, FetchedAt: &at, Error: "private token credential", Windows: []codex.QuotaWindow{{Name: "7d", Percent: 24}}}
 	m.mu.Unlock()
-	v := s.cachedProfileUsage("credential")
+	v := s.cachedProfileUsage(claude.OAuthToken{AccessToken: "credential"})
 	if !v.Available || !v.Stale || v.IdentityKnown || v.Error != "request-failed" || len(v.Windows) != 1 || !v.FetchedAt.Equal(at) {
 		t.Fatalf("%+v", v)
 	}
@@ -94,13 +95,13 @@ func TestProfileUsageStaleUnknownAndInactive(t *testing.T) {
 	a.FetchedAt = &at
 	m.state.Accounts[id] = a
 	m.mu.Unlock()
-	if v = s.cachedProfileUsage("credential"); !v.Stale || v.Error != "" {
+	if v = s.cachedProfileUsage(claude.OAuthToken{AccessToken: "credential"}); !v.Stale || v.Error != "" {
 		t.Fatalf("old success looks fresh: %+v", v)
 	}
 	m.mu.Lock()
 	m.state.IntervalMinutes = 30
 	m.mu.Unlock()
-	if v = s.cachedProfileUsage("credential"); v.Stale {
+	if v = s.cachedProfileUsage(claude.OAuthToken{AccessToken: "credential"}); v.Stale {
 		t.Fatalf("30-minute schedule marked stale early: %+v", v)
 	}
 	m.mu.Lock()
@@ -108,7 +109,7 @@ func TestProfileUsageStaleUnknownAndInactive(t *testing.T) {
 	a.Active = false
 	m.state.Accounts[id] = a
 	m.mu.Unlock()
-	if v = s.cachedProfileUsage("credential"); v.Available || v.AccountID != "" || v.Reason != "pending" {
+	if v = s.cachedProfileUsage(claude.OAuthToken{AccessToken: "credential"}); v.Available || v.AccountID != "" || v.Reason != "pending" {
 		t.Fatalf("inactive cache reused: %+v", v)
 	}
 }

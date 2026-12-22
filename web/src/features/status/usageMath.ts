@@ -174,6 +174,7 @@ export function staleText(u: UsageReply, provider: Provider): string {
   if (u.error === 'expired' && u.profile) return t('This OAuth token is no longer accepted; replace it in Settings.', '此 OAuth 令牌已失效，请在设置里更换。');
   if (u.error === 'expired') return t('The Claude Code login expired; it renews the next time Claude Code runs.', 'Claude Code 登录已过期，下次运行 Claude Code 时会自动续期。');
   if (u.error === 'rate-limited') return t('Too many requests; trying again later.', '请求过于频繁，稍后重试。');
+  if (u.error === 'unsupported') return t('The configured API address does not report usage limits.', '所配置的 API 地址不提供额度信息。');
   if (u.error) return t(`Could not update: ${u.error}`, `更新失败：${u.error}`);
   if (u.stale) return t('Usage is out of date.', '用量已过期。');
   return '';

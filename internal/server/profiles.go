@@ -117,8 +117,13 @@ func (p supplierProfile) validate() error {
 		if p.App == "codex" && isCodexAccountID(p.ID) {
 			return nil
 		}
-		if p.App != "claude" || !strings.HasPrefix(p.ID, oauthIDPrefix) || len(p.Settings.Env) != 1 || p.Settings.Env[claude.OAuthEnvKey] == "" {
+		if p.App != "claude" || !strings.HasPrefix(p.ID, oauthIDPrefix) || p.Settings.Env[claude.OAuthEnvKey] == "" {
 			return errors.New("OAuth 供应商配置无效")
+		}
+		for k := range p.Settings.Env {
+			if k != claude.OAuthEnvKey && k != oauthBaseURLKey {
+				return errors.New("OAuth 供应商配置无效")
+			}
 		}
 		return nil
 	}
@@ -197,7 +202,7 @@ func (s *Server) profilesAPI(w http.ResponseWriter, r *http.Request) {
 	for _, p := range f.Profiles {
 		items = append(items, map[string]string{"id": p.ID, "name": p.Name, "app": p.App, "kind": p.Settings.Kind})
 	}
-	respond(w, 200, map[string]any{"schemaVersion": 1, "capabilities": map[string]bool{"resumeSelection": true, "switchSupplier": true, "oauthProfiles": true, "oauthNotes": true, "defaultProfile": true, "codexAccounts": s.cfg.DataDir != ""}, "profiles": items, "defaultProfiles": f.DefaultProfiles, "configuredDefaults": f.ConfiguredDefaults, "source": f.Source, "found": f.Found, "unavailable": f.Unavailable})
+	respond(w, 200, map[string]any{"schemaVersion": 1, "capabilities": map[string]bool{"resumeSelection": true, "switchSupplier": true, "oauthProfiles": true, "oauthNotes": true, "oauthBaseUrl": true, "defaultProfile": true, "codexAccounts": s.cfg.DataDir != ""}, "profiles": items, "defaultProfiles": f.DefaultProfiles, "configuredDefaults": f.ConfiguredDefaults, "source": f.Source, "found": f.Found, "unavailable": f.Unavailable})
 }
 
 // supplierEnvAPI returns one supplier's connection variables so the terminal
@@ -235,13 +240,13 @@ func (s *Server) sessionProfile(x store.Session) (supplierProfile, error) {
 		return s.activeCodexAccountProfile(p.ID)
 	}
 	if p.Settings.Kind == oauthKind {
-		// Snapshots carry no token: the entry is read now, so a replaced token
+		// Snapshots carry no token: the entry is read now, so a replaced token or address
 		// applies from the next launch and a deleted entry fails loudly.
 		entry, ok, err := findOAuthEntry(s.cfg.DataDir, strings.TrimPrefix(p.ID, oauthIDPrefix))
 		if err != nil || !ok || !strings.HasPrefix(p.ID, oauthIDPrefix) {
 			return p, errors.New("OAuth 令牌配置已删除，请为会话重新选择供应商")
 		}
-		p.Settings.Env = map[string]string{claude.OAuthEnvKey: entry.Token}
+		p.Settings.Env = entry.profile().Settings.Env
 	}
 	if p.Settings.Kind == localSupplierKind {
 		fresh, err := s.resolveLocalSupplier(p.ID)

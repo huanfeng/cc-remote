@@ -378,10 +378,11 @@ func contentEvents(raw json.RawMessage, role string) []Event {
 }
 
 // OAuthEnvKey marks an overlay profile: it carries a Claude Code OAuth token
-// and nothing else, so the rest of the native configuration stays in force.
+// and optionally ANTHROPIC_BASE_URL, so the rest of the native configuration stays in force.
 const OAuthEnvKey = "CLAUDE_CODE_OAUTH_TOKEN"
 
-// Credentials that outrank an OAuth token, or send it to the wrong endpoint.
+// Inherited values that outrank an OAuth token, or send it to the wrong endpoint.
+// The profile's own ANTHROPIC_BASE_URL is applied after these are cleared.
 var oauthConflicts = []string{"ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"}
 
 // An overlay carries a non-empty token. SupplierEnv blanks the key for every

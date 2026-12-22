@@ -365,7 +365,7 @@ export type CodexAccountLoginStatus =
 
 export interface ProfileCatalog {
   schemaVersion?: number;
-  capabilities?: { resumeSelection?: boolean; switchSupplier?: boolean; oauthProfiles?: boolean; oauthNotes?: boolean; defaultProfile?: boolean; codexAccounts?: boolean };
+  capabilities?: { resumeSelection?: boolean; switchSupplier?: boolean; oauthProfiles?: boolean; oauthNotes?: boolean; oauthBaseUrl?: boolean; defaultProfile?: boolean; codexAccounts?: boolean };
   source?: string;
   found?: boolean;
   unavailable?: { id: string; name: string; app: Provider; reason: string }[];

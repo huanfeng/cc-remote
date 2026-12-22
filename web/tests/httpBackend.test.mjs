@@ -675,6 +675,8 @@ test('request bodies carry only host fields', async () => {
   await b.editOAuthProfile('oauth:ab12', { name: 'Renamed', token: 'sk-ant-oat-x' });
   assert.equal(host.log.find(l => l.method === 'PATCH' && l.path.startsWith('/api/profiles')).path, '/api/profiles/oauth/ab12');
   assert.deepEqual(host.log.at(-1).body, { name: 'Renamed', token: 'sk-ant-oat-x' });
+  await b.editOAuthProfile('oauth:ab12', { name: 'Renamed', baseUrl: '' });
+  assert.deepEqual(host.log.at(-1).body, { name: 'Renamed', baseUrl: '' });
   await b.savePreferences('codex', { provider: 'codex', permissionMode: 'read-only', model: '', effort: '', revision: 'r1' });
   const put = host.log.find(l => l.method === 'PUT');
   assert.equal(put.path, '/api/preferences?provider=codex');

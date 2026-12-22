@@ -44,6 +44,26 @@ type OAuthToken struct {
 	AccessToken string
 	ExpiresAt   time.Time // zero: does not expire (CLAUDE_CODE_OAUTH_TOKEN)
 	Plan        string
+	// BaseURL, without a trailing slash, replaces the official API address.
+	// Every request made with the token goes there, never to Anthropic directly.
+	BaseURL string
+}
+
+// Key identifies the credential together with where it is sent: another address
+// may be another account. Tokens without an address keep their plain value, so
+// hashes stored earlier stay valid.
+func (t OAuthToken) Key() string {
+	if t.AccessToken == "" || t.BaseURL == "" {
+		return t.AccessToken
+	}
+	return t.AccessToken + "\n" + t.BaseURL
+}
+
+func (t OAuthToken) endpoint(official, path string) string {
+	if t.BaseURL == "" {
+		return official
+	}
+	return t.BaseURL + path
 }
 
 // ErrNoOAuth means Claude Code is not signed in with a subscription (an API
@@ -94,12 +114,12 @@ func (e UsageStatusError) Error() string { return fmt.Sprintf("usage request ref
 
 // FetchUsage asks the service for the subscription usage. userAgent names the
 // Claude Code version, as Claude Code itself does.
-func FetchUsage(ctx context.Context, client *http.Client, token, userAgent string) (Usage, error) {
-	r, err := http.NewRequestWithContext(ctx, http.MethodGet, UsageURL, nil)
+func FetchUsage(ctx context.Context, client *http.Client, token OAuthToken, userAgent string) (Usage, error) {
+	r, err := http.NewRequestWithContext(ctx, http.MethodGet, token.endpoint(UsageURL, "/api/oauth/usage"), nil)
 	if err != nil {
 		return Usage{}, err
 	}
-	r.Header.Set("Authorization", "Bearer "+token)
+	r.Header.Set("Authorization", "Bearer "+token.AccessToken)
 	r.Header.Set("anthropic-beta", "oauth-2025-04-20")
 	if userAgent != "" {
 		r.Header.Set("User-Agent", userAgent)
@@ -204,19 +224,23 @@ var (
 	ProbeModel  = "claude-haiku-4-5-20251001"
 )
 
+// ErrNoLimitHeaders means the request was served but the reply names no limits,
+// as from a gateway that drops the headers.
+var ErrNoLimitHeaders = errors.New("the reply has no rate limit headers")
+
 // FetchUsageFromHeaders reads the 5-hour and weekly limits of a token that the
 // usage endpoint refuses. Tokens from `claude setup-token` lack the
 // user:profile scope that endpoint needs (it answers 403), but every inference
 // reply carries the account's limits in anthropic-ratelimit-unified-* headers.
 // It sends a one-token request, so callers keep it infrequent. Per-model weekly
 // limits exist only in the usage endpoint and are not available here.
-func FetchUsageFromHeaders(ctx context.Context, client *http.Client, token, userAgent string) (Usage, error) {
+func FetchUsageFromHeaders(ctx context.Context, client *http.Client, token OAuthToken, userAgent string) (Usage, error) {
 	body, _ := json.Marshal(map[string]any{"model": ProbeModel, "max_tokens": 1, "messages": []map[string]string{{"role": "user", "content": "."}}})
-	r, err := http.NewRequestWithContext(ctx, http.MethodPost, MessagesURL, strings.NewReader(string(body)))
+	r, err := http.NewRequestWithContext(ctx, http.MethodPost, token.endpoint(MessagesURL, "/v1/messages"), strings.NewReader(string(body)))
 	if err != nil {
 		return Usage{}, err
 	}
-	r.Header.Set("Authorization", "Bearer "+token)
+	r.Header.Set("Authorization", "Bearer "+token.AccessToken)
 	r.Header.Set("anthropic-beta", "oauth-2025-04-20")
 	r.Header.Set("anthropic-version", "2023-06-01")
 	r.Header.Set("Content-Type", "application/json")
@@ -236,7 +260,7 @@ func FetchUsageFromHeaders(ctx context.Context, client *http.Client, token, user
 	if resp.StatusCode != http.StatusOK {
 		return Usage{}, UsageStatusError{resp.StatusCode}
 	}
-	return Usage{}, errors.New("the reply has no rate limit headers")
+	return Usage{}, ErrNoLimitHeaders
 }
 
 func usageFromHeaders(h http.Header) (Usage, bool) {
