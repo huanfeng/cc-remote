@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { originList, proxyChanged, proxyDraft, proxyValues, usesSocks } from '../src/features/settings/hostConfigState.ts';
+import { envNameProblem, originList, proxyChanged, proxyDraft, proxyValues, usesSocks } from '../src/features/settings/hostConfigState.ts';
 
 const none = { https: '', http: '', all: '', no: '' };
 
@@ -25,4 +25,13 @@ test('SOCKS is recognised, origins are split and deduplicated', () => {
   assert.equal(usesSocks({ ...none, all: 'SOCKS5://h:1' }), true);
   assert.equal(usesSocks({ ...none, https: 'http://h:1' }), false);
   assert.deepEqual(originList(' https://a.example.com/\nhttps://b.example.com, https://a.example.com '), ['https://a.example.com', 'https://b.example.com']);
+});
+
+test('variables with their own setting or guarding the host are refused', () => {
+  assert.equal(envNameProblem('MY_TOKEN'), undefined);
+  assert.equal(envNameProblem('cc_remote_token'), 'host');
+  assert.equal(envNameProblem('https_proxy'), 'proxy');
+  assert.equal(envNameProblem('NO_PROXY'), 'proxy');
+  assert.equal(envNameProblem('1A'), 'invalid');
+  assert.equal(envNameProblem('A-B'), 'invalid');
 });

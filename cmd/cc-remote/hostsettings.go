@@ -17,6 +17,8 @@ import (
 type savedSettings struct {
 	dataDir string
 	started *service.Config
+	// Project terminals were turned off by the host's own flag or environment.
+	shellLocked bool
 }
 
 func (s savedSettings) load() (*service.Config, error) {
@@ -32,7 +34,15 @@ func (s savedSettings) Load() (server.SavedHostSettings, error) {
 	if err != nil {
 		return server.SavedHostSettings{}, err
 	}
-	return server.SavedHostSettings{Revision: c.Revision(), HasProxy: c.HasProxy(), AllowOrigins: c.AllowOrigins, EnvNames: c.OtherEnvNames()}, nil
+	saved := server.SavedHostSettings{
+		Revision: c.Revision(), HasProxy: c.HasProxy(), AllowOrigins: c.AllowOrigins, EnvNames: c.OtherEnvNames(),
+		Language: c.Language, ProjectShell: !c.DisableProjectShell && !s.shellLocked, ProjectShellLocked: s.shellLocked,
+		Restart: restartSettings(s.started, c, i18n.Current()),
+	}
+	if saved.Language == "" {
+		saved.Language = "auto"
+	}
+	return saved, nil
 }
 
 func (s savedSettings) Save(change server.HostSettingsChange) error {
@@ -43,15 +53,7 @@ func (s savedSettings) Save(change server.HostSettingsChange) error {
 	if c.Revision() != change.Revision {
 		return server.ErrHostSettingsChanged
 	}
-	if change.Proxy != nil {
-		c.SetProxy(*change.Proxy)
-	}
-	if change.AllowOrigins != nil {
-		c.AllowOrigins = nil
-		if len(*change.AllowOrigins) > 0 {
-			c.AllowOrigins = *change.AllowOrigins
-		}
-	}
+	applyChange(c, change)
 	if err = service.SaveConfig(c); err != nil {
 		return err
 	}
@@ -63,6 +65,30 @@ func (s savedSettings) Save(change server.HostSettingsChange) error {
 		service.ApplyProxy(s.started, c)
 	}
 	return nil
+}
+
+func applyChange(c *service.Config, change server.HostSettingsChange) {
+	if change.Proxy != nil {
+		c.SetProxy(*change.Proxy)
+	}
+	if change.AllowOrigins != nil {
+		c.AllowOrigins = nil
+		if len(*change.AllowOrigins) > 0 {
+			c.AllowOrigins = *change.AllowOrigins
+		}
+	}
+	if change.Language != nil {
+		c.Language = *change.Language
+		if c.Language == "auto" {
+			c.Language = ""
+		}
+	}
+	if change.ProjectShell != nil {
+		c.DisableProjectShell = !*change.ProjectShell
+	}
+	if change.Env != nil {
+		c.EditEnv(change.Env.Set, change.Env.Remove)
+	}
 }
 
 // hostFacts describes how the host was started, for display only.
@@ -105,7 +131,7 @@ func hostFacts(fs *flag.FlagSet, o *hostOptions, started *service.Config, dataDi
 		{Key: "agy", Value: program(*o.agyBin), Source: source("agy", "CC_REMOTE_AGY", false)},
 		{Key: "ccSwitchDb", Value: *o.ccSwitchDB, Source: source("cc-switch-db", "CC_REMOTE_CC_SWITCH_DB", false)},
 		{Key: "language", Value: string(i18n.Current()), Source: source("lang", "CC_REMOTE_LANG", c.Language != "")},
-		{Key: "projectShell", Value: map[bool]string{true: "on", false: "off"}[projectShell], Source: source("project-shell", "CC_REMOTE_PROJECT_SHELL", false)},
+		{Key: "projectShell", Value: map[bool]string{true: "on", false: "off"}[projectShell], Source: source("project-shell", "CC_REMOTE_PROJECT_SHELL", c.DisableProjectShell)},
 		{Key: "allowInsecureRemote", Value: map[bool]string{true: "on", false: "off"}[*o.allowInsecureRemote], Source: source("allow-insecure-remote", "", c.AllowInsecureRemote)},
 	}
 	if *o.logFile != "" {

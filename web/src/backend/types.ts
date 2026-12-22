@@ -731,8 +731,26 @@ export interface HostSettings {
   envNames: string[];
   listen: string[];
   facts: { key: string; value: string; source: string }[];
+  /** The rest is absent on hosts before v0.47.28. */
+  language?: HostLanguage;
+  projectShell?: boolean;
+  /** Turned off on the host machine, where alone it can be turned on. */
+  projectShellLocked?: boolean;
+  restart?: {
+    available: boolean; pending: boolean;
+    /** Saved settings that wait for it, by flag name. */
+    needed: string[];
+    /** Titles of the sessions it would interrupt now. */
+    busy: string[];
+    startedAt: string;
+  };
 }
-export interface HostSettingsWrite { revision: string; proxy?: HostProxy; allowOrigins?: string[] }
+export type HostLanguage = 'auto' | 'zh' | 'en';
+export interface HostSettingsWrite {
+  revision: string; proxy?: HostProxy; allowOrigins?: string[];
+  language?: HostLanguage; projectShell?: boolean; env?: { set?: Record<string, string>; remove?: string[] };
+}
+export interface HostRestartResult { status: 'restarting' | 'waiting'; busy: string[] | null }
 export interface ProxyTestResult { id: string; name: string; ok: boolean; proxied: boolean; status?: number; latencyMs: number; error?: string }
 
 export interface UploadLimit { limitMiB: number; maxMiB: number }

@@ -26,3 +26,13 @@ export const usesSocks = (p: HostProxy) => [p.https, p.http, p.all].some(v => /^
 export function originList(text: string): string[] {
   return [...new Set(text.split(/[\s,，]+/).map(v => v.trim().replace(/\/+$/, '')).filter(Boolean))];
 }
+
+/** These decide who may do what on the host, so only the host machine changes them. */
+export const envNameLocked = (name: string) => /^cc_remote_/i.test(name);
+
+/** Why the host would refuse to set this variable here. */
+export function envNameProblem(name: string): 'host' | 'proxy' | 'invalid' | undefined {
+  if (envNameLocked(name)) return 'host';
+  if (/^(https?|all|no)_proxy$/i.test(name)) return 'proxy';
+  return /^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(name) ? undefined : 'invalid';
+}

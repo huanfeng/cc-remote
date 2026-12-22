@@ -30,6 +30,9 @@ func (f *fakeSettings) Save(c HostSettingsChange) error {
 			os.Setenv(k, v)
 		}
 	}
+	if c.ProjectShell != nil {
+		f.saved.ProjectShell = *c.ProjectShell
+	}
 	if c.AllowOrigins != nil {
 		f.saved.AllowOrigins = *c.AllowOrigins
 	}
@@ -147,4 +150,72 @@ func TestProxyTestUsesTheDraft(t *testing.T) {
 	if netproxy.Current().Active() {
 		t.Fatal("a test must not change the settings")
 	}
+}
+
+func TestHostStartSettings(t *testing.T) {
+	s, ts, _ := setup(t, noRun)
+	store := &fakeSettings{saved: SavedHostSettings{Revision: "r1", Language: "auto", ProjectShell: true, Restart: []string{"env"}}}
+	s.cfg.HostSettings = store
+	put := func(body map[string]any) (int, string) {
+		body["revision"] = "r1"
+		code, b := request(t, ts, "PUT", "/api/host-settings", body, testToken)
+		return code, string(b)
+	}
+	code, b := put(map[string]any{"env": map[string]any{"set": map[string]string{"MY_KEY": "fixture-value-not-real"}, "remove": []string{"OLD"}}})
+	if code != 200 || strings.Contains(b, "fixture-value-not-real") || !strings.Contains(b, `"needed":["env"]`) || store.changes[0].Env.Set["MY_KEY"] == "" {
+		t.Fatal(code, b)
+	}
+	for _, bad := range []map[string]any{
+		{"env": map[string]any{"set": map[string]string{"CC_REMOTE_TOKEN": "x"}}},
+		{"env": map[string]any{"remove": []string{"cc_remote_project_shell"}}},
+		{"env": map[string]any{"set": map[string]string{"https_proxy": "x"}}},
+		{"env": map[string]any{"set": map[string]string{"A B": "x"}}},
+		{"env": map[string]any{"set": map[string]string{"A": ""}}},
+		{"env": map[string]any{"set": map[string]string{"A": "x\ny"}}},
+		{"language": "fr"},
+	} {
+		if code, b = put(bad); code != 400 {
+			t.Fatal(bad, code, b)
+		}
+	}
+	if code, b = put(map[string]any{"projectShell": false}); code != 200 || !strings.Contains(b, `"projectShell":false`) {
+		t.Fatal(code, b)
+	}
+	store.saved.ProjectShellLocked = true
+	if code, b = put(map[string]any{"projectShell": true}); code != 403 || len(store.changes) != 2 {
+		t.Fatal(code, b)
+	}
+}
+
+func TestHostRestartInterruptsOnlyWhatWasConfirmed(t *testing.T) {
+	s, ts, st := setup(t, noRun)
+	restart := func(body map[string]any) (int, string) {
+		code, b := request(t, ts, "POST", "/api/host-settings/restart", body, testToken)
+		return code, string(b)
+	}
+	if code, _ := restart(map[string]any{"when": "idle"}); code != 501 {
+		t.Fatal(code)
+	}
+	called := make(chan struct{}, 1)
+	s.cfg.Restart = func() { called <- struct{}{} }
+	for _, id := range []string{"first", "second"} {
+		x, err := st.Create("busy work", t.TempDir(), id, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = st.SetStatus(x.ID, "running")
+	}
+	if code, _ := request(t, ts, "POST", "/api/host-settings/restart", map[string]any{"when": "now"}, ""); code != 401 {
+		t.Fatal(code)
+	}
+	if code, _ := restart(map[string]any{"when": "soon"}); code != 400 {
+		t.Fatal(code)
+	}
+	if code, b := restart(map[string]any{"when": "now", "busy": []string{"busy work"}}); code != 409 || !strings.Contains(b, "busy work") || s.pendingRestart() {
+		t.Fatal("interrupted an unconfirmed session", code, b)
+	}
+	if code, b := restart(map[string]any{"when": "now", "busy": []string{"busy work", "busy work"}}); code != 202 || !strings.Contains(b, `"restarting"`) {
+		t.Fatal(code, b)
+	}
+	<-called
 }

@@ -592,6 +592,7 @@ func configCmd(args []string) error {
 	configDir := fs.String("claude-config-dir", "", i18n.T("Claude config directory (empty to clear)", "Claude 配置目录（留空表示清除）"))
 	allowInsecure := fs.Bool("allow-insecure-remote", false, i18n.T("allow all:/0.0.0.0/:: listen addresses (=false to revoke)", "允许 all:/0.0.0.0/:: 监听地址（=false 撤销）"))
 	lang := fs.String("lang", "", i18n.T("language of messages and the web UI: auto (system language), zh or en", "提示信息和 Web 界面的语言：auto（跟随系统）、zh 或 en"))
+	projectShell := fs.Bool("project-shell", true, i18n.T("enable project terminals and ccr run (=false to disable)", "启用项目终端和 ccr run（=false 关闭）"))
 	idF := addIdentityFlags(fs)
 	noRestart := fs.Bool("no-restart", false, i18n.T("save only; a running host applies the settings when it next restarts", "只保存；运行中的宿主下次重启时生效"))
 	force := fs.Bool("force", false, i18n.T("restart the host right away, even with busy sessions (default: listen addresses apply without a restart, other settings once no session is busy)", "立即重启宿主，即使有忙碌的会话（默认：监听地址无需重启即生效，其它设置等没有忙碌的会话时重启生效）"))
@@ -619,7 +620,7 @@ func configCmd(args []string) error {
 	if err != nil {
 		return err
 	}
-	if !set["listen"] && !set["allow-origin"] && !set["claude"] && !set["claude-config-dir"] && !set["codex"] && !set["codex-home"] && !set["allow-insecure-remote"] && !set["lang"] && !envChange {
+	if !set["listen"] && !set["allow-origin"] && !set["claude"] && !set["claude-config-dir"] && !set["codex"] && !set["codex-home"] && !set["allow-insecure-remote"] && !set["lang"] && !set["project-shell"] && !envChange {
 		if !changed {
 			printConfig(cfg, out)
 		}
@@ -643,6 +644,9 @@ func configCmd(args []string) error {
 	}
 	if err = applyLanguage(cfg, set, *lang); err != nil {
 		return err
+	}
+	if set["project-shell"] {
+		cfg.DisableProjectShell = !*projectShell
 	}
 	if envChange {
 		capture, err := envF.shouldCapture(set, false)

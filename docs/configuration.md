@@ -17,7 +17,7 @@
 | `--allow-insecure-remote` | 关 | 允许 `all:PORT` / `0.0.0.0` / `::` 这类绑定所有网卡的地址 |
 | `--lang` | `auto` | 提示信息和 Web 界面的默认语言：`auto`（跟随系统）、`zh` 或 `en`，见[界面语言](#界面语言) |
 | `--allow-origin` | 空 | 允许访问此宿主的[独立网页前端](standalone.md)来源，如 `https://ccr.example.com`；可重复或逗号分隔。后台服务用 `service config --allow-origin` 设置（立即生效） |
-| `--project-shell` | 开 | 启用项目终端和 `ccr run`。可通过 `--project-shell=false` 或在后台服务配置中设置 `CC_REMOTE_PROJECT_SHELL=0` 关闭 |
+| `--project-shell` | 开 | 启用项目终端和 `ccr run`。可通过 `--project-shell=false` 或在后台服务配置中设置 `CC_REMOTE_PROJECT_SHELL=0` 关闭（网页不能再打开）；后台服务也可在网页或用 `service config --project-shell=false` 关闭 |
 
 其它子命令：`service`、`alias`、`update`、`version`、`attach`、`ccr`，`cc-remote help` 和 `cc-remote service --help` 查看用法。
 
@@ -175,6 +175,9 @@ cc-remote service uninstall                                 # 保留数据目录
 - **网络代理**：保存后立即生效，不重启宿主。宿主自身的请求（用量、模型列表、检查更新）马上使用新代理；托管会话在下一条消息时换用（正在执行的轮次不受影响），终端会话在下次启动时换用。「测试连接」用当前填写的内容（无需先保存）分别访问 Anthropic、OpenAI 和 GitHub，不发送任何凭据。
 - 本机地址会自动加入代理例外。代理地址中的密码不会回显；改了服务器或用户名后需重新输入密码。Claude Code 不支持 SOCKS 代理；它自己的 `settings.json` 里设置的代理优先于宿主的。
 - **允许的网页前端**：等同 `service config --allow-origin`，立即生效；不能移除当前正在使用的来源。
+- **宿主语言**、**项目终端**和**环境变量**：保存后需要重启宿主才生效，页面顶部会列出等待生效的项目。环境变量的值只能写入或更换，不会显示；代理变量在「网络代理」中设置，`CC_REMOTE_` 开头的变量只能在宿主机上修改。
+- 项目终端也可以用 `service config --project-shell=false` 关闭。启动参数 `--project-shell=false` 或环境变量 `CC_REMOTE_PROJECT_SHELL=0` 优先：这样关闭后，网页不能重新打开。
+- **重启宿主**：「空闲后重启」等所有会话空闲再重启；「立即重启」先列出会被中断的会话供确认，期间又有会话开始运行时需要重新确认。重启后终端会话自动恢复。停止宿主仍只能在宿主机上进行。
 - 监听地址、程序路径和目录只显示，不能在网页修改。访问令牌不显示，只能在宿主机上获取。
 - 网页与 `service config` 修改的是同一份 `service.json`。用 `ccr serve` 手动启动的宿主以命令行和环境变量为准，网页只读。
 

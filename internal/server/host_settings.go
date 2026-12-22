@@ -5,10 +5,12 @@ import (
 	"errors"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -34,6 +36,17 @@ type SavedHostSettings struct {
 	HasProxy     bool
 	AllowOrigins []string
 	EnvNames     []string // other service variables; their values stay on the host
+	Language     string   // "auto", "zh" or "en"
+	ProjectShell bool
+	// ProjectShellLocked: turned off on the host itself, not changeable here.
+	ProjectShellLocked bool
+	Restart            []string // saved settings (by flag name) that wait for a restart
+}
+
+// HostEnvChange edits the service variables by name.
+type HostEnvChange struct {
+	Set    map[string]string `json:"set"`
+	Remove []string          `json:"remove"`
 }
 
 // HostSettingsChange replaces the parts that are not nil.
@@ -41,6 +54,9 @@ type HostSettingsChange struct {
 	Revision     string
 	Proxy        *netproxy.Settings
 	AllowOrigins *[]string
+	Language     *string
+	ProjectShell *bool
+	Env          *HostEnvChange
 }
 
 // ErrHostSettingsChanged means service.json is not the revision the change was made on.
@@ -71,6 +87,20 @@ type hostSettingsReply struct {
 	EnvNames   []string   `json:"envNames"`
 	Listen     []string   `json:"listen"`
 	Facts      []HostFact `json:"facts"`
+
+	Language           string           `json:"language,omitempty"`
+	ProjectShell       bool             `json:"projectShell"`
+	ProjectShellLocked bool             `json:"projectShellLocked,omitempty"`
+	Restart            hostRestartReply `json:"restart"`
+}
+
+type hostRestartReply struct {
+	Available bool     `json:"available"`
+	Pending   bool     `json:"pending"`
+	Needed    []string `json:"needed"` // saved settings waiting for it
+	Busy      []string `json:"busy"`   // sessions it would interrupt now
+	// StartedAt tells a page that waits for the restart that it is over.
+	StartedAt time.Time `json:"startedAt"`
 }
 
 func envOrigins() []string {
@@ -87,7 +117,11 @@ func (s *Server) hostSettingsLocked(l i18n.Lang) (hostSettingsReply, error) {
 	reply := hostSettingsReply{
 		Proxy:        hostProxyReply{Settings: current.Redacted(), Source: "none", ClaudeOverrides: []string{}},
 		AllowOrigins: []string{}, EnvOrigins: envOrigins(), EnvNames: []string{},
-		Facts: slices.Clone(s.cfg.HostFacts),
+		Facts:   slices.Clone(s.cfg.HostFacts),
+		Restart: hostRestartReply{Available: s.cfg.Restart != nil, Pending: s.pendingRestart(), Needed: []string{}, Busy: s.busySessions(), StartedAt: s.cfg.StartedAt},
+	}
+	if reply.Restart.Busy == nil {
+		reply.Restart.Busy = []string{}
 	}
 	if reply.Facts == nil {
 		reply.Facts = []HostFact{}
@@ -130,6 +164,10 @@ func (s *Server) hostSettingsLocked(l i18n.Lang) (hostSettingsReply, error) {
 	if saved.EnvNames != nil {
 		reply.EnvNames = saved.EnvNames
 	}
+	reply.Language, reply.ProjectShell, reply.ProjectShellLocked = saved.Language, saved.ProjectShell, saved.ProjectShellLocked
+	if saved.Restart != nil {
+		reply.Restart.Needed = saved.Restart
+	}
 	return reply, nil
 }
 
@@ -155,6 +193,9 @@ func (s *Server) saveHostSettingsLocked(w http.ResponseWriter, r *http.Request, 
 		Revision     string             `json:"revision"`
 		Proxy        *netproxy.Settings `json:"proxy"`
 		AllowOrigins *[]string          `json:"allowOrigins"`
+		Language     *string            `json:"language"`
+		ProjectShell *bool              `json:"projectShell"`
+		Env          *HostEnvChange     `json:"env"`
 	}
 	if !decode(w, r, &req) {
 		return false
@@ -163,7 +204,28 @@ func (s *Server) saveHostSettingsLocked(w http.ResponseWriter, r *http.Request, 
 		fail(w, 409, l.T("This host was not started by the background service; change its command line or environment instead", "此宿主不是由后台服务启动的，请修改启动它的命令行或环境变量"))
 		return false
 	}
-	change := HostSettingsChange{Revision: req.Revision}
+	change := HostSettingsChange{Revision: req.Revision, Language: req.Language, ProjectShell: req.ProjectShell, Env: req.Env}
+	if req.Language != nil && !slices.Contains([]string{"auto", "zh", "en"}, *req.Language) {
+		fail(w, 400, l.T("The language must be auto, zh or en", "语言只能是 auto、zh 或 en"))
+		return false
+	}
+	if req.ProjectShell != nil {
+		saved, err := s.cfg.HostSettings.Load()
+		if err != nil {
+			fail(w, 500, l.F("Could not read the host settings: %v", "无法读取宿主配置：%v", err))
+			return false
+		}
+		if saved.ProjectShellLocked {
+			fail(w, 403, l.T("Project terminals are turned off on the host itself and can only be enabled there", "项目终端已在宿主机上关闭，只能在宿主机上开启"))
+			return false
+		}
+	}
+	if req.Env != nil {
+		if err := req.Env.check(l); err != nil {
+			fail(w, 400, err.Error())
+			return false
+		}
+	}
 	if req.Proxy != nil {
 		p, err := req.Proxy.WithPasswords(l, netproxy.Current())
 		if err == nil {
@@ -208,11 +270,82 @@ func (s *Server) saveHostSettingsLocked(w http.ResponseWriter, r *http.Request, 
 		p := change.Proxy.Redacted()
 		log.Printf("Proxy changed from the web by %s: https=%q http=%q all=%q no=%q", r.RemoteAddr, p.HTTPS, p.HTTP, p.All, p.No)
 	}
+	if change.Language != nil {
+		log.Printf("Host language changed from the web by %s: %s", r.RemoteAddr, *change.Language)
+	}
+	if change.ProjectShell != nil {
+		log.Printf("Project terminals changed from the web by %s: enabled=%t", r.RemoteAddr, *change.ProjectShell)
+	}
+	if change.Env != nil {
+		log.Printf("Service variables changed from the web by %s: set %q, removed %q", r.RemoteAddr, slices.Sorted(maps.Keys(change.Env.Set)), change.Env.Remove)
+	}
 	if origins != nil {
 		s.SetAllowOrigins(origins)
 		log.Printf("Allowed web frontends changed from the web by %s: %s", r.RemoteAddr, strings.Join(origins, ", "))
 	}
 	return true
+}
+
+var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
+
+const maxEnvValue = 8 << 10
+
+// check refuses the names that have a setting of their own, and the host's
+// CC_REMOTE_* ones, which decide who may do what and stay with the host machine.
+func (c *HostEnvChange) check(l i18n.Lang) error {
+	for _, k := range slices.Concat(slices.Collect(maps.Keys(c.Set)), c.Remove) {
+		if strings.HasPrefix(strings.ToUpper(k), "CC_REMOTE_") {
+			return errors.New(l.F("%s can only be changed on the host machine", "%s 只能在宿主机上修改", k))
+		}
+		if slices.ContainsFunc(netproxy.Names[:], func(n string) bool { return strings.EqualFold(n, k) }) {
+			return errors.New(l.F("Change %s under Network proxy", "请在「网络代理」中修改 %s", k))
+		}
+	}
+	for k, v := range c.Set {
+		if !envName.MatchString(k) {
+			return errors.New(l.F("Invalid variable name %q: use letters, digits and underscores", "变量名 %q 无效，只能使用字母、数字和下划线", k))
+		}
+		if v == "" || len(v) > maxEnvValue || strings.ContainsAny(v, "\x00\r\n") {
+			return errors.New(l.F("The value of %s must be a single line of at most 8 KB and not empty", "%s 的值不能为空，且只能是一行、不超过 8 KB", k))
+		}
+	}
+	return nil
+}
+
+// hostRestartAPI serves POST /api/host-settings/restart {"when":"idle"|"now",
+// "busy":[...]}. Unlike the local /api/admin/restart it interrupts only the
+// sessions named in busy, which the user has seen and agreed to.
+func (s *Server) hostRestartAPI(w http.ResponseWriter, r *http.Request) {
+	l := s.lang(r)
+	var req struct {
+		When string   `json:"when"`
+		Busy []string `json:"busy"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	if req.When != "idle" && req.When != "now" {
+		fail(w, 400, l.T("when must be idle or now", "when 只能是 idle 或 now"))
+		return
+	}
+	if s.cfg.Restart == nil {
+		fail(w, 501, l.T("This host is not running as a service and cannot restart itself", "当前宿主不是作为服务运行，无法自动重启"))
+		return
+	}
+	busy := s.busySessions()
+	if req.When == "now" {
+		seen := slices.Clone(req.Busy) // titles may repeat
+		for _, title := range busy {
+			if i := slices.Index(seen, title); i >= 0 {
+				seen = slices.Delete(seen, i, i+1)
+			} else {
+				respond(w, 409, map[string]any{"error": l.T("Other sessions became busy; check the list again", "又有会话开始运行，请重新确认"), "busy": busy})
+				return
+			}
+		}
+	}
+	log.Printf("Restart (%s) requested from the web by %s", req.When, r.RemoteAddr)
+	s.requestRestart(w, req.When, busy)
 }
 
 type proxyTestTarget struct{ id, name, url string }

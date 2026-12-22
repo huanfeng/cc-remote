@@ -239,6 +239,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/host-settings", s.hostSettingsAPI)
 	mux.HandleFunc("PUT /api/host-settings", s.hostSettingsAPI)
 	mux.HandleFunc("POST /api/host-settings/proxy-test", s.proxyTestAPI)
+	mux.HandleFunc("POST /api/host-settings/restart", s.hostRestartAPI)
 	mux.HandleFunc("GET /api/statusline", s.statuslineAPI)
 	mux.HandleFunc("PUT /api/statusline", s.statuslineAPI)
 	mux.HandleFunc("DELETE /api/statusline", s.statuslineAPI)

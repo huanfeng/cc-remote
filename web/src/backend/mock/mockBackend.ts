@@ -4,7 +4,7 @@
 // terminal is a small fake TUI that echoes and answers.
 import { nanoid } from 'nanoid';
 import { BackendError, type Backend, type ClaudeSettings, type StatuslineOptions, type StatuslineSettings, type StatuslineStyle, type TranscriptUpdate, type Unsubscribe, type UploadOptions } from '../backend';
-import type { HostProxy, HostSettings, HostSettingsWrite, ProxyTestResult, UsageQuery, UsageMonitor,
+import type { HostProxy, HostSettings, HostSettingsWrite, HostRestartResult, ProxyTestResult, UsageQuery, UsageMonitor,
   Attachment, FileContent, ModelContext, NewSessionRequest, PendingRequest, Preferences, Provider, RequestAnswer, SendRequest,
   HostDirectoryListing, HostFileListing, ProjectFileListing, ProjectTextFile, ProjectGitChanges, ProjectGitDiff, ProjectGitStage, ProjectShell, ProjectShellStream,
   Session, SessionEvent, SessionForkReply, SessionForkRequest, SessionPatch, TerminalHandlers, TerminalStream, UsageReply, ProfileUsageReply,
@@ -761,8 +761,9 @@ export class MockBackend implements Backend {
     return this.usageMonitor();
   }
   private hostSettingsValue: HostSettings = {
+    language: 'auto', projectShell: true, restart: { available: true, pending: false, needed: [], busy: ['重构用量面板', '修复登录超时'], startedAt: '2026-01-01T00:00:00Z' },
     editable: true, revision: '1', proxy: { https: 'http://127.0.0.1:7890', http: 'http://127.0.0.1:7890', all: '', no: 'localhost,127.0.0.1,::1', source: 'service', claudeOverrides: [] },
-    allowOrigins: ['https://ccr.example.com'], envOrigins: [], envNames: [], listen: ['127.0.0.1:8787'],
+    allowOrigins: ['https://ccr.example.com'], envOrigins: [], envNames: ['MY_TOKEN'], listen: ['127.0.0.1:8787'],
     facts: [
       { key: 'dataDir', value: '/home/me/.config/cc-remote', source: 'service' }, { key: 'claude', value: '/home/me/.local/bin/claude', source: 'service' },
       { key: 'claudeConfigDir', value: '/home/me/.claude', source: 'default' }, { key: 'codex', value: '/home/me/.local/bin/codex', source: 'default' },
@@ -775,9 +776,24 @@ export class MockBackend implements Backend {
     await latency();
     const old = this.hostSettingsValue;
     if (v.revision !== old.revision) throw new BackendError('宿主配置已在别处修改，请刷新后重试', 409);
-    this.hostSettingsValue = { ...old, revision: String(Number(old.revision) + 1), allowOrigins: v.allowOrigins ?? old.allowOrigins,
+    const names = new Set(old.envNames);
+    for (const n of v.env?.remove ?? []) names.delete(n);
+    for (const n of Object.keys(v.env?.set ?? {})) names.add(n);
+    const needed = new Set(old.restart?.needed);
+    if (v.env) needed.add('env');
+    if (v.language) needed.add('lang');
+    if (v.projectShell !== undefined) needed.add('project-shell');
+    this.hostSettingsValue = { ...old, language: v.language ?? old.language, projectShell: v.projectShell ?? old.projectShell, envNames: [...names].sort(), restart: old.restart && { ...old.restart, needed: [...needed] }, revision: String(Number(old.revision) + 1), allowOrigins: v.allowOrigins ?? old.allowOrigins,
       proxy: v.proxy ? { ...old.proxy, ...v.proxy, source: v.proxy.https || v.proxy.http || v.proxy.all ? 'service' : 'none' } : old.proxy };
     return clone(this.hostSettingsValue);
+  }
+  async restartHost(when: 'idle' | 'now'): Promise<HostRestartResult> {
+    await latency();
+    const restart = this.hostSettingsValue.restart!;
+    const wait = when === 'idle' && restart.busy.length > 0;
+    this.hostSettingsValue.restart = { ...restart, pending: true };
+    setTimeout(() => { this.hostSettingsValue.restart = { ...restart, pending: false, needed: [], busy: [], startedAt: new Date().toISOString() }; }, wait ? 15_000 : 3000);
+    return { status: wait ? 'waiting' : 'restarting', busy: restart.busy };
   }
   async testHostProxy(v: HostProxy): Promise<ProxyTestResult[]> {
     await latency();

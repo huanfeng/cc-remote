@@ -42,7 +42,7 @@ func TestReloadAppliesProxyWithoutRestart(t *testing.T) {
 	if res, err = reloadSettings(dir, started, i18n.EN, ls); err != nil || len(res.Restart) != 1 || res.Restart[0] != "env" || netproxy.Current().Active() {
 		t.Fatalf("%+v %v %+v", res, err, netproxy.Current())
 	}
-	store := savedSettings{dir, started}
+	store := savedSettings{dataDir: dir, started: started}
 	if err = store.Save(server.HostSettingsChange{Revision: "stale"}); !errors.Is(err, server.ErrHostSettingsChanged) {
 		t.Fatal(err)
 	}
@@ -75,5 +75,41 @@ func TestHostFactsNameTheSourceInUse(t *testing.T) {
 	// service.json replaces the first two even when empty; it has no agy setting.
 	if m := sources(&service.Config{ClaudeConfigDir: "x"}); m["claudeConfigDir"] != "service" || m["codexHome"] != "default" || m["agy"] != "flag" || m["dataDir"] != "service" {
 		t.Fatal(m)
+	}
+}
+
+func TestSavedSettingsThatNeedARestart(t *testing.T) {
+	// SaveConfig mirrors into the install root.
+	root := t.TempDir()
+	for _, n := range []string{"LOCALAPPDATA", "XDG_DATA_HOME", "HOME"} {
+		t.Setenv(n, root)
+	}
+	dir := t.TempDir()
+	started := &service.Config{Listen: []string{"127.0.0.1:1"}, Language: string(i18n.Current()), Env: map[string]string{"KEEP": "1", "OLD": "2"}, DataDir: dir}
+	if err := service.SaveConfig(started); err != nil {
+		t.Fatal(err)
+	}
+	store := savedSettings{dataDir: dir, started: started}
+	v, err := store.Load()
+	if err != nil || len(v.Restart) != 0 || !v.ProjectShell || v.Language != string(i18n.Current()) {
+		t.Fatalf("%+v %v", v, err)
+	}
+	auto, off := "auto", false
+	change := server.HostSettingsChange{Revision: v.Revision, Language: &auto, ProjectShell: &off, Env: &server.HostEnvChange{Set: map[string]string{"NEW": "fixture-value"}, Remove: []string{"OLD"}}}
+	c, _ := store.load()
+	// The service definition is not touched in a test: apply the change as Save does.
+	applyChange(c, change)
+	if err = service.SaveConfig(c); err != nil {
+		t.Fatal(err)
+	}
+	if v, err = store.Load(); err != nil || strings.Join(v.Restart, " ") != "lang project-shell env" || v.ProjectShell || v.Language != "auto" || strings.Join(v.EnvNames, " ") != "KEEP NEW" {
+		t.Fatalf("%+v %v", v, err)
+	}
+	if strings.Join(c.EnvRemoved, " ") != "OLD" || started.Env["OLD"] != "2" {
+		t.Fatal(c.EnvRemoved, started.Env)
+	}
+	store.shellLocked = true
+	if v, _ = store.Load(); v.ProjectShell || !v.ProjectShellLocked {
+		t.Fatalf("%+v", v)
 	}
 }

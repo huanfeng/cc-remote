@@ -7,7 +7,7 @@ import { createContext, useContext, useEffect, useState } from 'react';
 import { BackendError } from './errors';
 import type { SupplierConfigs, SupplierConfigWrite, SupplierProbe, SupplierProbeResult } from './supplierConfig';
 import type {
-  Attachment, UploadLimit, HostProxy, HostSettings, HostSettingsWrite, ProxyTestResult, UsageQuery, CodexAccount, CodexAccountLogin, CodexAccountLoginStatus, CommandReply, FileContent, FileScope, ResolvedFile, HistoryEditAnchor, HistoryEditPreview, HistoryEditRequest, HostIdentity, HostInfo, HostStatus, ModelContext, ModelList, NativeSession,
+  Attachment, UploadLimit, HostProxy, HostSettings, HostSettingsWrite, HostRestartResult, ProxyTestResult, UsageQuery, CodexAccount, CodexAccountLogin, CodexAccountLoginStatus, CommandReply, FileContent, FileScope, ResolvedFile, HistoryEditAnchor, HistoryEditPreview, HistoryEditRequest, HostIdentity, HostInfo, HostStatus, ModelContext, ModelList, NativeSession,
   NewSessionRequest, PendingRequest, Preferences, ProfileCatalog, ProfileUsageReply, Provider, RequestAnswer, SendRequest, Session,
   HostDirectoryListing, HostFileListing, ProjectFileListing, ProjectTextFile, ProjectGitChanges, ProjectGitDiff, ProjectGitStage, ProjectShell, ProjectShellHandlers, ProjectShellStart, ProjectShellStream,
   SessionEvent, SessionForkReply, SessionForkRequest, SessionPatch, SessionStats, SlashCommand, TaskInfo, TerminalHandlers, TerminalStream,
@@ -189,6 +189,8 @@ export interface Backend {
   /** Undefined on a host that predates it. */
   hostSettings(): Promise<HostSettings | undefined>;
   saveHostSettings(v: HostSettingsWrite): Promise<HostSettings>;
+  /** "now" is refused (409) when a session outside `busy`, the list the user confirmed, would be interrupted. */
+  restartHost?(when: 'idle' | 'now', busy: string[]): Promise<HostRestartResult>;
   testHostProxy(v: HostProxy): Promise<ProxyTestResult[]>;
   uploadLimit(): Promise<UploadLimit | undefined>;
   setUploadLimit(limitMiB: number): Promise<UploadLimit>;

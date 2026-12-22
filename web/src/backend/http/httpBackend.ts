@@ -10,7 +10,7 @@ import type {
 } from '../backend.ts';
 import { BackendError } from '../errors.ts';
 import type { SupplierConfigs, SupplierConfigWrite, SupplierProbe, SupplierProbeResult } from '../supplierConfig.ts';
-import type { HostProxy, HostSettings, HostSettingsWrite, ProxyTestResult, UsageQuery,
+import type { HostProxy, HostSettings, HostSettingsWrite, HostRestartResult, ProxyTestResult, UsageQuery,
   Attachment, UploadLimit, CodexAccount, CodexAccountLoginStatus, CommandReply, FileContent, FileScope, ResolvedFile, HistoryEditAnchor, HistoryEditPreview, HistoryEditRequest, HostFeature, HostIdentity, HostInfo, HostStatus, ModelContext, ModelList, NativeSession,
   NewSessionRequest, PendingRequest, Preferences, ProfileCatalog, ProfileUsageReply, Provider, RequestAnswer, SendRequest, Session,
   HostDirectoryListing, HostFileListing, ProjectFileListing, ProjectTextFile, ProjectGitChanges, ProjectGitDiff, ProjectGitStage, ProjectShell, ProjectShellHandlers, ProjectShellStart, ProjectShellStream,
@@ -942,7 +942,8 @@ export class HttpBackend implements Backend {
       throw e;
     }
   }
-  saveHostSettings(v: HostSettingsWrite) { return this.call<HostSettings>('PUT', '/api/host-settings', defined({ revision: v.revision, proxy: v.proxy, allowOrigins: v.allowOrigins })); }
+  saveHostSettings(v: HostSettingsWrite) { return this.call<HostSettings>('PUT', '/api/host-settings', defined({ ...v })); }
+  restartHost(when: 'idle' | 'now', busy: string[]) { return this.call<HostRestartResult>('POST', '/api/host-settings/restart', { when, busy }); }
   async testHostProxy(v: HostProxy) { return (await this.call<{ results: ProxyTestResult[] }>('POST', '/api/host-settings/proxy-test', v)).results; }
 
   async uploadLimit(): Promise<UploadLimit | undefined> {

@@ -8,11 +8,12 @@ import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/components/lib/utils';
 import { useBackend } from '@/backend/backend';
-import type { HostSettings, ProxyTestResult } from '@/backend/types';
+import type { HostSettings, HostSettingsWrite, ProxyTestResult } from '@/backend/types';
 import { t } from '@/lib/i18n';
 import { ConfirmDialog, ErrorText, errorMessage } from '@/features/dialogs/common';
 import { GroupCard, InfoRow, Row } from '@/features/dialogs/SurfaceShell';
 import { UsageQueryGroup } from './UsageQueryGroup';
+import { HostRestartGroup, HostStartGroup } from './HostStartGroup';
 import { GroupTitle, SectionHeader, useReportDirty } from './parts';
 import { originList, proxyActive, proxyChanged, proxyDraft, proxyValues, usesSocks, type ProxyDraft } from './hostConfigState';
 
@@ -67,6 +68,8 @@ export function HostConfigSection({ mobile }: { mobile: boolean }) {
     } catch (e) { setError({ at: part, text: errorMessage(e) }); }
     finally { setBusy(''); }
   };
+  // Rethrows: the group that asked shows the error next to its control.
+  const saveNow = async (change: Omit<HostSettingsWrite, 'revision'>) => { setSettings(await backend.saveHostSettings({ revision: settings?.revision ?? '', ...change })); };
   const test = async () => {
     if (!proxy) return;
     setBusy('test'); setError(undefined); setResults(undefined);
@@ -80,6 +83,7 @@ export function HostConfigSection({ mobile }: { mobile: boolean }) {
   if (settings === undefined) return <div>{header}{error ? <ErrorText>{error.text}</ErrorText> : <div className="flex h-24 items-center justify-center"><Spinner className="size-4 text-foreground-subtle" /></div>}</div>;
   if (!settings || !proxy) return <div>{header}<p className="text-ui-sm text-foreground-subtle">{t('Update the host to view and change its configuration here.', '请升级宿主后在此查看和修改配置。')}</p></div>;
 
+  const editsStart = settings.editable && !!settings.restart;
   const locked = !settings.editable || !!busy;
   const values = proxyValues(proxy);
   const field = cn('w-72 font-mono max-sm:w-full', mobile && 'h-10 text-mobile-input-safe');
@@ -95,6 +99,8 @@ export function HostConfigSection({ mobile }: { mobile: boolean }) {
     <div>
       {header}
       {!settings.editable && <p className="mb-4 rounded-lg bg-surface px-3 py-2 text-ui-sm text-foreground-subtle">{t('Read-only: this host was started from a command line, not by the background service. Change its flags or environment instead.', '只读：此宿主由命令行启动，不是后台服务。请修改启动它的参数或环境变量。')}</p>}
+
+      <HostRestartGroup settings={settings} onSettings={setSettings} />
 
       <GroupTitle>{t('Network proxy', '网络代理')}</GroupTitle>
       <p className="mb-2 px-1 text-ui-sm text-foreground-subtle">{status}</p>
@@ -140,14 +146,16 @@ export function HostConfigSection({ mobile }: { mobile: boolean }) {
 
       <UsageQueryGroup />
 
+      {editsStart && <HostStartGroup settings={settings} mobile={mobile} save={saveNow} />}
+
       <GroupTitle>{t('Start settings', '启动参数')}</GroupTitle>
       <GroupCard>
         <InfoRow label={t('Listening on', '监听地址')} mono>{settings.listen.join(', ')}</InfoRow>
-        {settings.facts.map(f => <InfoRow key={f.key} label={factLabel(f.key)}>
+        {settings.facts.filter(f => !editsStart || f.key !== 'language' && f.key !== 'projectShell').map(f => <InfoRow key={f.key} label={factLabel(f.key)}>
           <span className={cn('[overflow-wrap:anywhere]', /[\\/]/.test(f.value) && 'font-mono text-ui-sm')}>{factValue(f.key, f.value)}</span>
           <span className="ml-2 whitespace-nowrap text-ui-xs text-foreground-subtlest">{sourceText(f.source)}</span>
         </InfoRow>)}
-        {settings.envNames.length > 0 && <InfoRow label={t('Other variables', '其他环境变量')} mono>{settings.envNames.join(', ')}</InfoRow>}
+        {!editsStart && settings.envNames.length > 0 && <InfoRow label={t('Other variables', '其他环境变量')} mono>{settings.envNames.join(', ')}</InfoRow>}
       </GroupCard>
 
       <ConfirmDialog open={confirm === 'proxy'} onOpenChange={o => { if (!o) setConfirm(''); }} title={t('Use this proxy?', '使用此代理？')}

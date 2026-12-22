@@ -82,6 +82,30 @@ func (c *Config) setProxy(p netproxy.Settings, foldCase bool) {
 	c.Env, c.EnvRemoved = env, slices.Compact(removed)
 }
 
+// EditEnv sets and removes service variables, as "service config --env" does.
+// The names are checked by the caller; they apply when the host restarts.
+func (c *Config) EditEnv(set map[string]string, remove []string) {
+	c.editEnv(set, remove, foldEnvCase())
+}
+
+func (c *Config) editEnv(set map[string]string, remove []string, foldCase bool) {
+	env := map[string]string{}
+	for k, v := range c.Env {
+		env[k] = v
+	}
+	removed := slices.Clone(c.EnvRemoved)
+	for _, k := range remove {
+		if deleteEnv(env, k, foldCase) {
+			removed = append(withoutKey(removed, k, foldCase), k)
+		}
+	}
+	for _, k := range sortedKeys(set) {
+		setEnv(env, k, set[k], foldCase)
+		removed = withoutKey(removed, k, foldCase)
+	}
+	c.Env, c.EnvRemoved = env, removed
+}
+
 // ApplyProxy brings the proxy variables of this process (and of the processes
 // it starts from now on) in line with the saved settings, and records them in
 // started, the settings the process runs with. Other variables wait for a restart.

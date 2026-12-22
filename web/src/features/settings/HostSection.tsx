@@ -74,7 +74,7 @@ export function HostSection({ mobile }: { mobile: boolean }) {
 
       <GroupTitle>{t('Host', '宿主')}</GroupTitle>
       <GroupCard>
-        {info?.restartPending && <Row label={t('Restart pending', '等待重启')} description={t('An update is installed and applies when the host restarts.', '更新已安装，宿主重启后生效。')} />}
+        {info?.restartPending && <Row label={t('Restart pending', '等待重启')} description={t('The host restarts once no session is busy; installed updates and saved settings then apply.', '没有忙碌的会话时宿主会自动重启，已安装的更新和保存的设置随之生效。')} />}
         <button type="button" onClick={() => useApp.getState().open({ type: 'status' })}
           className="flex w-full items-center gap-2 border-t border-border/60 px-4 py-3 text-left text-ui-base first:border-t-0 hover:bg-surface-hover">
           <Activity className="size-4 text-foreground-subtle" />

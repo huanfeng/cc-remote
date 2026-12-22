@@ -82,12 +82,15 @@ func (s *Server) restart(w http.ResponseWriter, r *http.Request) {
 		When string `json:"when"`
 	}
 	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req)
-	busy := s.busySessions()
+	s.requestRestart(w, req.When, s.busySessions())
+}
+
+func (s *Server) requestRestart(w http.ResponseWriter, when string, busy []string) {
 	s.mu.Lock()
 	already := s.restartPending
 	s.restartPending = true
 	s.mu.Unlock()
-	if req.When == "now" || len(busy) == 0 {
+	if when == "now" || len(busy) == 0 {
 		respond(w, 202, map[string]any{"status": "restarting", "busy": busy})
 		if f, ok := w.(http.Flusher); ok {
 			f.Flush()
@@ -111,7 +114,7 @@ func (s *Server) restart(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if len(s.busySessions()) == 0 {
-				log.Printf("All sessions idle; restarting for the update")
+				log.Printf("All sessions idle; restarting")
 				s.cfg.Restart()
 				return
 			}

@@ -117,8 +117,11 @@ func restartSettings(started, c *service.Config, lang i18n.Lang) []string {
 	if c.CodexHome != started.CodexHome {
 		names = append(names, "codex-home")
 	}
-	if l := effectiveLanguage(c); l != "" && l != string(lang) {
+	if l := effectiveLanguage(c); l != "" && l != string(lang) || l == "" && started.Language != "" {
 		names = append(names, "lang")
+	}
+	if c.DisableProjectShell != started.DisableProjectShell {
+		names = append(names, "project-shell")
 	}
 	if !maps.Equal(c.Env, started.Env) {
 		names = append(names, "env")

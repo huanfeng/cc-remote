@@ -29,6 +29,9 @@ type Config struct {
 	// AllowOrigins are standalone web frontends allowed to use the host
 	// (--allow-origin, normalized), besides CC_REMOTE_ALLOW_ORIGINS.
 	AllowOrigins []string `json:"allowOrigins,omitempty"`
+	// DisableProjectShell turns project terminals and "ccr run" off. The host's
+	// own CC_REMOTE_PROJECT_SHELL=0 or --project-shell=false does so regardless.
+	DisableProjectShell bool `json:"disableProjectShell,omitempty"`
 	// Env is added to the host's environment (proxy variables captured at
 	// install, plus --env). It stays non-nil once configured so a reinstall
 	// keeps it instead of capturing again (hence no omitempty: "{}" means

@@ -272,6 +272,11 @@ func runHost(argv []string) error {
 			projectShell = *opts.projectShell
 		}
 	})
+	// Turned off on the host itself: the saved setting cannot turn it on.
+	shellLocked := !projectShell
+	if started != nil && started.DisableProjectShell {
+		projectShell = false
+	}
 	if *opts.lang != "" {
 		l, ok := i18n.Parse(*opts.lang)
 		if !ok {
@@ -493,7 +498,7 @@ func runHost(argv []string) error {
 	}
 	var hostSettings server.HostSettingsStore
 	if *opts.serviceManager != "" && started != nil {
-		hostSettings = savedSettings{absData, started}
+		hostSettings = savedSettings{dataDir: absData, started: started, shellLocked: shellLocked}
 	}
 	facts := hostFacts(fs, opts, started, absData, configDir, codexHome, projectShell)
 	app := server.New(st, server.Config{HostSettings: hostSettings, HostFacts: facts, DisableProjectShell: !projectShell, CCSwitchDBPath: *opts.ccSwitchDB, UploadDir: filepath.Join(absData, "uploads"), Token: token, ClaudeExecutable: claudeBin, TitleGenerator: claude.GenerateTitle, CodexExecutable: *opts.codexBin, AgyExecutable: *opts.agyBin, CodexConfigDir: codexHome, HostExecutable: hostExe, Cwd: cwd, ClaudeConfigDir: configDir, ClaudeConfigEnv: configEnv, Language: i18n.Current(), AllowOrigins: origins, BridgeURL: "http://" + bridgeListener.Addr().String() + "/api/bridge/request", AttachCommand: attachCommand, Assets: webui.Files(), DataDir: absData, Listen: strings.Join(bound, ","), Version: version, LogFile: *opts.logFile, StartedAt: time.Now(), Shutdown: stop, Restart: restart, Reload: reload})
