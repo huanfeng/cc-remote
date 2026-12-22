@@ -36,6 +36,10 @@ func TestFromEnvironmentFollowsChanges(t *testing.T) {
 	if via() != "socks5://127.0.0.1:1" {
 		t.Fatal(via())
 	}
+	t.Setenv("ALL_PROXY", "socks://127.0.0.1:3")
+	if via() != "socks5://127.0.0.1:3" {
+		t.Fatal(via())
+	}
 	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:2")
 	if via() != "http://127.0.0.1:2" {
 		t.Fatal(via())
@@ -54,6 +58,9 @@ func TestNormalize(t *testing.T) {
 	got, err := Settings{HTTPS: " 127.0.0.1:7890 ", HTTP: "socks5://h:1/", No: "10.0.0.0/8 ; localhost"}.Normalize(i18n.EN)
 	if err != nil || got.HTTPS != "http://127.0.0.1:7890" || got.HTTP != "socks5://h:1" || got.No != "10.0.0.0/8,localhost,127.0.0.1,::1" {
 		t.Fatalf("%+v %v", got, err)
+	}
+	if got, err = (Settings{All: "socks://h:1"}).Normalize(i18n.EN); err != nil || got.All != "socks5://h:1" {
+		t.Fatalf("socks: %+v %v", got, err)
 	}
 	if got, err = (Settings{}).Normalize(i18n.EN); err != nil || got != (Settings{}) {
 		t.Fatalf("empty: %+v %v", got, err)

@@ -54,7 +54,8 @@ func (s Settings) Key() string {
 	return strings.Join([]string{s.HTTPS, s.HTTP, s.All, s.No}, "\n")
 }
 
-// For returns the proxy for u (nil: direct). Loopback is always direct.
+// For returns the proxy for u (nil: direct). Loopback is always direct. Desktop
+// settings write socks:// for what net/http knows as socks5://.
 func (s Settings) For(u *url.URL) (*url.URL, error) {
 	c := httpproxy.Config{HTTPSProxy: s.HTTPS, HTTPProxy: s.HTTP, NoProxy: s.No}
 	if c.HTTPSProxy == "" {
@@ -63,7 +64,11 @@ func (s Settings) For(u *url.URL) (*url.URL, error) {
 	if c.HTTPProxy == "" {
 		c.HTTPProxy = s.All
 	}
-	return c.ProxyFunc()(u)
+	p, err := c.ProxyFunc()(u)
+	if p != nil && p.Scheme == "socks" {
+		p.Scheme = "socks5"
+	}
+	return p, err
 }
 
 // FromEnvironment is an http.Transport Proxy function that follows changes.
@@ -122,6 +127,9 @@ func normalizeAddress(l i18n.Lang, v string) (string, error) {
 	// The value may hold a password: errors never repeat it.
 	if err != nil || len(v) > 2048 || u.Hostname() == "" || strings.Trim(u.Path, "/") != "" || u.RawQuery != "" || u.Fragment != "" {
 		return "", l.Errorf("Invalid proxy address; expected something like http://127.0.0.1:7890", "代理地址无效，应类似 http://127.0.0.1:7890")
+	}
+	if u.Scheme == "socks" {
+		u.Scheme = "socks5"
 	}
 	switch u.Scheme {
 	case "http", "https", "socks5", "socks5h":
