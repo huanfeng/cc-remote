@@ -238,3 +238,10 @@ func TestServiceEnvForAndRendering(t *testing.T) {
 		}
 	}
 }
+
+func TestEnvSummaryHidesProxyPasswords(t *testing.T) {
+	got := EnvSummary(map[string]string{"HTTPS_PROXY": "me:s3cret@127.0.0.1:7890", "http_proxy": "http://me:s3cret@h:1", "NO_PROXY": "localhost,.lan"})
+	if strings.Contains(got, "s3cret") || !strings.Contains(got, "NO_PROXY=localhost,.lan") {
+		t.Fatal(got)
+	}
+}

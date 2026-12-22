@@ -3,12 +3,12 @@ package service
 import (
 	"fmt"
 	"io"
-	"net/url"
 	"runtime"
 	"slices"
 	"strings"
 
 	"cc-remote/internal/i18n"
+	"cc-remote/internal/netproxy"
 )
 
 // proxyEnvNames are captured automatically from the installing process. Only
@@ -106,8 +106,8 @@ func envDisplay(key, value string) string {
 	if !isProxyEnv(key) {
 		return key + "=****"
 	}
-	if u, err := url.Parse(value); err == nil && u.User != nil {
-		value = u.Redacted()
+	if !strings.EqualFold(key, "NO_PROXY") {
+		value = netproxy.RedactAddress(value)
 	}
 	return key + "=" + value
 }

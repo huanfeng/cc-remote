@@ -132,16 +132,41 @@ func normalizeAddress(l i18n.Lang, v string) (string, error) {
 	return u.String(), nil
 }
 
+// parseAddress reads a proxy address the way it is used: without a scheme it is
+// http. Parsed as is, "me:secret@h:1" is a URL of scheme "me" without a user.
+func parseAddress(v string) (*url.URL, bool) {
+	v = strings.TrimSpace(v)
+	if !strings.Contains(v, "://") {
+		v = "http://" + v
+	}
+	u, err := url.Parse(v)
+	// An @ outside the user part: a password with a bare "/", "?" or "#" in it.
+	if err != nil || u.Hostname() == "" || u.User == nil && strings.Contains(v, "@") {
+		return nil, false
+	}
+	return u, true
+}
+
+// RedactAddress hides the password of one proxy address; what cannot be read
+// is not shown at all.
+func RedactAddress(v string) string {
+	if strings.TrimSpace(v) == "" {
+		return v
+	}
+	u, ok := parseAddress(v)
+	switch {
+	case !ok:
+		return "(invalid)"
+	case u.User != nil:
+		return u.Redacted()
+	}
+	return v
+}
+
 // Redacted hides passwords as "xxxxx" (url.URL.Redacted).
 func (s Settings) Redacted() Settings {
 	for _, p := range []*string{&s.HTTPS, &s.HTTP, &s.All} {
-		if u, err := url.Parse(*p); err == nil {
-			if u.User != nil {
-				*p = u.Redacted()
-			}
-		} else {
-			*p = "(invalid)"
-		}
+		*p = RedactAddress(*p)
 	}
 	return s
 }
@@ -150,8 +175,8 @@ func (s Settings) Redacted() Settings {
 // Redacted. A password only returns to the server and user it was saved for.
 func (s Settings) WithPasswords(l i18n.Lang, saved Settings) (Settings, error) {
 	for _, p := range []*string{&s.HTTPS, &s.HTTP, &s.All} {
-		u, err := url.Parse(strings.TrimSpace(*p))
-		if err != nil || u.User == nil {
+		u, ok := parseAddress(*p)
+		if !ok || u.User == nil {
 			continue
 		}
 		if pw, _ := u.User.Password(); pw != "xxxxx" {
@@ -159,8 +184,8 @@ func (s Settings) WithPasswords(l i18n.Lang, saved Settings) (Settings, error) {
 		}
 		found := false
 		for _, old := range []string{saved.HTTPS, saved.HTTP, saved.All} {
-			o, err := url.Parse(old)
-			if err != nil || o.User == nil || o.Scheme != u.Scheme || !strings.EqualFold(o.Host, u.Host) || o.User.Username() != u.User.Username() {
+			o, ok := parseAddress(old)
+			if !ok || o.User == nil || o.Scheme != u.Scheme || !strings.EqualFold(o.Host, u.Host) || o.User.Username() != u.User.Username() {
 				continue
 			}
 			*p, found = old, true

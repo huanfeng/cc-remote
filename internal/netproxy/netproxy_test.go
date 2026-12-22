@@ -85,3 +85,26 @@ func TestPasswordsReturnOnlyToTheirServer(t *testing.T) {
 		}
 	}
 }
+
+func TestRedactAddress(t *testing.T) {
+	for v, want := range map[string]string{
+		"":                         "",
+		"127.0.0.1:7890":           "127.0.0.1:7890",
+		"http://h:1":               "http://h:1",
+		"me:s3cret@127.0.0.1:7890": "http://me:xxxxx@127.0.0.1:7890",
+		"socks5://me:s3cret@h:1":   "socks5://me:xxxxx@h:1",
+		"http://me:12/s3cret@h:1":  "(invalid)",
+		"me:s3cret/x@h:1":          "(invalid)",
+		"http://me:s3cret@h:bad":   "(invalid)",
+	} {
+		if got := RedactAddress(v); got != want {
+			t.Errorf("%q: %q, want %q", v, got, want)
+		}
+	}
+	// From the environment, without a scheme: the hidden password still finds its way back.
+	saved := Settings{HTTPS: "me:s3cret@127.0.0.1:7890"}
+	got, err := saved.Redacted().WithPasswords(i18n.EN, saved)
+	if err != nil || got.HTTPS != saved.HTTPS {
+		t.Fatalf("%+v %v", got, err)
+	}
+}
