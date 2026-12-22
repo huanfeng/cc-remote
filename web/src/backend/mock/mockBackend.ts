@@ -4,7 +4,7 @@
 // terminal is a small fake TUI that echoes and answers.
 import { nanoid } from 'nanoid';
 import { BackendError, type Backend, type ClaudeSettings, type StatuslineOptions, type StatuslineSettings, type StatuslineStyle, type TranscriptUpdate, type Unsubscribe, type UploadOptions } from '../backend';
-import type {
+import type { HostProxy, HostSettings, HostSettingsWrite, ProxyTestResult,
   Attachment, FileContent, ModelContext, NewSessionRequest, PendingRequest, Preferences, Provider, RequestAnswer, SendRequest,
   HostDirectoryListing, HostFileListing, ProjectFileListing, ProjectTextFile, ProjectGitChanges, ProjectGitDiff, ProjectGitStage, ProjectShell, ProjectShellStream,
   Session, SessionEvent, SessionForkReply, SessionForkRequest, SessionPatch, TerminalHandlers, TerminalStream, UsageReply, ProfileUsageReply,
@@ -747,6 +747,32 @@ export class MockBackend implements Backend {
     if (dangerousPermission(v.permissionMode, 'claude') && !v.confirmDangerous) throw new BackendError('危险权限模式需要确认。', 400, 'confirm-dangerous');
     this.claude = { ...this.claude, model: v.model, effortLevel: v.effortLevel, permissionMode: v.permissionMode, revision: `r${Number(v.revision.slice(1)) + 1}` };
     return clone(this.claude);
+  }
+  private hostSettingsValue: HostSettings = {
+    editable: true, revision: '1', proxy: { https: 'http://127.0.0.1:7890', http: 'http://127.0.0.1:7890', all: '', no: 'localhost,127.0.0.1,::1', source: 'service', claudeOverrides: [] },
+    allowOrigins: ['https://ccr.example.com'], envOrigins: [], envNames: [], listen: ['127.0.0.1:8787'],
+    facts: [
+      { key: 'dataDir', value: '/home/me/.config/cc-remote', source: 'service' }, { key: 'claude', value: '/home/me/.local/bin/claude', source: 'service' },
+      { key: 'claudeConfigDir', value: '/home/me/.claude', source: 'default' }, { key: 'codex', value: '/home/me/.local/bin/codex', source: 'default' },
+      { key: 'codexHome', value: '/home/me/.codex', source: 'default' }, { key: 'language', value: 'zh', source: 'default' },
+      { key: 'projectShell', value: 'on', source: 'default' }, { key: 'allowInsecureRemote', value: 'off', source: 'default' },
+    ],
+  };
+  async hostSettings() { await latency(); return clone(this.hostSettingsValue); }
+  async saveHostSettings(v: HostSettingsWrite) {
+    await latency();
+    const old = this.hostSettingsValue;
+    if (v.revision !== old.revision) throw new BackendError('宿主配置已在别处修改，请刷新后重试', 409);
+    this.hostSettingsValue = { ...old, revision: String(Number(old.revision) + 1), allowOrigins: v.allowOrigins ?? old.allowOrigins,
+      proxy: v.proxy ? { ...old.proxy, ...v.proxy, source: v.proxy.https || v.proxy.http || v.proxy.all ? 'service' : 'none' } : old.proxy };
+    return clone(this.hostSettingsValue);
+  }
+  async testHostProxy(v: HostProxy): Promise<ProxyTestResult[]> {
+    await latency();
+    const proxied = !!(v.https || v.all);
+    return [{ id: 'anthropic', name: 'Anthropic', ok: proxied, proxied, latencyMs: 182, ...(proxied ? { status: 401 } : { error: '连接超时' }) },
+      { id: 'openai', name: 'OpenAI', ok: proxied, proxied, latencyMs: 240, ...(proxied ? { status: 401 } : { error: '连接超时' }) },
+      { id: 'github', name: 'GitHub', ok: true, proxied, latencyMs: 96, status: 200 }];
   }
   private uploadLimitMiB = 20;
   async uploadLimit() { return { limitMiB: this.uploadLimitMiB, maxMiB: 256 }; }

@@ -17,6 +17,7 @@ import (
 
 	"cc-remote/internal/claude"
 	"cc-remote/internal/i18n"
+	"cc-remote/internal/netproxy"
 	"cc-remote/internal/store"
 )
 
@@ -37,6 +38,7 @@ const (
 
 // usageClient follows no redirects: the login token goes to the configured address only.
 var usageClient = &http.Client{
+	Transport:     netproxy.Transport(),
 	Timeout:       usageTimeout,
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }

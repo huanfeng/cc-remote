@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"cc-remote/internal/i18n"
+	"cc-remote/internal/netproxy"
 )
 
 // DefaultRepo is the GitHub repository releases are fetched from; the
@@ -82,7 +83,7 @@ func pickSource(ctx context.Context, repo string) source {
 // newHTTPClient bounds connecting and waiting for response headers; the body
 // transfer is bounded by the caller's context (see downloadTimeout).
 func newHTTPClient() *http.Client {
-	t := http.DefaultTransport.(*http.Transport).Clone()
+	t := netproxy.Transport()
 	t.DialContext = (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext
 	t.TLSHandshakeTimeout = 30 * time.Second
 	t.ResponseHeaderTimeout = 30 * time.Second

@@ -17,18 +17,25 @@ type unavailableProfile struct {
 	Reason string `json:"reason"`
 }
 
+// ccSwitchPath is where CC-Switch keeps its database unless told otherwise.
+func ccSwitchPath() string {
+	if path := os.Getenv("CC_REMOTE_CC_SWITCH_DB"); path != "" {
+		return path
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, ".cc-switch", "cc-switch.db")
+}
+
 func (s *Server) ccSwitchProfiles() (profileFile, error) {
 	f := profileFile{Version: 1, Source: "cc-switch", DefaultProfiles: map[string]string{}, Profiles: []supplierProfile{}, Unavailable: []unavailableProfile{}}
 	path := s.cfg.CCSwitchDBPath
 	if path == "" {
-		path = os.Getenv("CC_REMOTE_CC_SWITCH_DB")
-	}
-	if path == "" {
-		home, e := os.UserHomeDir()
-		if e != nil {
+		if path = ccSwitchPath(); path == "" {
 			return f, errors.New("无法确定 CC-Switch 数据目录")
 		}
-		path = filepath.Join(home, ".cc-switch", "cc-switch.db")
 	}
 	info, err := os.Stat(path)
 	if os.IsNotExist(err) {

@@ -62,6 +62,10 @@ location / {
 - 公共实例 `https://huanfeng.github.io` 与该账号其它仓库的 Pages 同源；介意的话请部署到自己的域名，见 [standalone.md](standalone.md#公共实例github-pages)。
 - 通过入口（文本地址）添加的宿主，令牌发往入口解析出的地址：能改动入口的人就能把令牌引向自己的服务器。自动切换只接受端口变化，主机名或协议变化需要重新添加宿主确认；入口请只用自己控制的服务，见 [standalone.md](standalone.md#安全入口决定令牌发往哪里)。
 
+## 网页可修改的宿主配置
+
+持有访问令牌的人可以在网页上修改宿主的网络代理和允许的网页前端（`PUT /api/host-settings`）。每次修改都写入宿主日志（密码打码）。接口不返回访问令牌、代理密码或其它服务环境变量的值；监听地址不能在网页修改。
+
 ## 仅限本机的接口
 
 - `POST /api/admin/shutdown`（`service stop` 使用）必须来自回环地址、携带令牌，且不得带 `Forwarded`、`X-Forwarded-For`、`X-Forwarded-Host`、`X-Real-IP` 等代理头，因此经本机反向代理转发的远程请求也会被拒绝。

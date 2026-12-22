@@ -22,6 +22,7 @@ import (
 	"cc-remote/internal/codex"
 	"cc-remote/internal/i18n"
 	"cc-remote/internal/jsonedit"
+	"cc-remote/internal/netproxy"
 	"cc-remote/internal/prefs"
 	"cc-remote/internal/store"
 )
@@ -420,6 +421,7 @@ const modelsAPITimeout = 5 * time.Second
 
 // modelsClient never follows redirects, so credentials are only sent to the configured host.
 var modelsClient = &http.Client{
+	Transport:     netproxy.Transport(),
 	Timeout:       modelsAPITimeout,
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }

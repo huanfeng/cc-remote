@@ -30,7 +30,7 @@ export type Surface =
   | { type: 'session-search'; id: string; native?: Provider }
   | null;
 
-export type SettingsSection = 'claude' | 'codex' | 'agy' | 'suppliers' | 'defaults' | 'oauth' | 'host' | 'browser' | 'computer' | 'about';
+export type SettingsSection = 'claude' | 'codex' | 'agy' | 'suppliers' | 'defaults' | 'oauth' | 'host' | 'hostConfig' | 'browser' | 'computer' | 'about';
 export type SidebarTab = 'sessions' | 'history';
 
 interface AppState {

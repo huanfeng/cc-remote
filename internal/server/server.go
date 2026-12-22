@@ -69,6 +69,10 @@ type Config struct {
 	// addresses) and names the ones that need a restart; nil when not run as
 	// a service.
 	Reload func() (ReloadResult, error)
+	// HostSettings is the saved part of the start settings the web page edits;
+	// nil when not run as a service. HostFacts describes the others.
+	HostSettings HostSettingsStore
+	HostFacts    []HostFact
 }
 
 // execution is a busy period of a managed session (see runtime.go).
@@ -231,6 +235,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/admin/shutdown", s.shutdown)
 	mux.HandleFunc("POST /api/admin/restart", s.restart)
 	mux.HandleFunc("POST /api/admin/reload", s.reload)
+	mux.HandleFunc("GET /api/host-settings", s.hostSettingsAPI)
+	mux.HandleFunc("PUT /api/host-settings", s.hostSettingsAPI)
+	mux.HandleFunc("POST /api/host-settings/proxy-test", s.proxyTestAPI)
 	mux.HandleFunc("GET /api/statusline", s.statuslineAPI)
 	mux.HandleFunc("PUT /api/statusline", s.statuslineAPI)
 	mux.HandleFunc("DELETE /api/statusline", s.statuslineAPI)

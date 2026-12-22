@@ -45,7 +45,7 @@ func applyServiceConfig(o *hostOptions, c *service.Config) {
 }
 
 // reloadSettings applies a changed service.json to the running host: listen
-// addresses take effect now; the other settings it reports need a restart.
+// addresses and the proxy take effect now; the other settings it reports need a restart.
 func reloadSettings(dataDir string, started *service.Config, lang i18n.Lang, ls *listenerSet) (server.ReloadResult, error) {
 	c, err := service.LoadConfig(dataDir)
 	if err != nil {
@@ -54,7 +54,6 @@ func reloadSettings(dataDir string, started *service.Config, lang i18n.Lang, ls 
 	if c == nil {
 		return server.ReloadResult{}, errors.New(i18n.T("service.json not found in the data directory", "数据目录中找不到 service.json"))
 	}
-	restart := restartSettings(started, c, lang)
 	// Web frontends apply at once, like listen addresses; CC_REMOTE_ALLOW_ORIGINS
 	// is the environment the host started with (env changes need a restart).
 	origins, err := listen.Origins(append([]string{os.Getenv("CC_REMOTE_ALLOW_ORIGINS")}, c.AllowOrigins...))
@@ -73,11 +72,16 @@ func reloadSettings(dataDir string, started *service.Config, lang i18n.Lang, ls 
 		return server.ReloadResult{}, err
 	}
 	bound, err := ls.apply(addrs)
-	if errors.Is(err, errListenRestart) {
-		return server.ReloadResult{Listen: ls.bound(), Restart: append(restart, "listen"), AllowOrigins: origins}, nil
+	if err != nil && !errors.Is(err, errListenRestart) {
+		return server.ReloadResult{Listen: ls.bound()}, err // the caller restores the old service.json
 	}
+	// New requests and processes take a changed proxy right away.
+	if started != nil {
+		service.ApplyProxy(started, c)
+	}
+	restart := restartSettings(started, c, lang)
 	if err != nil {
-		return server.ReloadResult{Listen: ls.bound()}, err
+		return server.ReloadResult{Listen: ls.bound(), Restart: append(restart, "listen"), AllowOrigins: origins}, nil
 	}
 	if added != "" {
 		log.Printf("No loopback listen address configured; also listening on %s for local tools", added)

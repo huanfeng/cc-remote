@@ -712,4 +712,20 @@ export interface ProjectShellHandlers {
   onState(state: 'connecting' | 'exited' | 'unavailable' | 'failed', detail?: string, opts?: { retry?: boolean }): void;
 }
 
+/** Proxy variables of the host; passwords come back as "xxxxx" and are kept when sent unchanged. */
+export interface HostProxy { https: string; http: string; all: string; no: string }
+export interface HostSettings {
+  /** False: the host was started by hand and its command line decides. */
+  editable: boolean;
+  revision?: string;
+  proxy: HostProxy & { source: 'service' | 'environment' | 'none'; claudeOverrides: string[] };
+  allowOrigins: string[];
+  envOrigins: string[];
+  envNames: string[];
+  listen: string[];
+  facts: { key: string; value: string; source: string }[];
+}
+export interface HostSettingsWrite { revision: string; proxy?: HostProxy; allowOrigins?: string[] }
+export interface ProxyTestResult { id: string; name: string; ok: boolean; proxied: boolean; status?: number; latencyMs: number; error?: string }
+
 export interface UploadLimit { limitMiB: number; maxMiB: number }

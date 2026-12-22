@@ -10,7 +10,7 @@ import type {
 } from '../backend.ts';
 import { BackendError } from '../errors.ts';
 import type { SupplierConfigs, SupplierConfigWrite, SupplierProbe, SupplierProbeResult } from '../supplierConfig.ts';
-import type {
+import type { HostProxy, HostSettings, HostSettingsWrite, ProxyTestResult,
   Attachment, UploadLimit, CodexAccount, CodexAccountLoginStatus, CommandReply, FileContent, FileScope, ResolvedFile, HistoryEditAnchor, HistoryEditPreview, HistoryEditRequest, HostFeature, HostIdentity, HostInfo, HostStatus, ModelContext, ModelList, NativeSession,
   NewSessionRequest, PendingRequest, Preferences, ProfileCatalog, ProfileUsageReply, Provider, RequestAnswer, SendRequest, Session,
   HostDirectoryListing, HostFileListing, ProjectFileListing, ProjectTextFile, ProjectGitChanges, ProjectGitDiff, ProjectGitStage, ProjectShell, ProjectShellHandlers, ProjectShellStart, ProjectShellStream,
@@ -932,6 +932,18 @@ export class HttpBackend implements Backend {
     const { model, effortLevel, permissionMode, revision, confirmDangerous, document, editDocument } = v;
     return withPath(await this.call<ClaudeSettings>('PUT', '/api/claude/settings', defined({ model, effortLevel, permissionMode, revision, confirmDangerous, document, editDocument })));
   }
+
+  async hostSettings(): Promise<HostSettings | undefined> {
+    try {
+      const v = await this.get<HostSettings>('/api/host-settings');
+      return v?.proxy ? v : undefined;
+    } catch (e) {
+      if (e instanceof SyntaxError || e instanceof BackendError && [404, 405, 501].includes(e.status)) return undefined;
+      throw e;
+    }
+  }
+  saveHostSettings(v: HostSettingsWrite) { return this.call<HostSettings>('PUT', '/api/host-settings', defined({ revision: v.revision, proxy: v.proxy, allowOrigins: v.allowOrigins })); }
+  async testHostProxy(v: HostProxy) { return (await this.call<{ results: ProxyTestResult[] }>('POST', '/api/host-settings/proxy-test', v)).results; }
 
   async uploadLimit(): Promise<UploadLimit | undefined> {
     try {

@@ -14,6 +14,7 @@ import (
 	"cc-remote/internal/claude"
 	"cc-remote/internal/codex"
 	"cc-remote/internal/i18n"
+	"cc-remote/internal/netproxy"
 	"cc-remote/internal/store"
 )
 
@@ -141,6 +142,8 @@ func (s *Server) runtimeLocked(x store.Session) *sessionRuntime {
 		}{opts.ProfileEnv, opts.ConfigOverrides})
 		key.profile += tokenFingerprint(string(resolved), profileErr)
 	}
+	// So does a changed proxy: a process keeps the environment it started with.
+	key.profile += tokenFingerprint(netproxy.Current().Key(), nil)
 	if rt := s.procs[x.ID]; rt != nil {
 		if engine.Caps(x.Provider).LiveConfigure && rt.key.claudeID == key.claudeID && rt.key.permissionMode == key.permissionMode && rt.key.profile == key.profile {
 			if proc, ok := rt.proc.(engine.Configurer); ok {
