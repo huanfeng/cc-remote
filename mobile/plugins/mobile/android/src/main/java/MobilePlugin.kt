@@ -76,7 +76,7 @@ class MobilePlugin(private val activity: Activity) : Plugin(activity) {
 
     override fun load(webView: WebView) {
         notificationWebView = webView
-        activity.intent?.let(::onNewIntent)
+        activity.intent?.let { openNotification(it, launch = true) }
         val owner = activity as? AppCompatActivity ?: return
         owner.onBackPressedDispatcher.addCallback(owner, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -87,8 +87,10 @@ class MobilePlugin(private val activity: Activity) : Plugin(activity) {
         })
     }
 
-    override fun onNewIntent(intent: Intent) {
-        val target = notifications.takeTarget(intent) ?: return
+    override fun onNewIntent(intent: Intent) = openNotification(intent, launch = false)
+
+    private fun openNotification(intent: Intent, launch: Boolean) {
+        val target = notifications.takeTarget(intent, launch) ?: return
         notificationTarget.set(target)
         notificationWebView?.let { webView ->
             webView.post { webView.evaluateJavascript("window.dispatchEvent(new Event('mobile-notification-click'))", null) }

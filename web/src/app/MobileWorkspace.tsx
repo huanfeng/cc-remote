@@ -15,6 +15,9 @@ import { dismissMobileNotification, subscribeMobileNotifications } from '@/platf
 import { parseHash, selectionHash } from '@/store/app';
 import { t } from '@/lib/i18n';
 
+/** What a host's page read when it opened: its page is reloaded when the user (or a moved address) changes any of it. */
+const signatureOf = (h: HostEntry) => JSON.stringify([h.url, h.token, h.addrs, h.lan, h.alias, h.tint, h.emblem]);
+
 export function MobileWorkspace() {
   const [list, setList] = useState(loadHosts);
   const [active, setActive] = useState(() => list.hosts.find(h => h.id === list.current)?.id || list.hosts[0]?.id || '');
@@ -28,7 +31,7 @@ export function MobileWorkspace() {
   const pendingRoutes = useRef(new Map<string, string>());
   const visible = useRef({ active, panel, form, removing });
   const lastViewed = useRef<{ hostId: string; sessionId: string } | undefined>(undefined);
-  const signatures = useRef(new Map(list.hosts.map(h => [h.id, JSON.stringify([h.url, h.token, h.addrs, h.lan])])));
+  const signatures = useRef(new Map(list.hosts.map(h => [h.id, signatureOf(h)])));
   const updateAvailable = useMobileUpdate(state => state.status?.phase === 'available' || state.status?.phase === 'ready');
   const [hidden, setHidden] = useHiddenAddresses();
   const viewedSession = useCallback(() => {
@@ -53,7 +56,7 @@ export function MobileWorkspace() {
     const sync = () => {
       const next = loadHosts();
       for (const host of next.hosts) {
-        const signature = JSON.stringify([host.url, host.token, host.addrs, host.lan]);
+        const signature = signatureOf(host);
         if (signatures.current.has(host.id) && signatures.current.get(host.id) !== signature) {
           frames.current.get(host.id)?.contentWindow?.__CC_MOBILE_FLUSH__?.();
           setRevisions(r => ({ ...r, [host.id]: (r[host.id] || 0) + 1 }));
@@ -76,6 +79,14 @@ export function MobileWorkspace() {
       }
       setActive(id); setForm(undefined); setPanel(undefined); sync();
     };
+    // A page asks for this by itself (its host's address changed), also from the background: what is on screen stays.
+    const reload = (event: Event) => {
+      const id = (event as CustomEvent<string>).detail;
+      const frame = frames.current.get(id);
+      if (!frame) return;
+      frame.contentWindow?.__CC_MOBILE_FLUSH__?.();
+      setRevisions(r => ({ ...r, [id]: (r[id] || 0) + 1 }));
+    };
     const failure = (event: Event) => setError(String((event as CustomEvent).detail));
     const openServers = () => setPanel('servers');
     const openAppSettings = () => setPanel('settings');
@@ -91,6 +102,7 @@ export function MobileWorkspace() {
     };
     window.addEventListener('mobile-hosts', sync);
     window.addEventListener('mobile-select', select);
+    window.addEventListener('mobile-reload', reload);
     window.addEventListener('mobile-error', failure);
     window.addEventListener('mobile-open-servers', openServers);
     window.addEventListener('mobile-open-app-settings', openAppSettings);
@@ -98,6 +110,7 @@ export function MobileWorkspace() {
     return () => {
       window.removeEventListener('mobile-hosts', sync);
       window.removeEventListener('mobile-select', select);
+      window.removeEventListener('mobile-reload', reload);
       window.removeEventListener('mobile-error', failure);
       window.removeEventListener('mobile-open-servers', openServers);
       window.removeEventListener('mobile-open-app-settings', openAppSettings);

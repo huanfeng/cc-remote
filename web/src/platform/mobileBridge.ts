@@ -5,7 +5,10 @@ import { MOBILE, MOBILE_HOST } from './runtime';
 export interface MobileBridge {
   hosts: string;
   saveHosts(value: string): void;
+  /** Brings a host to the front: only for what the user asked for. */
   select(id: string, reload?: boolean, hash?: string): void;
+  /** Reloads a host's page where it is, in front or in the background. */
+  reload(id: string): void;
   openServerManager(): void;
   openAppSettings(): void;
   fetch(input: string, init?: RequestInit, owner?: string): Promise<Response>;
@@ -43,6 +46,7 @@ export async function installMobileBridge() {
         for (const frame of document.querySelectorAll('iframe')) frame.contentWindow?.dispatchEvent(new Event('mobile-hosts'));
       },
       select(id, reload = false, hash = '') { window.dispatchEvent(new CustomEvent('mobile-select', { detail: { id, reload, hash } })); },
+      reload(id) { window.dispatchEvent(new CustomEvent('mobile-reload', { detail: id })); },
       openServerManager() { window.dispatchEvent(new Event('mobile-open-servers')); },
       openAppSettings() { window.dispatchEvent(new Event('mobile-open-app-settings')); },
       async fetch(input, init, owner = 'shell') {

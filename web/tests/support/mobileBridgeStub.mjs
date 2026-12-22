@@ -1,1 +1,1 @@
-export const mobileBridge = () => undefined;
+export const mobileBridge = () => globalThis.__bridge;

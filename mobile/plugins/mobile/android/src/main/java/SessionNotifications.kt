@@ -85,6 +85,7 @@ internal class SessionNotifications(private val activity: Activity) {
         }
         val intent = Intent(activity, activity.javaClass).setAction(openAction).setData(uri)
             .putExtra("notificationNonce", nonce)
+            .putExtra("notificationId", UUID.randomUUID().toString())
         val click = PendingIntent.getActivity(activity, 0, intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
@@ -108,13 +109,20 @@ internal class SessionNotifications(private val activity: Activity) {
         manager.cancel(targetUri(target).toString(), 0)
     }
 
-    fun takeTarget(intent: Intent): NotificationTarget? {
+    /** launch: the intent the activity was created with. After the process was killed in the background, Android
+     * creates the activity again with that same intent, extras included: only the first time is it a click. */
+    fun takeTarget(intent: Intent, launch: Boolean): NotificationTarget? {
         if (intent.action != openAction) return null
         val nonce = prefs.getString("nonce", null) ?: return null
         if (intent.getStringExtra("notificationNonce") != nonce) return null
         val path = intent.data?.pathSegments ?: return null
         if (path.size != 2) return null
         intent.removeExtra("notificationNonce")
+        if (launch) {
+            val id = intent.getStringExtra("notificationId") ?: return null
+            if (prefs.getString("launchedBy", null) == id) return null
+            prefs.edit().putString("launchedBy", id).commit()
+        }
         return checkedTarget(path[0], path[1])
     }
 

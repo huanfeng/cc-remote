@@ -160,8 +160,9 @@ export const hostLink = (id: string) => {
   return url.pathname + url.search;
 };
 
-/** The host this page works with; undefined until one is added (or on a host's own page). */
-export const currentHost: HostEntry | undefined = STANDALONE && browser ? (() => {
+/** The host this page works with; undefined until one is added (or on a host's own page). A phone's shell works
+ * with none: it only holds the host pages, and each of those looks after its own host's addresses. */
+export const currentHost: HostEntry | undefined = STANDALONE && browser && (!MOBILE || MOBILE_HOST) ? (() => {
   const list = loadHosts();
   const named = new URLSearchParams(location.search).get(HOST_PARAM);
   return list.hosts.find(x => x.id === named) || list.hosts.find(x => x.id === list.current) || list.hosts[0];
@@ -252,7 +253,7 @@ export const probeText = (r: ProbeResult) => r.status === 'ok' ? t(`answers, ${r
       : t(`no answer (${r.reason || 'unknown'})`, `不通（${r.reason || '原因未知'}）`);
 
 // The page that works with the host keeps its log: not a phone's shell, which only holds the host pages.
-const LOGGING = STANDALONE && browser && !!currentHost && (!MOBILE || MOBILE_HOST) && (!DESKTOP || DESKTOP_TAB);
+const LOGGING = STANDALONE && browser && !!currentHost && (!DESKTOP || DESKTOP_TAB);
 if (LOGGING && currentHost && activeAddr) {
   openConnectionLog(currentHost.id);
   connLog(t(`Page opened for ${shownName(currentHost)}: ${routes.length} address(es), using ${addrDesc(activeAddr)}`,
@@ -640,9 +641,14 @@ function reopenWhenIdle(message: string) {
 
 /** Reloads on host id (this one by default) without the session route: it belongs to
  * the old host. replaceState fires no hashchange, so the old host's page does not record
- * an empty selection on its way out. */
+ * an empty selection on its way out. On a phone this page may be one of those kept in the background: reloading
+ * itself (its address changed) must not bring it to the front. */
 export function reopen(id = currentHost?.id, hash = '') {
-  if (MOBILE) { mobileBridge()?.select(id || '', true, hash); return; }
+  if (MOBILE) {
+    if (id && id === currentHost?.id && !hash) mobileBridge()?.reload(id);
+    else mobileBridge()?.select(id || '', true, hash);
+    return;
+  }
   if (DESKTOP && id && (!DESKTOP_TAB || id !== currentHost?.id)) {
     void import('@/platform/desktopTabs').then(({ requestDesktopHost }) => requestDesktopHost(id, hash));
     return;

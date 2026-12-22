@@ -10,7 +10,10 @@ const stubs = {
 };
 
 export async function resolve(specifier, context, next) {
-  if (stubs[specifier]) return { url: new URL(stubs[specifier], import.meta.url).href, shortCircuit: true };
+  if (stubs[specifier]) {
+    const phone = context.parentURL && new URL(context.parentURL).searchParams.get('phone');
+    return { url: new URL(stubs[specifier] + (phone ? `?phone=${phone}` : ''), import.meta.url).href, shortCircuit: true };
+  }
   // A query on the specifier (?page=2) is kept: it is how a test loads a module afresh.
   const target = specifier.startsWith('@/') ? pathToFileURL(src + specifier.slice(2))
     : specifier.startsWith('.') && context.parentURL?.startsWith('file:') ? new URL(specifier, context.parentURL) : undefined;

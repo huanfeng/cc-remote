@@ -26,9 +26,13 @@ function storage(initial = {}) {
 let serial = 0;
 /** Loads the page with `host` saved, `memory` of earlier visits, and `network` saying which addresses answer
  * (origin → 'host' | 'other' | 'old' | 'down'). */
-async function openPage({ host, others = [], memory = {}, network }) {
+async function openPage({ host, others = [], memory = {}, network, phone }) {
   const local = storage({ 'cc-hosts:v1': JSON.stringify({ current: 'h', hosts: [{ id: 'h', token: TOKEN, ...host }, ...others] }), ...memory });
-  const asked = [], reloads = [];
+  const asked = [], reloads = [], calls = [];
+  globalThis.__bridge = phone && {
+    hosts: local.getItem('cc-hosts:v1'), saveHosts(value) { this.hosts = value; },
+    select: (id, reload) => calls.push(['select', id, !!reload]), reload: id => calls.push(['reload', id]),
+  };
   Object.assign(globalThis, {
     __reloads: [], localStorage: local, sessionStorage: storage(),
     document: { visibilityState: 'visible', documentElement: {}, addEventListener() {} },
@@ -52,8 +56,8 @@ async function openPage({ host, others = [], memory = {}, network }) {
   globalThis.window = globalThis;
   const setTimeoutNow = globalThis.setTimeout;
   window.setTimeout = fn => setTimeoutNow(fn, 0); // waiting between probes would only slow the test
-  const hosts = await import(`../src/lib/hosts.ts?page=${++serial}`);
-  return { hosts, local, asked, reloads, messages: globalThis.__reloads };
+  const hosts = await import(`../src/lib/hosts.ts?page=${++serial}${phone ? `&phone=${phone}` : ''}`);
+  return { hosts, local, asked, reloads, calls, messages: globalThis.__reloads };
 }
 
 const memoryOf = local => JSON.parse(local.getItem('cc-route@h') || 'null');
@@ -267,4 +271,28 @@ test('opened on a tunnel the home network cannot reach, the page moves home at t
   assert.equal(memoryOf(page.local).current, 'home');
   // One probe timeout, not two of them plus the confirmations a working address would need.
   assert.ok(page.reloads[0] - started < 4000, `moved after ${page.reloads[0] - started} ms`);
+});
+
+test("a phone's host page that changes its address reloads itself and never asks to be brought to the front", async () => {
+  const page = await openPage({ host, phone: 'host', network: { [home.url]: 'host' } });
+  await page.hosts.checkRoutes(true);
+  assert.equal(memoryOf(page.local).current, 'home');
+  assert.deepEqual(page.calls, [['reload', 'h']]);
+});
+
+test("switching on a phone still brings the other host to the front", async () => {
+  const other = { id: 'o', url: 'https://other.example.com', token: TOKEN };
+  const page = await openPage({ host: { url: host.url }, others: [other], phone: 'host', network: {} });
+  page.hosts.switchHost('o');
+  page.hosts.reopen('o');
+  assert.deepEqual(page.calls, [['select', 'o', false], ['select', 'o', true]]);
+});
+
+test("a phone's shell works with no host: it checks no address and moves nothing", async () => {
+  const page = await openPage({ host, phone: 'shell', network: { [home.url]: 'host' } });
+  assert.equal(page.hosts.currentHost, undefined);
+  await page.hosts.checkRoutes(true);
+  page.hosts.updateHost('h', { alias: 'Renamed' }); // the shell's host list says what changed
+  assert.deepEqual([page.asked, page.calls], [[], []]);
+  assert.equal(page.hosts.loadHosts().hosts[0].alias, 'Renamed');
 });
