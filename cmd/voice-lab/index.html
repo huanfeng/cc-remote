@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voice Lab</title>
+<style>
+  :root { color-scheme: light dark; --fg: #1f2328; --muted: #6e7781; --bg: #fff; --card: #f6f8fa; --line: #d0d7de; --accent: #0969da; --rec: #cf222e; }
+  @media (prefers-color-scheme: dark) { :root { --fg: #e6edf3; --muted: #8b949e; --bg: #0d1117; --card: #161b22; --line: #30363d; --accent: #4493f8; --rec: #f85149; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--fg); background: var(--bg); }
+  main { max-width: 760px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 20px; margin: 4px 0 12px; }
+  h2 { font-size: 15px; margin: 0 0 8px; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .tier { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; padding: 8px 0; border-top: 1px solid var(--line); }
+  .tier:first-of-type { border-top: 0; }
+  button { font: inherit; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .5; cursor: default; }
+  progress { width: 100%; height: 8px; }
+  #rec { width: 100%; padding: 18px; font-size: 18px; border-radius: 12px; }
+  #rec.on { background: var(--rec); border-color: var(--rec); color: #fff; }
+  #meter { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; margin-top: 8px; }
+  #meter > div { height: 100%; width: 0; background: var(--accent); transition: width 60ms linear; }
+  .result { border-top: 1px solid var(--line); padding: 10px 0; }
+  .result:first-child { border-top: 0; }
+  .text { font-size: 16px; margin: 2px 0; white-space: pre-wrap; word-break: break-word; }
+  .text.pending { color: var(--muted); }
+  .tag { display: inline-block; font-size: 12px; padding: 0 6px; border-radius: 6px; border: 1px solid var(--line); color: var(--muted); margin-right: 6px; }
+  textarea { width: 100%; min-height: 60px; font: inherit; padding: 6px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
+  input[type=number] { width: 70px; font: inherit; padding: 4px; }
+  .warn { color: var(--rec); }
+  label { user-select: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Voice Lab <span class="muted">宿主本地语音识别测试台</span></h1>
+
+  <section>
+    <h2>模型</h2>
+    <div id="tiers"></div>
+    <div id="job" class="muted"></div>
+  </section>
+
+  <section>
+    <h2>录音</h2>
+    <div class="row" style="margin-bottom:10px">
+      <label><input type="radio" name="mode" value="accurate" checked> 精准档</label>
+      <label><input type="radio" name="mode" value="light"> 轻量档</label>
+      <label><input type="radio" name="mode" value="both"> 两档对比（先显示轻量档）</label>
+    </div>
+    <div id="micArea">
+      <button id="rec" class="primary">点击开始录音</button>
+      <div id="meter"><div></div></div>
+      <div class="row muted" style="margin-top:6px"><span id="timer">最长 2 分钟</span><span>· 录音中按 Esc 或点「取消」作废</span><button id="cancel" style="display:none">取消</button></div>
+    </div>
+    <div id="fileArea" style="display:none">
+      <p class="warn">当前页面不是 HTTPS，浏览器不允许使用麦克风。可以改用 <code>--lan</code> 启动的 HTTPS 地址，或者选择一个录音文件：</p>
+      <input type="file" id="file" accept="audio/*" capture>
+    </div>
+  </section>
+
+  <section>
+    <h2>结果</h2>
+    <div id="results" class="muted">还没有录音</div>
+  </section>
+
+  <section>
+    <h2>设置</h2>
+    <div class="muted">自定义热词（仅精准档生效，逗号或换行分隔；保存后精准档会重新加载）</div>
+    <textarea id="hotwords" placeholder="例如：cc-remote, sherpa-onnx, Tauri"></textarea>
+    <div class="row" style="margin-top:6px">
+      <span class="muted">空闲</span><input type="number" id="idle" min="1" max="240"><span class="muted">分钟后释放内存</span>
+      <button id="save">保存</button><span id="saved" class="muted"></span>
+    </div>
+    <details style="margin-top:8px"><summary class="muted">内置热词</summary><div id="builtin" class="muted"></div></details>
+    <div id="dataDir" class="muted" style="margin-top:6px"></div>
+  </section>
+</main>
+
+<script>
+const token = new URLSearchParams(location.hash.slice(1)).get('token') || '';
+const MAX_SECONDS = 120;
+const NAMES = { accurate: '精准档 · Qwen3-ASR 0.6B', light: '轻量档 · SenseVoice' };
+const $ = id => document.getElementById(id);
+const mb = n => (n / 1048576).toFixed(n > 1e9 ? 0 : 1) + ' MB';
+
+async function api(method, path, body, type) {
+  const headers = { 'X-Lab-Token': token };
+  if (type) headers['Content-Type'] = type;
+  const r = await fetch(path, { method, headers, body });
+  if (r.status === 204) return null;
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(data.error || r.statusText), { status: r.status });
+  return data;
+}
+
+// ---------- model status ----------
+let status = null, settingsLoaded = false;
+async function refresh() {
+  try { status = await api('GET', '/api/status'); } catch (e) { $('tiers').textContent = '无法连接：' + e.message; return; }
+  const job = status.install;
+  $('tiers').innerHTML = '';
+  for (const t of status.tiers) {
+    const el = document.createElement('div');
+    el.className = 'tier';
+    const state = { stopped: '未加载', loading: '加载中…', ready: '已加载' }[t.worker];
+    el.innerHTML = `<div><b>${NAMES[t.tier]}</b><div class="muted">${t.installed ? `已安装 · ${mb(t.size)} · 常驻约 ${t.ramMiB} MB · ${state}` : `未安装 · 需下载 ${mb(t.need)}（含运行库）· 常驻约 ${t.ramMiB} MB`}</div></div>`;
+    const btns = document.createElement('div');
+    btns.className = 'row';
+    const busy = job && job.active;
+    if (!t.installed) btns.append(button(busy && job.tier === t.tier ? '下载中…' : '下载', () => install(t.tier), busy, true));
+    else {
+      if (t.worker !== 'stopped') btns.append(button('释放内存', () => api('POST', `/api/workers/${t.tier}/stop`).then(refresh)));
+      btns.append(button('删除', () => confirm(`删除${NAMES[t.tier]}的模型文件？`) && api('DELETE', `/api/models/${t.tier}`).then(refresh), busy));
+    }
+    el.append(btns);
+    $('tiers').append(el);
+  }
+  if (job && job.active) {
+    $('job').innerHTML = `<progress value="${job.done}" max="${job.total || 1}"></progress> 正在下载${NAMES[job.tier]}：${mb(job.done)} / ${mb(job.total)} <button id="stopjob">取消</button>`;
+    $('stopjob').onclick = () => api('DELETE', '/api/install').then(refresh);
+  } else if (job && job.error) $('job').innerHTML = `<span class="warn">下载${NAMES[job.tier]}失败：${job.error}</span>（再次点击下载会接着上次继续）`;
+  else $('job').textContent = '';
+  if (!settingsLoaded) {
+    settingsLoaded = true;
+    $('hotwords').value = status.hotwords;
+    $('idle').value = status.idleMinutes;
+    $('builtin').textContent = status.builtinHotwords.replaceAll(',', '，');
+    $('dataDir').textContent = '数据目录：' + status.dataDir;
+  }
+}
+function button(label, onclick, disabled, primary) {
+  const b = document.createElement('button');
+  b.textContent = label; b.onclick = onclick; b.disabled = !!disabled;
+  if (primary) b.className = 'primary';
+  return b;
+}
+async function install(tier) {
+  const t = status.tiers.find(x => x.tier === tier);
+  if (!confirm(`语音识别在宿主本地完成，需要先下载${NAMES[tier]}：约 ${mb(t.need)}。\n下载完成后不再联网。开始下载？`)) return;
+  try { await api('POST', `/api/install/${tier}`); } catch (e) { alert(e.message); }
+  refresh();
+}
+setInterval(() => { if (!document.hidden) refresh(); }, 1000);
+refresh();
+
+$('save').onclick = async () => {
+  try {
+    await api('PUT', '/api/settings', JSON.stringify({ hotwords: $('hotwords').value, idleMinutes: +$('idle').value || 10 }), 'application/json');
+    $('saved').textContent = '已保存';
+    setTimeout(() => $('saved').textContent = '', 1500);
+  } catch (e) { alert(e.message); }
+};
+
+// ---------- audio ----------
+// Resample with the browser (OfflineAudioContext), then 16-bit mono WAV.
+async function toWav16k(samples, rate) {
+  const length = Math.max(1, Math.round(samples.length * 16000 / rate));
+  const off = new OfflineAudioContext(1, length, 16000);
+  const buf = off.createBuffer(1, samples.length, rate);
+  buf.copyToChannel(samples, 0);
+  const src = off.createBufferSource();
+  src.buffer = buf; src.connect(off.destination); src.start();
+  const pcm = (await off.startRendering()).getChannelData(0);
+  const out = new DataView(new ArrayBuffer(44 + pcm.length * 2));
+  const str = (o, s) => [...s].forEach((c, i) => out.setUint8(o + i, c.charCodeAt(0)));
+  str(0, 'RIFF'); out.setUint32(4, 36 + pcm.length * 2, true); str(8, 'WAVEfmt ');
+  out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, 1, true);
+  out.setUint32(24, 16000, true); out.setUint32(28, 32000, true); out.setUint16(32, 2, true); out.setUint16(34, 16, true);
+  str(36, 'data'); out.setUint32(40, pcm.length * 2, true);
+  for (let i = 0; i < pcm.length; i++) out.setInt16(44 + i * 2, Math.max(-1, Math.min(1, pcm[i])) * 0x7fff, true);
+  return new Blob([out.buffer], { type: 'audio/wav' });
+}
+
+const WORKLET = `class Tap extends AudioWorkletProcessor {
+  process(inputs) { const ch = inputs[0][0]; if (ch) this.port.postMessage(ch.slice(0)); return true; }
+}
+registerProcessor('tap', Tap);`;
+
+let rec = null; // { ctx, stream, chunks, started, timer, raf }
+async function startRecording() {
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  } catch (e) { alert('无法使用麦克风：' + e.message); return; }
+  // Load the models while the user speaks: the accurate one takes seconds.
+  for (const tier of selectedTiers()) api('POST', `/api/workers/${tier}/warm`).catch(() => {});
+  const ctx = new AudioContext();
+  const source = ctx.createMediaStreamSource(stream);
+  const chunks = [];
+  let level = 0;
+  const onData = ch => { chunks.push(ch); let s = 0; for (const v of ch) s += v * v; level = Math.sqrt(s / ch.length); };
+  let node;
+  if (ctx.audioWorklet) {
+    await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' })));
+    node = new AudioWorkletNode(ctx, 'tap');
+    node.port.onmessage = e => onData(e.data);
+  } else {
+    node = ctx.createScriptProcessor(4096, 1, 1);
+    node.onaudioprocess = e => onData(e.inputBuffer.getChannelData(0).slice(0));
+  }
+  source.connect(node);
+  node.connect(ctx.destination); // keeps the graph pulling; the tap outputs silence
+  const started = performance.now();
+  rec = { ctx, stream, chunks, started };
+  const tick = () => {
+    if (!rec) return;
+    const s = (performance.now() - started) / 1000;
+    $('timer').textContent = `录音中 ${s.toFixed(1)} 秒 / ${MAX_SECONDS} 秒`;
+    $('meter').firstElementChild.style.width = Math.min(100, level * 400) + '%';
+    if (s >= MAX_SECONDS) { stopRecording(true); return; }
+    rec.raf = requestAnimationFrame(tick);
+  };
+  tick();
+  $('rec').classList.add('on'); $('rec').textContent = '点击结束并识别';
+  $('cancel').style.display = '';
+}
+
+function teardown() {
+  const r = rec; rec = null;
+  cancelAnimationFrame(r.raf);
+  r.stream.getTracks().forEach(t => t.stop());
+  r.ctx.close();
+  $('rec').classList.remove('on'); $('rec').textContent = '点击开始录音';
+  $('cancel').style.display = 'none';
+  $('timer').textContent = '最长 2 分钟';
+  $('meter').firstElementChild.style.width = '0';
+  return r;
+}
+
+async function stopRecording() {
+  const r = teardown();
+  const n = r.chunks.reduce((a, c) => a + c.length, 0);
+  if (n < r.ctx.sampleRate * 0.3) return; // under 0.3 s: treat as a mis-tap
+  const all = new Float32Array(n);
+  let o = 0; for (const c of r.chunks) { all.set(c, o); o += c.length; }
+  recognize(await toWav16k(all, r.ctx.sampleRate));
+}
+
+$('rec').onclick = () => rec ? stopRecording() : startRecording();
+$('cancel').onclick = () => rec && teardown();
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && rec) teardown(); });
+
+if (!window.isSecureContext || !navigator.mediaDevices) {
+  $('micArea').style.display = 'none';
+  $('fileArea').style.display = '';
+}
+$('file').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const ctx = new AudioContext();
+    const decoded = await ctx.decodeAudioData(await f.arrayBuffer());
+    ctx.close();
+    const mono = decoded.numberOfChannels === 1 ? decoded.getChannelData(0) : (() => {
+      const m = new Float32Array(decoded.length);
+      for (let c = 0; c < decoded.numberOfChannels; c++) decoded.getChannelData(c).forEach((v, i) => m[i] += v / decoded.numberOfChannels);
+      return m;
+    })();
+    recognize(await toWav16k(mono, decoded.sampleRate));
+  } catch (err) { alert('无法读取这个录音文件：' + err.message); }
+  e.target.value = '';
+};
+
+// ---------- recognition ----------
+function selectedTiers() {
+  const mode = document.querySelector('input[name=mode]:checked').value;
+  return mode === 'both' ? ['light', 'accurate'] : [mode];
+}
+let first = true;
+// Two tiers run one after the other: in parallel they share the CPU and the
+// light result would no longer come first.
+async function recognize(wav) {
+  const tiers = selectedTiers();
+  if (first) { $('results').textContent = ''; $('results').classList.remove('muted'); first = false; }
+  const item = document.createElement('div');
+  item.className = 'result';
+  const seconds = (wav.size - 44) / 32000;
+  item.innerHTML = `<div class="row muted"><span>${new Date().toLocaleTimeString()} · ${seconds.toFixed(1)} 秒</span><audio controls src="${URL.createObjectURL(wav)}" style="height:28px"></audio></div>`;
+  $('results').prepend(item);
+  for (const tier of tiers) {
+    const line = document.createElement('div');
+    line.innerHTML = `<span class="tag">${tier === 'accurate' ? '精准' : '轻量'}</span><span class="text pending">识别中…</span>`;
+    item.append(line);
+  }
+  const lines = [...item.querySelectorAll(':scope > div:not(.row)')];
+  for (const [i, tier] of tiers.entries()) {
+    const line = lines[i];
+    const started = performance.now();
+    await api('POST', `/api/transcribe/${tier}`, wav, 'audio/wav').then(r => {
+      const total = Math.round(performance.now() - started);
+      line.innerHTML = `<span class="tag">${tier === 'accurate' ? '精准' : '轻量'}</span><span class="muted">识别 ${r.ms} ms · 往返 ${total} ms${r.coldStart ? ' · 含模型加载' : ''}</span><div class="text"></div>`;
+      line.querySelector('.text').textContent = r.text || '（没有识别到内容）';
+    }).catch(e => {
+      line.querySelector('.text').textContent = e.status === 409 ? '未安装，请先在上方下载' : '失败：' + e.message;
+      line.querySelector('.text').classList.add('warn');
+    });
+  }
+}
+</script>
+</body>
+</html>
