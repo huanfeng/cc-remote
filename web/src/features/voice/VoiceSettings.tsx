@@ -1,4 +1,4 @@
-// Settings → Host: voice input. Models, the model in use, hotwords, cleanup
+// Settings → Host: voice input. Models, the model in use, live recognition, hotwords, cleanup
 // and the optional AI rewrite (an OpenAI-compatible API the host calls).
 import { useEffect, useState } from 'react';
 import { useBackend } from '@/backend/backend';
@@ -16,9 +16,9 @@ import { canRecord } from './audio';
 import { markVoiceUnready } from './voiceSession';
 import { VoiceModels, tierHint, tierName, useVoiceStatus } from './VoiceModels';
 
-interface Draft { tier: VoiceTier; hotwords: string; idle: string; clean: boolean; baseUrl: string; model: string; apiKey: string }
+interface Draft { tier: VoiceTier; hotwords: string; idle: string; clean: boolean; live: boolean; baseUrl: string; model: string; apiKey: string }
 
-const draftOf = (s: VoiceStatus): Draft => ({ tier: s.tier, hotwords: s.hotwords, idle: String(s.idleMinutes), clean: s.clean, baseUrl: s.polish.baseUrl, model: s.polish.model, apiKey: '' });
+const draftOf = (s: VoiceStatus): Draft => ({ tier: s.tier, hotwords: s.hotwords, idle: String(s.idleMinutes), clean: s.clean, live: s.live, baseUrl: s.polish.baseUrl, model: s.polish.model, apiKey: '' });
 
 export function VoiceSettings() {
   const info = useApp(s => s.info);
@@ -49,7 +49,7 @@ function VoiceSettingsCard() {
     try {
       markVoiceUnready();
       const next = await backend.saveVoiceSettings({
-        tier: draft.tier, hotwords: draft.hotwords, idleMinutes: idle, clean: draft.clean,
+        tier: draft.tier, hotwords: draft.hotwords, idleMinutes: idle, clean: draft.clean, live: draft.live,
         polish: { baseUrl: draft.baseUrl.trim(), model: draft.model.trim(), ...(removeKey ? { apiKey: '' } : draft.apiKey.trim() ? { apiKey: draft.apiKey.trim() } : {}) },
       });
       setStatus(next);
@@ -85,6 +85,12 @@ function VoiceSettingsCard() {
             ))}
           </div>
         } />
+        <Row label={t('Live recognition', '实时识别')}
+          description={<>
+            {t('Shows what is heard while you speak and recognizes each sentence at its pause with the model in use, so long dictation finishes sooner and mistakes show early. Off: recognize after you stop.', '说话时实时显示识别内容，每次停顿就用所选模型定稿这一段，说得长也能及时发现错误、松开后很快出结果。关闭则在录音结束后整体识别。')}
+            {draft.live && !status.tiers.find(x => x.tier === 'light')?.installed && <span className="mt-1 block text-warning">{t('The preview needs the light model (SenseVoice) downloaded above; without it each sentence still appears at its pause.', '预览需要先在上方下载轻量模型（SenseVoice）；未下载时，每句话会在停顿后直接出现定稿。')}</span>}
+          </>}
+          inline control={<Switch checked={draft.live} onCheckedChange={live => set({ live })} aria-label={t('Live recognition', '实时识别')} />} />
         <Row label={t('Tidy the text', '整理文字')} description={t('Removes fillers and stutters, fixes punctuation and the spelling of terms, and adds spaces between Chinese and English.', '去掉语气词和口吃重复，统一标点和术语写法，中英文之间加空格。')}
           inline control={<Switch checked={draft.clean} onCheckedChange={clean => set({ clean })} aria-label={t('Tidy the text', '整理文字')} />} />
         <Row stack label={t('Hotwords', '热词')} description={t(`Words the accurate model should prefer, separated by commas. Built in: ${status.builtinHotwords.split(',').slice(0, 12).join(', ')}…`, `希望精准模型优先识别的词，用逗号分隔。已内置：${status.builtinHotwords.split(',').slice(0, 12).join('、')} 等`)}>

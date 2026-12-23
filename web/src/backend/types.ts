@@ -768,6 +768,8 @@ export interface VoiceStatus {
   builtinHotwords: string;
   idleMinutes: number;
   clean: boolean;
+  /** Preview while speaking (the light model) and recognize each utterance at its pause. */
+  live: boolean;
   polish: { baseUrl: string; model: string; hasKey: boolean };
 }
 /** apiKey: leave out to keep the saved key, "" to remove it. */
@@ -776,6 +778,25 @@ export interface VoiceSettingsWrite {
   hotwords: string;
   idleMinutes: number;
   clean: boolean;
+  live: boolean;
   polish: { baseUrl: string; model: string; apiKey?: string };
 }
 export interface VoiceTranscript { text: string; raw: string; tier: VoiceTier; ms: number; audioMs: number; coldStart: boolean }
+/** A live recognition: audio goes up while the person speaks; text comes back per utterance. */
+export interface VoiceStreamHandlers {
+  open(): void;
+  /** The utterance in progress, from the fast model; replaced by its final. */
+  preview(seg: number, text: string): void;
+  final(seg: number, text: string): void;
+  done(result: VoiceTranscript): void;
+  /** code 'not-installed' when the model is missing; 'connection' when the stream broke. */
+  error(message: string, code?: string): void;
+}
+export interface VoiceStream {
+  /** 16 kHz mono samples. */
+  send(pcm: Int16Array): void;
+  /** No more audio: recognize the rest and report done. */
+  stop(): void;
+  /** Drop it all. */
+  close(): void;
+}

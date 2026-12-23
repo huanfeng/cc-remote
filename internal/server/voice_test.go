@@ -14,6 +14,8 @@ import (
 
 	"cc-remote/internal/asr"
 	"cc-remote/internal/store"
+
+	"github.com/coder/websocket"
 )
 
 func setupVoice(t *testing.T) (*Server, *httptest.Server, *store.Store) {
@@ -193,5 +195,48 @@ func TestVoiceFeatureNeedsADataDirectory(t *testing.T) {
 	_, ts, _ := setupVoice(t)
 	if _, body := request(t, ts, http.MethodGet, "/api/info", nil, testToken); !strings.Contains(string(body), "voice-input") {
 		t.Fatal("voice input not offered")
+	}
+}
+
+func TestVoiceStreamNeedsATicketAndAModel(t *testing.T) {
+	_, ts, _ := setupVoice(t)
+	if st := voiceStatusOf(t, ts); !st.Live {
+		t.Fatal("live preview should be on by default")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	url := "ws" + strings.TrimPrefix(ts.URL, "http") + voiceStreamPath
+	if _, resp, err := websocket.Dial(ctx, url+"?ticket=made-up", nil); err == nil || resp == nil || resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("a made-up ticket should be refused: %v", err)
+	}
+	if code, _ := request(t, ts, http.MethodPost, voiceStreamPath+"/ticket", nil, ""); code != http.StatusUnauthorized {
+		t.Fatalf("a ticket needs the token: %d", code)
+	}
+	code, body := request(t, ts, http.MethodPost, voiceStreamPath+"/ticket", nil, testToken)
+	var ticket struct{ Ticket string }
+	if code != http.StatusOK || json.Unmarshal(body, &ticket) != nil || ticket.Ticket == "" {
+		t.Fatalf("ticket: %d %s", code, body)
+	}
+	c, _, err := websocket.Dial(ctx, url+"?ticket="+ticket.Ticket, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.CloseNow()
+	_, data, err := c.Read(ctx)
+	if err != nil || !strings.Contains(string(data), `"not-installed"`) {
+		t.Fatalf("without a model: %v %s", err, data)
+	}
+	if _, resp, err := websocket.Dial(ctx, url+"?ticket="+ticket.Ticket, nil); err == nil || resp.StatusCode != http.StatusUnauthorized {
+		t.Fatal("a ticket opens one stream only")
+	}
+
+	// An older page leaves the live setting alone.
+	if code, body := request(t, ts, http.MethodPut, "/api/voice/settings", map[string]any{"tier": "accurate", "idleMinutes": 10, "clean": true, "live": false,
+		"polish": map[string]string{}}, testToken); code != http.StatusOK || strings.Contains(string(body), `"live":true`) {
+		t.Fatalf("turn off: %d %s", code, body)
+	}
+	if code, body := request(t, ts, http.MethodPut, "/api/voice/settings", map[string]any{"tier": "accurate", "idleMinutes": 10, "clean": true,
+		"polish": map[string]string{}}, testToken); code != http.StatusOK || !strings.Contains(string(body), `"live":false`) {
+		t.Fatalf("keep: %d %s", code, body)
 	}
 }

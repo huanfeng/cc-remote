@@ -30,15 +30,18 @@ const (
 )
 
 type voiceSettings struct {
-	Tier        asr.Tier         `json:"tier"`
-	Hotwords    string           `json:"hotwords"` // the person's, added to asr.BuiltinHotwords
-	IdleMinutes int              `json:"idleMinutes"`
-	Clean       bool             `json:"clean"`
-	Polish      asr.PolishConfig `json:"polish"`
+	Tier        asr.Tier `json:"tier"`
+	Hotwords    string   `json:"hotwords"` // the person's, added to asr.BuiltinHotwords
+	IdleMinutes int      `json:"idleMinutes"`
+	Clean       bool     `json:"clean"`
+	// Live shows a preview from the light model while the person speaks and
+	// recognizes each utterance at its pause (voice_stream.go).
+	Live   bool             `json:"live"`
+	Polish asr.PolishConfig `json:"polish"`
 }
 
 func defaultVoiceSettings() voiceSettings {
-	return voiceSettings{Tier: asr.Accurate, IdleMinutes: 10, Clean: true}
+	return voiceSettings{Tier: asr.Accurate, IdleMinutes: 10, Clean: true, Live: true}
 }
 
 type voiceJob struct {
@@ -57,6 +60,8 @@ type voiceService struct {
 	installer *asr.Installer
 	manager   *asr.Manager
 	client    *http.Client // the AI rewrite
+
+	tickets downloadTickets // live streams, once each
 
 	mu       sync.Mutex
 	job      *voiceJob
@@ -148,6 +153,7 @@ type voiceStatus struct {
 	BuiltinHotwords string            `json:"builtinHotwords"`
 	IdleMinutes     int               `json:"idleMinutes"`
 	Clean           bool              `json:"clean"`
+	Live            bool              `json:"live"`
 	Polish          voicePolishStatus `json:"polish"`
 }
 
@@ -174,7 +180,7 @@ func (v *voiceService) status() voiceStatus {
 		st.Install = &j
 	}
 	set := v.settings
-	st.Tier, st.Hotwords, st.IdleMinutes, st.Clean = set.Tier, set.Hotwords, set.IdleMinutes, set.Clean
+	st.Tier, st.Hotwords, st.IdleMinutes, st.Clean, st.Live = set.Tier, set.Hotwords, set.IdleMinutes, set.Clean, set.Live
 	st.Polish = voicePolishStatus{set.Polish.BaseURL, set.Polish.Model, set.Polish.APIKey != ""}
 	return st
 }
@@ -184,6 +190,7 @@ type voiceSettingsRequest struct {
 	Hotwords    string   `json:"hotwords"`
 	IdleMinutes int      `json:"idleMinutes"`
 	Clean       bool     `json:"clean"`
+	Live        *bool    `json:"live"` // absent (an older page): keep it
 	Polish      struct {
 		BaseURL string  `json:"baseUrl"`
 		Model   string  `json:"model"`
@@ -220,8 +227,11 @@ func (s *Server) saveVoiceSettings(w http.ResponseWriter, r *http.Request) {
 	v := s.voice
 	v.mu.Lock()
 	old := v.settings
-	next := voiceSettings{Tier: req.Tier, Hotwords: strings.TrimSpace(req.Hotwords), IdleMinutes: req.IdleMinutes, Clean: req.Clean,
+	next := voiceSettings{Tier: req.Tier, Hotwords: strings.TrimSpace(req.Hotwords), IdleMinutes: req.IdleMinutes, Clean: req.Clean, Live: old.Live,
 		Polish: asr.PolishConfig{BaseURL: base, Model: strings.TrimSpace(req.Polish.Model), APIKey: old.Polish.APIKey}}
+	if req.Live != nil {
+		next.Live = *req.Live
+	}
 	if req.Polish.APIKey != nil {
 		next.Polish.APIKey = strings.TrimSpace(*req.Polish.APIKey)
 	}
@@ -237,8 +247,9 @@ func (s *Server) saveVoiceSettings(w http.ResponseWriter, r *http.Request) {
 	if old.Hotwords != next.Hotwords {
 		v.manager.Stop(asr.Accurate) // hotwords are read when the model loads
 	}
+	preview, live := v.previewTier(next)
 	for _, t := range asr.Tiers {
-		if t != next.Tier {
+		if t != next.Tier && (!live || t != preview) {
 			v.manager.Stop(t) // free the model no longer used
 		}
 	}

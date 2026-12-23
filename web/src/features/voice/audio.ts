@@ -24,8 +24,12 @@ export interface Recording {
 export interface RecordingOptions {
   /** RMS level 0..1, a few times a second. */
   onLevel?(level: number): void;
-  /** The two-minute limit was reached; the caller should stop. */
+  /** The limit was reached; the caller should stop. */
   onLimit?(): void;
+  /** 16 kHz samples as they are recorded (live recognition). */
+  onPcm?(pcm: Int16Array): void;
+  /** Default MAX_SECONDS. */
+  maxSeconds?: number;
 }
 
 export async function startRecording(o: RecordingOptions = {}): Promise<Recording> {
@@ -42,12 +46,14 @@ export async function startRecording(o: RecordingOptions = {}): Promise<Recordin
   const chunks: Float32Array[] = [];
   let length = 0;
   let limited = false;
-  const limit = MAX_SECONDS * context.sampleRate;
+  const limit = (o.maxSeconds ?? MAX_SECONDS) * context.sampleRate;
+  const live = o.onPcm && new Downsampler(context.sampleRate);
   processor.onaudioprocess = event => {
     if (limited) return;
     const data = event.inputBuffer.getChannelData(0);
     chunks.push(new Float32Array(data));
     length += data.length;
+    if (live) o.onPcm!(live.push(data));
     let sum = 0;
     for (let i = 0; i < data.length; i++) sum += data[i] * data[i];
     o.onLevel?.(Math.sqrt(sum / data.length));
@@ -85,6 +91,37 @@ export async function startRecording(o: RecordingOptions = {}): Promise<Recordin
     },
     cancel: close,
   };
+}
+
+/**
+ * Streaming 16 kHz conversion for live recognition: each output sample is the
+ * mean of the input samples it covers, a box filter that keeps most aliasing
+ * out without the look-ahead OfflineAudioContext needs.
+ */
+export class Downsampler {
+  private readonly step: number;
+  private next: number;
+  private pos = 0;
+  private sum = 0;
+  private n = 0;
+  constructor(rate: number) { this.step = rate / SAMPLE_RATE; this.next = this.step; }
+  push(input: Float32Array): Int16Array {
+    const out = new Int16Array(Math.ceil(input.length / this.step) + 1);
+    let k = 0;
+    for (let i = 0; i < input.length; i++) {
+      this.sum += input[i];
+      this.n++;
+      this.pos++;
+      if (this.pos >= this.next) {
+        const v = Math.max(-1, Math.min(1, this.sum / this.n));
+        out[k++] = v < 0 ? v * 0x8000 : v * 0x7fff;
+        this.sum = 0;
+        this.n = 0;
+        this.next += this.step;
+      }
+    }
+    return out.subarray(0, k);
+  }
 }
 
 /** Resamples to 16 kHz; OfflineAudioContext filters as it goes, unlike picking every third sample. */
@@ -149,4 +186,16 @@ export function insertText(text: string, at: number, insert: string): { text: st
   const trail = after && word.test(after[0]) && word.test(insert.at(-1) ?? '') ? ' ' : '';
   const start = before.length + lead.length;
   return { text: before + lead + insert + trail + after, start, caret: start + insert.length + trail.length };
+}
+
+/** Utterance transcripts joined the way the host joins them: a space only between two Latin words. */
+export function joinLive(parts: string[]) {
+  let out = '';
+  for (const raw of parts) {
+    const p = raw.trim();
+    if (!p) continue;
+    if (/[A-Za-z0-9]$/.test(out) && /^[A-Za-z0-9]/.test(p)) out += ' ';
+    out += p;
+  }
+  return out;
 }

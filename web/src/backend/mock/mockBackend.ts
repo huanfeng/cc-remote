@@ -8,7 +8,7 @@ import type { HostProxy, HostSettings, HostSettingsWrite, HostRestartResult, Pro
   Attachment, FileContent, ModelContext, NewSessionRequest, PendingRequest, Preferences, Provider, RequestAnswer, SendRequest,
   HostDirectoryListing, HostFileListing, ProjectFileListing, ProjectTextFile, ProjectGitChanges, ProjectGitDiff, ProjectGitStage, ProjectShell, ProjectShellStream,
   Session, SessionEvent, SessionForkReply, SessionForkRequest, SessionPatch, TerminalHandlers, TerminalStream, UsageReply, ProfileUsageReply,
-  MessageSearchQuery, MessageSearchHit, VoiceSettingsWrite, VoiceStatus, VoiceTier,
+  MessageSearchQuery, MessageSearchHit, VoiceSettingsWrite, VoiceStatus, VoiceStream, VoiceStreamHandlers, VoiceTier,
 } from '../types';
 import * as fx from './fixtures';
 import { dangerousPermission } from '@/domain/providers';
@@ -816,7 +816,7 @@ export class MockBackend implements Backend {
       { tier: 'accurate', installed: false, size: 986_948_347, need: 986_948_347, ramMiB: 1600, worker: 'stopped' },
       { tier: 'light', installed: false, size: 237_431_441, need: 237_431_441, ramMiB: 450, worker: 'stopped' },
     ],
-    install: null, tier: 'accurate', hotwords: '', builtinHotwords: 'Claude Code,Codex,GitHub,React,pnpm', idleMinutes: 10, clean: true,
+    install: null, tier: 'accurate', hotwords: '', builtinHotwords: 'Claude Code,Codex,GitHub,React,pnpm', idleMinutes: 10, clean: true, live: true,
     polish: { baseUrl: '', model: '', hasKey: false },
   };
   private voiceKey = '';
@@ -825,7 +825,7 @@ export class MockBackend implements Backend {
   async saveVoiceSettings(v: VoiceSettingsWrite) {
     await latency();
     if (v.polish.apiKey !== undefined) this.voiceKey = v.polish.apiKey;
-    this.voice = { ...this.voice, tier: v.tier, hotwords: v.hotwords, idleMinutes: v.idleMinutes, clean: v.clean, polish: { baseUrl: v.polish.baseUrl, model: v.polish.model, hasKey: !!this.voiceKey } };
+    this.voice = { ...this.voice, tier: v.tier, hotwords: v.hotwords, idleMinutes: v.idleMinutes, clean: v.clean, live: v.live, polish: { baseUrl: v.polish.baseUrl, model: v.polish.model, hasKey: !!this.voiceKey } };
     return clone(this.voice);
   }
   async installVoice(tier: VoiceTier) {
@@ -856,6 +856,38 @@ export class MockBackend implements Backend {
   async warmVoice() {
     const entry = this.voice.tiers.find(x => x.tier === this.voice.tier)!;
     if (entry.installed && entry.worker === 'stopped') { entry.worker = 'loading'; setTimeout(() => { entry.worker = 'ready'; }, 1500); }
+  }
+  /** Pretends to hear three utterances, one every 3 s of audio, previewed word by word. */
+  openVoiceStream(h: VoiceStreamHandlers): VoiceStream {
+    const said = ['帮我看一下这个 React 组件', '为什么会重复渲染', '顺便检查一下 useEffect 的依赖'];
+    const entry = this.voice.tiers.find(x => x.tier === this.voice.tier)!;
+    let samples = 0, seg = 0, ended = false;
+    const finals: string[] = [];
+    const finish = (n: number) => { const text = said[n % said.length]; finals.push(text); h.final(n, text); };
+    const timer = setTimeout(() => {
+      if (!entry.installed) { ended = true; h.error(t('The speech model is not downloaded yet', '语音模型还没有下载'), 'not-installed'); }
+      else h.open();
+    }, 80);
+    return {
+      send: pcm => {
+        if (ended) return;
+        samples += pcm.length;
+        const at = samples / 16000 - seg * 3;
+        if (at >= 3) { finish(seg); seg++; return; }
+        const words = said[seg % said.length];
+        if (this.voice.live) h.preview(seg, words.slice(0, Math.ceil(words.length * at / 2.5)));
+      },
+      stop: () => {
+        if (ended) return;
+        ended = true;
+        setTimeout(() => {
+          if (samples / 16000 - seg * 3 > 0.3) finish(seg);
+          const text = finals.join('，');
+          h.done({ text, raw: text, tier: this.voice.tier, ms: 400, audioMs: Math.round(samples / 16), coldStart: false });
+        }, 400);
+      },
+      close: () => { ended = true; clearTimeout(timer); },
+    };
   }
   async releaseVoice() { for (const entry of this.voice.tiers) entry.worker = 'stopped'; }
   async transcribeVoice(wav: Blob) {

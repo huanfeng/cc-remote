@@ -14,7 +14,7 @@ import type {
   UsageHistory, UsageReply, UsageMonitor, MonitorHistory,
   MessageSearchQuery, MessageSearchPage, MessageSearchHit, MessageSearchContext,
   ServerUpdateSnapshot, UpdateComponentId,
-  VoiceSettingsWrite, VoiceStatus, VoiceTier, VoiceTranscript,
+  VoiceSettingsWrite, VoiceStatus, VoiceStream, VoiceStreamHandlers, VoiceTier, VoiceTranscript,
 } from './types';
 
 export type Unsubscribe = () => void;
@@ -207,6 +207,7 @@ export interface Backend {
   releaseVoice(): Promise<void>;
   /** A 16 kHz mono 16-bit WAV; a 409 with code "not-installed" when the model is missing. */
   transcribeVoice(wav: Blob, signal?: AbortSignal): Promise<VoiceTranscript>;
+  openVoiceStream(handlers: VoiceStreamHandlers): VoiceStream;
   /** Rewrites text with the AI set up in the voice settings; a 409 "not-configured" without one. */
   polishVoice(text: string, signal?: AbortSignal): Promise<{ text: string; ms: number }>;
   identity(): Promise<HostIdentity>;

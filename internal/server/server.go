@@ -214,6 +214,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/voice/release", s.releaseVoice)
 	mux.HandleFunc("POST /api/voice/transcribe", s.transcribeVoice)
 	mux.HandleFunc("POST /api/voice/polish", s.polishVoice)
+	mux.HandleFunc("POST /api/voice/stream/ticket", s.voiceStreamTicket)
+	mux.HandleFunc("GET "+voiceStreamPath, s.voiceStream)
 	mux.HandleFunc("PUT /api/settings/upload-limit", s.uploadLimit)
 	mux.HandleFunc("GET /api/profiles/switch-warning", s.supplierSwitchWarning)
 	mux.HandleFunc("PUT /api/profiles/switch-warning", s.supplierSwitchWarning)
@@ -350,8 +352,8 @@ func (s *Server) Handler() http.Handler {
 				return
 			}
 			// A download's ticket is its credential: the browser saves it without the token.
-			// So is a web terminal stream's: a browser WebSocket cannot send the header.
-			if r.URL.Path != "/api/bridge/request" && r.URL.Path != hostauth.Path && !strings.HasPrefix(r.URL.Path, "/api/download/") && !streamTicket(r) && !projectShellStreamTicket(r) && !equalToken(r.Header.Get("Authorization"), s.cfg.Token) && !s.hookRequest(r) {
+			// So is a web terminal or voice stream's: a browser WebSocket cannot send the header.
+			if r.URL.Path != "/api/bridge/request" && r.URL.Path != hostauth.Path && !strings.HasPrefix(r.URL.Path, "/api/download/") && !streamTicket(r) && !projectShellStreamTicket(r) && !voiceStreamTicket(r) && !equalToken(r.Header.Get("Authorization"), s.cfg.Token) && !s.hookRequest(r) {
 				fail(w, 401, s.lang(r).T("Invalid access token", "访问凭证无效"))
 				return
 			}

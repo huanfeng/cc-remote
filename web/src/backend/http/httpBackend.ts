@@ -17,11 +17,12 @@ import type { HostProxy, HostSettings, HostSettingsWrite, HostRestartResult, Pro
   SessionEvent, SessionForkReply, SessionForkRequest, SessionPatch, SessionStats, SlashCommand, TaskInfo, TerminalHandlers, TerminalStream, UsageHistory,
   UsageReply, UsageMonitor, MonitorHistory,
   MessageSearchQuery, MessageSearchPage, MessageSearchHit, MessageSearchContext,
-  ServerUpdateSnapshot, UpdateComponentId, VoiceSettingsWrite, VoiceStatus, VoiceTier, VoiceTranscript,
+  ServerUpdateSnapshot, UpdateComponentId, VoiceSettingsWrite, VoiceStatus, VoiceStreamHandlers, VoiceTier, VoiceTranscript,
 } from '../types.ts';
 import { HttpClient, defined, providerQuery, withQuery, type Lang } from './client.ts';
 import { poll, type Poller } from './poll.ts';
 import { HttpTerminalStream, type WebSocketCtor } from './terminal.ts';
+import { openVoiceStream } from './voiceStream.ts';
 import { HttpProjectShellStream, projectShellRunPath, projectShellsPath } from './projectShell.ts';
 
 /** Events per page: the first tail and each older page. */
@@ -971,6 +972,11 @@ export class HttpBackend implements Backend {
   async transcribeVoice(wav: Blob, signal?: AbortSignal) {
     const response = await this.client.raw('/api/voice/transcribe', { method: 'POST', blobBody: wav, signal });
     return await response.json() as VoiceTranscript;
+  }
+  openVoiceStream(handlers: VoiceStreamHandlers) {
+    const Socket = this.o.WebSocket ?? (globalThis.WebSocket as unknown as WebSocketCtor | undefined);
+    if (!Socket) throw new BackendError(this.t('This browser has no WebSocket', '此浏览器不支持 WebSocket'), 0);
+    return openVoiceStream(this.client, Socket, handlers);
   }
   polishVoice(text: string, signal?: AbortSignal) {
     return this.client.json<{ text: string; ms: number }>('/api/voice/polish', { method: 'POST', body: { text }, signal: signal ?? AbortSignal.timeout(70_000) });

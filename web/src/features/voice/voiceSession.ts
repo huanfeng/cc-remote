@@ -3,21 +3,35 @@
 // it: the composer or terminal that registered itself (see useVoiceTarget).
 // Before the first recording the host is asked whether the model is ready, so
 // nobody talks for a minute only to learn that nothing can recognize it.
+//
+// With live recognition on (the host's setting) the audio streams to the host
+// while the person speaks: a preview shows what is being heard and each
+// utterance is replaced by the accurate model's text at its pause. The whole
+// recording is still kept here, so a broken stream falls back to recognizing
+// it in one piece.
 import { useEffect, useRef } from 'react';
 import { create } from 'zustand';
 import type { Backend } from '@/backend/backend';
 import { BackendError } from '@/backend/errors';
-import type { VoiceTranscript } from '@/backend/types';
+import type { VoiceStream, VoiceTranscript } from '@/backend/types';
 import { toast } from '@/components/ui/toast';
 import { t } from '@/lib/i18n';
 import { MAX_SECONDS, canRecord, startRecording, type Recording } from './audio';
 
 export type VoicePhase = 'idle' | 'checking' | 'starting' | 'recording' | 'transcribing';
+/** Live recordings may run longer: the host recognizes them as they go. */
+export const LIVE_MAX_SECONDS = 600;
 
 export interface VoiceTarget {
   /** The composer or terminal the text belongs to; focus inside it makes it the shortcut's target. */
   root(): HTMLElement | null;
   insert(result: VoiceTranscript): void;
+}
+
+/** What the live stream has shown so far: finished utterances and the one in progress. */
+export interface VoiceLive {
+  finals: string[];
+  preview: string;
 }
 
 interface VoiceSession {
@@ -26,6 +40,7 @@ interface VoiceSession {
   owner?: VoiceTarget;
   startedAt: number;
   level: number;
+  live?: VoiceLive;
   /** The model prompt is open. */
   setup: boolean;
   /** A shortcut is being recorded in Settings: shortcuts are off meanwhile. */
@@ -42,6 +57,18 @@ let request: AbortController | undefined;
 let stopWhenStarted = false;
 /** The host last confirmed ready: skips the check while it stays that way. */
 let ready: Backend | undefined;
+/** Whether that host wants live recognition. */
+let liveMode = false;
+
+interface LiveRun {
+  stream: VoiceStream;
+  finals: Map<number, string>;
+  preview?: { seg: number; text: string };
+  done: Promise<VoiceTranscript>;
+  resolve(result: VoiceTranscript): void;
+  reject(error: Error): void;
+}
+let run: LiveRun | undefined;
 
 export const markVoiceUnready = () => { ready = undefined; };
 
@@ -61,6 +88,7 @@ async function check(backend: Backend) {
       return false;
     }
     ready = backend;
+    liveMode = !!status.live;
     return true;
   } catch (e) {
     toast(t(`Voice input is not available: ${e instanceof Error ? e.message : String(e)}`, `语音输入暂不可用：${e instanceof Error ? e.message : String(e)}`), { variant: 'warning' });
@@ -68,6 +96,46 @@ async function check(backend: Backend) {
   } finally {
     if (useVoiceSession.getState().phase === 'checking') set({ phase: 'idle' });
   }
+}
+
+const showLive = (r: LiveRun) => {
+  if (run !== r) return;
+  const finals = [...r.finals.entries()].sort((a, b) => a[0] - b[0]).map(([, text]) => text);
+  set({ live: { finals, preview: r.preview && !r.finals.has(r.preview.seg) ? r.preview.text : '' } });
+};
+
+function openLive(backend: Backend): LiveRun | undefined {
+  let resolve!: (result: VoiceTranscript) => void, reject!: (error: Error) => void;
+  const done = new Promise<VoiceTranscript>((res, rej) => { resolve = res; reject = rej; });
+  done.catch(() => {}); // a failure before anyone waits is handled where it happens
+  const r = { finals: new Map(), done, resolve, reject } as unknown as LiveRun;
+  try {
+    r.stream = backend.openVoiceStream({
+      open: () => {},
+      preview: (seg, text) => { r.preview = { seg, text }; showLive(r); },
+      final: (seg, text) => { r.finals.set(seg, text); showLive(r); },
+      done: result => r.resolve(result),
+      error: (message, code) => {
+        if (run !== r) return;
+        if (code === 'not-installed') {
+          cancelVoice();
+          ready = undefined;
+          set({ setup: true });
+          return;
+        }
+        // Keep recording: the whole of it is recognized at the end instead.
+        run = undefined;
+        set({ live: undefined });
+        if (useVoiceSession.getState().phase === 'recording') {
+          toast(t('Live recognition stopped; the recording will be recognized when you finish.', '实时识别中断，结束录音后会整体识别。'), { variant: 'warning' });
+        }
+        r.reject(new Error(message));
+      },
+    });
+  } catch {
+    return undefined;
+  }
+  return r;
 }
 
 export async function startVoice(backend: Backend, owner: VoiceTarget) {
@@ -81,18 +149,26 @@ export async function startVoice(backend: Backend, owner: VoiceTarget) {
     return;
   }
   set({ phase: 'starting' });
-  void backend.warmVoice();
+  const r = liveMode ? openLive(backend) : undefined;
+  if (!r) void backend.warmVoice(); // the stream warms the models itself
+  run = r;
+  set({ live: r ? { finals: [], preview: '' } : undefined });
+  const max = r ? LIVE_MAX_SECONDS : MAX_SECONDS;
   try {
     const next = await startRecording({
+      maxSeconds: max,
+      onPcm: r ? pcm => { if (run === r) r.stream.send(pcm); } : undefined,
       onLevel: v => set({ level: Math.min(1, v * 8) }),
-      onLimit: () => { toast(t(`Stopped at the ${MAX_SECONDS / 60}-minute limit.`, `已达到 ${MAX_SECONDS / 60} 分钟上限，自动结束。`)); void stopVoice(backend); },
+      onLimit: () => { toast(t(`Stopped at the ${max / 60}-minute limit.`, `已达到 ${max / 60} 分钟上限，自动结束。`)); void stopVoice(backend); },
     });
     if (useVoiceSession.getState().phase !== 'starting') { next.cancel(); return; } // cancelled meanwhile
     recording = next;
     set({ phase: 'recording', startedAt: Date.now() });
     if (stopWhenStarted) void stopVoice(backend);
   } catch (e) {
-    set({ phase: 'idle', owner: undefined });
+    r?.stream.close();
+    run = undefined;
+    set({ phase: 'idle', owner: undefined, live: undefined });
     const name = (e as { name?: string })?.name;
     toast(name === 'NotAllowedError' || name === 'SecurityError'
       ? t('Microphone access was denied. Allow it in the browser or system settings.', '麦克风权限被拒绝，请在浏览器或系统设置中允许。')
@@ -106,28 +182,49 @@ export async function startVoice(backend: Backend, owner: VoiceTarget) {
 export async function stopVoice(backend: Backend) {
   const { phase } = useVoiceSession.getState();
   if (phase === 'checking' || phase === 'starting') { stopWhenStarted = true; return; }
-  const r = recording;
-  if (!r) return;
+  const rec = recording;
+  if (!rec) return;
   recording = undefined;
   set({ level: 0 });
-  const wav = await r.stop().catch(() => undefined);
+  const r = run;
+  r?.stream.stop(); // the host starts on the last utterance while the WAV is made
+  const wav = await rec.stop().catch(() => undefined);
   if (!wav) {
-    set({ phase: 'idle', owner: undefined });
+    r?.stream.close();
+    run = undefined;
+    set({ phase: 'idle', owner: undefined, live: undefined });
     toast(t('Too short to recognize.', '录音太短。'));
     return;
+  }
+  if (r && run === r) {
+    set({ phase: 'transcribing' });
+    try {
+      const result = await r.done;
+      if (run !== r) return; // cancelled
+      run = undefined;
+      deliver(result);
+      set({ phase: 'idle', owner: undefined, live: undefined });
+      return;
+    } catch {
+      if (useVoiceSession.getState().phase !== 'transcribing') return; // cancelled, or the model prompt took over
+      // The stream broke: recognize the recording in one piece.
+    }
   }
   await transcribeVoice(backend, wav);
 }
 
+function deliver(result: VoiceTranscript) {
+  if (!result.text.trim()) toast(t('No speech was recognized.', '没有识别出内容。'), { variant: 'warning' });
+  else useVoiceSession.getState().owner?.insert(result);
+}
+
 export async function transcribeVoice(backend: Backend, wav: Blob, owner?: VoiceTarget) {
   if (owner) set({ owner });
-  set({ phase: 'transcribing' });
+  set({ phase: 'transcribing', live: undefined });
   const controller = new AbortController();
   request = controller;
   try {
-    const result = await backend.transcribeVoice(wav, controller.signal);
-    if (!result.text.trim()) toast(t('No speech was recognized.', '没有识别出内容。'), { variant: 'warning' });
-    else useVoiceSession.getState().owner?.insert(result);
+    deliver(await backend.transcribeVoice(wav, controller.signal));
   } catch (e) {
     if (controller.signal.aborted) return;
     if (e instanceof BackendError && e.code === 'not-installed') { ready = undefined; set({ setup: true }); }
@@ -142,7 +239,11 @@ export function cancelVoice() {
   recording = undefined;
   request?.abort();
   request = undefined;
-  set({ phase: 'idle', level: 0, owner: undefined });
+  const r = run;
+  run = undefined;
+  r?.stream.close();
+  r?.reject(new Error('cancelled'));
+  set({ phase: 'idle', level: 0, owner: undefined, live: undefined });
 }
 
 export const closeVoiceSetup = () => set({ setup: false });
