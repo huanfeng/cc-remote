@@ -124,8 +124,12 @@ async function refresh() {
   if (job && job.active) {
     $('job').innerHTML = `<progress value="${job.done}" max="${job.total || 1}"></progress> 正在下载${NAMES[job.tier]}：${mb(job.done)} / ${mb(job.total)} <button id="stopjob">取消</button>`;
     $('stopjob').onclick = () => api('DELETE', '/api/install').then(refresh);
-  } else if (job && job.error) $('job').innerHTML = `<span class="warn">下载${NAMES[job.tier]}失败：${job.error}</span>（再次点击下载会接着上次继续）`;
-  else $('job').textContent = '';
+  } else if (job && job.error) {
+    const warn = document.createElement('span');
+    warn.className = 'warn';
+    warn.textContent = `下载${NAMES[job.tier]}失败：${job.error}`;
+    $('job').replaceChildren(warn, '（再次点击下载会接着上次继续）');
+  } else $('job').textContent = '';
   if (!settingsLoaded) {
     settingsLoaded = true;
     $('hotwords').value = status.hotwords;
