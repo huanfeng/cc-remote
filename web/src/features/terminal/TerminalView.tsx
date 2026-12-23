@@ -12,7 +12,9 @@ import { Spinner } from '@/components/ui/spinner';
 import { toast } from '@/components/ui/toast';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/components/lib/utils';
-import { useApp } from '@/store/app';
+import { hasFeature, useApp } from '@/store/app';
+import { insertText } from '@/features/voice/audio';
+import { VoiceButton } from '@/features/voice/VoiceButton';
 import { usePrefs } from '@/lib/prefs';
 import { t } from '@/lib/i18n';
 import { createTerminalEngine, initialUi, type TerminalEngine, type TerminalUi } from './terminalEngine';
@@ -156,6 +158,7 @@ function TerminalToolbar({ ui, mobile, fitDevice, zoom, engine, maximized, onTog
         </Tooltip>
       )}
       <div className="ml-auto flex shrink-0 items-center gap-0.5">
+        {!mobile && <TerminalVoice engine={engine} disabled={!open} />}
         <ToolButton mobile={mobile} label={ui.local ? t('Local mode: select text here. Click to give the keyboard and mouse back to the app', '本地模式：可直接选择文字，点击恢复对应用的键鼠输入') : t('Local mode: stop sending keys and mouse to the app so text can be selected', '本地模式：不再向应用发送键鼠，可直接选择文字')} pressed={ui.local} onClick={() => engine.current?.setLocal(!ui.local)}>{ui.local ? <TextCursorInput /> : <MousePointer2 />}</ToolButton>
         {ui.hasSelection && (
           <ToolButton mobile={mobile} label={t('Copy selection', '复制选中内容')} onClick={() => engine.current?.copySelection()}><Copy /></ToolButton>
@@ -244,9 +247,23 @@ function TerminalOverlay({ ui, onReconnect }: { ui: TerminalUi; onReconnect: () 
   );
 }
 
+/** Desktop: recognized speech is pasted into the terminal without Enter, so it can be checked first. */
+function TerminalVoice({ engine, disabled }: { engine: React.RefObject<TerminalEngine | undefined>; disabled: boolean }) {
+  const info = useApp(s => s.info);
+  if (!hasFeature(info, 'voice-input')) return null;
+  return <VoiceButton mobile={false} disabled={disabled} onText={result => {
+    const e = engine.current;
+    if (!e) return;
+    e.send(pastePayload(result.text, e.bracketedPaste()));
+    e.focus();
+  }} />;
+}
+
 function PhoneInput({ engine, disabled }: { engine: React.RefObject<TerminalEngine | undefined>; disabled: boolean }) {
   const [draft, setDraft] = useState('');
   const composing = useRef(false);
+  const info = useApp(s => s.info);
+  const box = useRef<HTMLTextAreaElement>(null);
   const press = (data: (app: boolean) => string) => { const e = engine.current; if (e) e.send(data(e.appCursor())); };
   // A message as the web sends one: pasted (newlines stay in it), then Enter on its own.
   const submit = () => {
@@ -282,6 +299,7 @@ function PhoneInput({ engine, disabled }: { engine: React.RefObject<TerminalEngi
       </div>
       <form className="flex items-end gap-2 px-2 py-1.5" onSubmit={event => { event.preventDefault(); submit(); }}>
         <textarea
+          ref={box}
           rows={1}
           value={draft}
           enterKeyHint="send"
@@ -296,6 +314,11 @@ function PhoneInput({ engine, disabled }: { engine: React.RefObject<TerminalEngi
           onCompositionEnd={() => { composing.current = false; }}
           onKeyDown={onKeyDown}
         />
+        {hasFeature(info, 'voice-input') && <VoiceButton mobile className="ml-0" onText={result => {
+          const el = box.current;
+          const next = insertText(draft, el ? el.selectionEnd : draft.length, result.text);
+          setDraft(next.text);
+        }} />}
         <Button type="submit" size="icon-lg" className="size-9 rounded-lg" disabled={disabled} aria-label={t('Send', '发送')} onPointerDown={event => event.preventDefault()}>
           <ArrowUp />
         </Button>

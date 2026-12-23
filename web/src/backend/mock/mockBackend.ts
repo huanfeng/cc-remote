@@ -8,7 +8,7 @@ import type { HostProxy, HostSettings, HostSettingsWrite, HostRestartResult, Pro
   Attachment, FileContent, ModelContext, NewSessionRequest, PendingRequest, Preferences, Provider, RequestAnswer, SendRequest,
   HostDirectoryListing, HostFileListing, ProjectFileListing, ProjectTextFile, ProjectGitChanges, ProjectGitDiff, ProjectGitStage, ProjectShell, ProjectShellStream,
   Session, SessionEvent, SessionForkReply, SessionForkRequest, SessionPatch, TerminalHandlers, TerminalStream, UsageReply, ProfileUsageReply,
-  MessageSearchQuery, MessageSearchHit,
+  MessageSearchQuery, MessageSearchHit, VoiceSettingsWrite, VoiceStatus, VoiceTier,
 } from '../types';
 import * as fx from './fixtures';
 import { dangerousPermission } from '@/domain/providers';
@@ -807,6 +807,71 @@ export class MockBackend implements Backend {
   async setUploadLimit(limitMiB: number) {
     this.uploadLimitMiB = limitMiB;
     return this.uploadLimit();
+  }
+
+  // ---------- voice input ----------
+  private voice: VoiceStatus = {
+    supported: true,
+    tiers: [
+      { tier: 'accurate', installed: false, size: 986_948_347, need: 986_948_347, ramMiB: 1600, worker: 'stopped' },
+      { tier: 'light', installed: false, size: 237_431_441, need: 237_431_441, ramMiB: 450, worker: 'stopped' },
+    ],
+    install: null, tier: 'accurate', hotwords: '', builtinHotwords: 'Claude Code,Codex,GitHub,React,pnpm', idleMinutes: 10, clean: true,
+    polish: { baseUrl: '', model: '', hasKey: false },
+  };
+  private voiceKey = '';
+  private voiceTimer?: ReturnType<typeof setInterval>;
+  async voiceStatus() { await latency(); return clone(this.voice); }
+  async saveVoiceSettings(v: VoiceSettingsWrite) {
+    await latency();
+    if (v.polish.apiKey !== undefined) this.voiceKey = v.polish.apiKey;
+    this.voice = { ...this.voice, tier: v.tier, hotwords: v.hotwords, idleMinutes: v.idleMinutes, clean: v.clean, polish: { baseUrl: v.polish.baseUrl, model: v.polish.model, hasKey: !!this.voiceKey } };
+    return clone(this.voice);
+  }
+  async installVoice(tier: VoiceTier) {
+    await latency();
+    if (this.voice.install?.active) throw new BackendError(t('A download is already running', '已有下载正在进行'), 409);
+    const entry = this.voice.tiers.find(x => x.tier === tier)!;
+    const install = { tier, active: true, done: 0, total: entry.need };
+    this.voice.install = install;
+    this.voiceTimer = setInterval(() => {
+      install.done = Math.min(install.total, install.done + install.total / 12);
+      if (install.done >= install.total) {
+        clearInterval(this.voiceTimer);
+        install.active = false;
+        entry.installed = true;
+        entry.need = 0;
+      }
+    }, 500);
+  }
+  async cancelVoiceInstall() {
+    clearInterval(this.voiceTimer);
+    if (this.voice.install?.active) this.voice.install = { ...this.voice.install, active: false, cancelled: true };
+  }
+  async removeVoiceModel(tier: VoiceTier) {
+    const entry = this.voice.tiers.find(x => x.tier === tier)!;
+    entry.installed = false; entry.need = entry.size; entry.worker = 'stopped';
+    return clone(this.voice);
+  }
+  async warmVoice() {
+    const entry = this.voice.tiers.find(x => x.tier === this.voice.tier)!;
+    if (entry.installed && entry.worker === 'stopped') { entry.worker = 'loading'; setTimeout(() => { entry.worker = 'ready'; }, 1500); }
+  }
+  async releaseVoice() { for (const entry of this.voice.tiers) entry.worker = 'stopped'; }
+  async transcribeVoice(wav: Blob) {
+    const entry = this.voice.tiers.find(x => x.tier === this.voice.tier)!;
+    if (!entry.installed) throw new BackendError(t('The speech model is not downloaded yet', '语音模型还没有下载'), 409, 'not-installed');
+    const coldStart = entry.worker !== 'ready';
+    await new Promise(r => setTimeout(r, coldStart ? 1500 : 600));
+    entry.worker = 'ready';
+    const raw = '嗯，帮我看一下这个react组件为什么会重复渲染';
+    const text = this.voice.clean ? '帮我看一下这个 React 组件为什么会重复渲染' : raw;
+    return { text, raw, tier: this.voice.tier, ms: 600, audioMs: Math.round((wav.size - 44) / 32), coldStart };
+  }
+  async polishVoice(text: string) {
+    if (!this.voice.polish.hasKey) throw new BackendError(t('Set up the AI rewrite in Settings first', '请先在设置里配置 AI 润色'), 409, 'not-configured');
+    await new Promise(r => setTimeout(r, 900));
+    return { text: text.replace(/[，。]?$/, '？'), ms: 900 };
   }
 
   async identity() { await latency(); return clone(this.identityValue); }

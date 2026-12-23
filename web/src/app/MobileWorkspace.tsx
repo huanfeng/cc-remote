@@ -216,7 +216,7 @@ export function MobileWorkspace() {
       </div>}
       {list.hosts.filter(host => resident.includes(host.id)).map(({ id }) => <iframe key={`${id}:${revisions[id] || 0}`} ref={element => { if (element) frames.current.set(id, element); else frames.current.delete(id); }}
         title={shownName(list.hosts.find(h => h.id === id) || { id, url: id, token: '' })}
-        sandbox="allow-scripts allow-same-origin allow-forms allow-downloads"
+        sandbox="allow-scripts allow-same-origin allow-forms allow-downloads" allow="microphone"
         src={`./index.html?mobile-host=1&host=${encodeURIComponent(id)}${import.meta.env.DEV && new URLSearchParams(location.search).has('mock') ? '&mock=1' : ''}`} className="absolute inset-0 h-full w-full border-0" style={{ display: id === active ? 'block' : 'none' }}
         onLoad={event => {
           const frame = event.currentTarget;

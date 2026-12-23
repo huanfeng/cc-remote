@@ -20,6 +20,7 @@ import (
 	"syscall"
 	"time"
 
+	"cc-remote/internal/asr"
 	"cc-remote/internal/channel"
 	"cc-remote/internal/claude"
 	"cc-remote/internal/config"
@@ -148,6 +149,9 @@ func run() error {
 			return terminal.RunHook()
 		case "terminal-status":
 			return terminal.RunStatus()
+		case "asr-worker":
+			// The host's speech recognition companion (internal/asr).
+			return asr.RunWorker()
 		}
 	}
 	i18n.Set(cliLanguage())

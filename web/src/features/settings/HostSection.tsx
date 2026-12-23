@@ -19,6 +19,7 @@ import { ConnectionLogPanel } from '@/features/standalone/ConnectionLogPanel';
 import { STANDALONE } from '@/lib/hosts';
 import { ServerUpdates } from './ServerUpdates';
 import { UploadLimitSetting } from './UploadLimitSetting';
+import { VoiceSettings } from '@/features/voice/VoiceSettings';
 
 type Look = { name: string; color: string; icon: string };
 const MAX_ICON = 3;
@@ -71,6 +72,7 @@ export function HostSection({ mobile }: { mobile: boolean }) {
       <ConnectionAddresses />
       {STANDALONE && <ConnectionLogPanel className="mb-4 mt-2 px-1" />}
       <UploadLimitSetting />
+      <VoiceSettings />
 
       <GroupTitle>{t('Host', '宿主')}</GroupTitle>
       <GroupCard>

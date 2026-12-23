@@ -28,3 +28,18 @@ func (s *Store) SetUploadLimitMiB(limit int) error {
 ON CONFLICT(key) DO UPDATE SET value=excluded.value`, uploadLimitMiB, limit)
 	return err
 }
+
+const voiceInput = "voice_input"
+
+// VoiceInput is the voice input settings as JSON; "" when never saved.
+func (s *Store) VoiceInput() (string, error) {
+	var v string
+	err := s.db.QueryRow("SELECT COALESCE((SELECT value FROM host_preferences WHERE key=?),'')", voiceInput).Scan(&v)
+	return v, err
+}
+
+func (s *Store) SetVoiceInput(v string) error {
+	_, err := s.db.Exec(`INSERT INTO host_preferences(key,value) VALUES(?,?)
+ON CONFLICT(key) DO UPDATE SET value=excluded.value`, voiceInput, v)
+	return err
+}

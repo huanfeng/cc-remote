@@ -39,6 +39,10 @@ import { FOLLOW_LATEST_EVENT } from '@/features/conversation/useTranscriptScroll
 import { sendIds } from './sendIds';
 import { useDraft, useDrafts } from './drafts';
 import { AttachmentStrip, ContextRing, InlineMenu, PendingQueue, SuggestionBar, mentionItem, type Uploading } from './parts';
+import { insertText } from '@/features/voice/audio';
+import { VoiceButton } from '@/features/voice/VoiceButton';
+import { VoiceResultBar, type VoiceInsert } from '@/features/voice/VoiceResultBar';
+import type { VoiceTranscript } from '@/backend/types';
 
 export interface ComposerProps {
   session: Session;
@@ -113,6 +117,27 @@ export function Composer({ session, transcript, mobile, referenceTarget, quoteTa
   const setDraftText = (value: string) => {
     if (recall) setRecall({ ...recall, text: value });
     else setText(id, value);
+  };
+
+  // ---------- voice input ----------
+  const voiceOn = hasFeature(info, 'voice-input');
+  const [voice, setVoice] = useState<VoiceInsert>();
+  // The bar follows the inserted text only while it is still unedited.
+  const voiceLive = !!voice && text.slice(voice.start, voice.start + voice.text.length) === voice.text;
+  useEffect(() => { setVoice(undefined); }, [id]);
+  const insertVoice = (result: VoiceTranscript) => {
+    const at = Math.min(Math.max(caret, offsetRef.current), text.length);
+    const next = insertText(text, at, result.text);
+    setDraftText(next.text);
+    focusAt(next.caret);
+    setVoice({ start: next.start, text: result.text, result });
+  };
+  const replaceVoice = (value: string, polished: boolean) => {
+    if (!voice || !voiceLive) return;
+    const next = text.slice(0, voice.start) + value + text.slice(voice.start + voice.text.length);
+    setDraftText(next);
+    focusAt(voice.start + value.length);
+    setVoice({ ...voice, text: value, polished });
   };
 
   // ---------- slash commands ----------
@@ -571,6 +596,7 @@ export function Composer({ session, transcript, mobile, referenceTarget, quoteTa
       )}
 
       <AttachmentStrip attachments={attachments} uploading={uploading} mobile={mobile} onCancel={cancelUpload} onRemove={aid => setAttachments(id, l => l.filter(a => a.id !== aid))} />
+      {voice && voiceLive && <VoiceResultBar insert={voice} mobile={mobile} onReplace={replaceVoice} onDismiss={() => setVoice(undefined)} />}
 
       <div className="relative">
         <textarea
@@ -653,6 +679,7 @@ export function Composer({ session, transcript, mobile, referenceTarget, quoteTa
             </TooltipContent>
           </Tooltip>
         )}
+        {voiceOn && <VoiceButton mobile={mobile} onText={insertVoice} />}
         {showStop ? (
           <Tooltip>
             <TooltipTrigger asChild>

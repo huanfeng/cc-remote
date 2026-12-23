@@ -42,7 +42,7 @@ export type SessionStatus =
   | 'running' | 'waiting' | 'idle' | 'completed' | 'interrupted' | 'failed' | 'stopped' | 'error';
 
 /** Features a host declares in /api/info; request bodies may only use fields a host declares. */
-export type HostFeature = 'sendId' | 'mentions' | 'codex' | 'codexSteer' | 'queueControls' | 'archive' | 'session-rename' | 'session-pin' | 'project-shell' | 'project-shell-tabs' | 'project-shell-pane-groups' | 'project-shell-pane-layout' | 'message-search' | 'session-fork' | 'project-files' | 'host-files' | 'host-directories' | 'host-mkdir' | 'host-text-edit' | 'project-text-edit' | 'project-file-search' | 'project-git' | 'codex-terminal' | 'codex-terminal-managed';
+export type HostFeature = 'sendId' | 'mentions' | 'codex' | 'codexSteer' | 'queueControls' | 'archive' | 'session-rename' | 'session-pin' | 'project-shell' | 'project-shell-tabs' | 'project-shell-pane-groups' | 'project-shell-pane-layout' | 'message-search' | 'session-fork' | 'project-files' | 'host-files' | 'host-directories' | 'host-mkdir' | 'host-text-edit' | 'project-text-edit' | 'project-file-search' | 'project-git' | 'codex-terminal' | 'codex-terminal-managed' | 'voice-input';
 
 export interface MessageSearchQuery {
   q: string;
@@ -754,3 +754,28 @@ export interface HostRestartResult { status: 'restarting' | 'waiting'; busy: str
 export interface ProxyTestResult { id: string; name: string; ok: boolean; proxied: boolean; status?: number; latencyMs: number; error?: string }
 
 export interface UploadLimit { limitMiB: number; maxMiB: number }
+
+/** A speech recognition model on the host: accurate (Qwen3-ASR) or light (SenseVoice). */
+export type VoiceTier = 'accurate' | 'light';
+export interface VoiceTierStatus { tier: VoiceTier; installed: boolean; size: number; need: number; ramMiB: number; worker: 'stopped' | 'loading' | 'ready' }
+export interface VoiceInstall { tier: VoiceTier; active: boolean; done: number; total: number; error?: string; cancelled?: boolean }
+export interface VoiceStatus {
+  supported: boolean;
+  tiers: VoiceTierStatus[];
+  install: VoiceInstall | null;
+  tier: VoiceTier;
+  hotwords: string;
+  builtinHotwords: string;
+  idleMinutes: number;
+  clean: boolean;
+  polish: { baseUrl: string; model: string; hasKey: boolean };
+}
+/** apiKey: leave out to keep the saved key, "" to remove it. */
+export interface VoiceSettingsWrite {
+  tier: VoiceTier;
+  hotwords: string;
+  idleMinutes: number;
+  clean: boolean;
+  polish: { baseUrl: string; model: string; apiKey?: string };
+}
+export interface VoiceTranscript { text: string; raw: string; tier: VoiceTier; ms: number; audioMs: number; coldStart: boolean }

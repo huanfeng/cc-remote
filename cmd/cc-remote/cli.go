@@ -52,7 +52,7 @@ func routeCLI(args []string) cliRoute {
 		case "list", "ls":
 			command = "ls"
 			args = args[1:]
-		case "session", "shell", "run", "serve", "service", "status", "start", "stop", "restart", "logs", "config", "alias", "update", "claude", "codex", "local", "oauth", "profile", "hook", "permission-mcp", "channel", "channel-session-hook", "channel-ask-hook", "terminal-hook", "terminal-status":
+		case "session", "shell", "run", "serve", "service", "status", "start", "stop", "restart", "logs", "config", "alias", "update", "claude", "codex", "local", "oauth", "profile", "hook", "permission-mcp", "channel", "channel-session-hook", "channel-ask-hook", "terminal-hook", "terminal-status", "asr-worker":
 			command = args[0]
 			args = args[1:]
 		default:
@@ -109,7 +109,7 @@ func hasSubcommand(command string) bool {
 
 func internalCommand(command string) bool {
 	switch command {
-	case "hook", "permission-mcp", "channel", "channel-session-hook", "channel-ask-hook", "terminal-hook", "terminal-status":
+	case "hook", "permission-mcp", "channel", "channel-session-hook", "channel-ask-hook", "terminal-hook", "terminal-status", "asr-worker":
 		return true
 	}
 	return false

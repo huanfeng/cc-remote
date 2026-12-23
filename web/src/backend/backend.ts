@@ -14,6 +14,7 @@ import type {
   UsageHistory, UsageReply, UsageMonitor, MonitorHistory,
   MessageSearchQuery, MessageSearchPage, MessageSearchHit, MessageSearchContext,
   ServerUpdateSnapshot, UpdateComponentId,
+  VoiceSettingsWrite, VoiceStatus, VoiceTier, VoiceTranscript,
 } from './types';
 
 export type Unsubscribe = () => void;
@@ -194,6 +195,20 @@ export interface Backend {
   testHostProxy(v: HostProxy): Promise<ProxyTestResult[]>;
   uploadLimit(): Promise<UploadLimit | undefined>;
   setUploadLimit(limitMiB: number): Promise<UploadLimit>;
+  // Voice input (host feature voice-input): the host recognizes speech with a local model.
+  voiceStatus(): Promise<VoiceStatus>;
+  saveVoiceSettings(v: VoiceSettingsWrite): Promise<VoiceStatus>;
+  /** Starts a download in the background; voiceStatus().install reports it. */
+  installVoice(tier: VoiceTier): Promise<void>;
+  cancelVoiceInstall(): Promise<void>;
+  removeVoiceModel(tier: VoiceTier): Promise<VoiceStatus>;
+  /** Loads the model while the person speaks; failures are ignored. */
+  warmVoice(): Promise<void>;
+  releaseVoice(): Promise<void>;
+  /** A 16 kHz mono 16-bit WAV; a 409 with code "not-installed" when the model is missing. */
+  transcribeVoice(wav: Blob, signal?: AbortSignal): Promise<VoiceTranscript>;
+  /** Rewrites text with the AI set up in the voice settings; a 409 "not-configured" without one. */
+  polishVoice(text: string, signal?: AbortSignal): Promise<{ text: string; ms: number }>;
   identity(): Promise<HostIdentity>;
   saveIdentity(v: { name: string; color: string; icon: string }): Promise<HostIdentity>;
   oauthProfiles(): Promise<{ id: string; name: string; notes?: string; baseUrl?: string }[]>;

@@ -23,6 +23,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"cc-remote/internal/asr"
 	"cc-remote/internal/claude"
 	"cc-remote/internal/hostauth"
 	"cc-remote/internal/i18n"
@@ -72,6 +73,9 @@ type Config struct {
 	// HostSettings is the saved part of the start settings the web page edits;
 	// nil when not run as a service. HostFacts describes the others.
 	HostSettings HostSettingsStore
+	// VoiceCommand starts the speech recognition worker; nil runs this
+	// executable's asr-worker subcommand (tests replace it).
+	VoiceCommand asr.Command
 	HostFacts    []HostFact
 }
 
@@ -147,7 +151,7 @@ type Server struct {
 	listen            string // bound addresses, guarded by mu; changed by a reload
 	proxies           proxyLinks
 	agyNative         agyNativeCache
-	closedOnce        bool   // Close saved the running terminal sessions
+	closedOnce        bool // Close saved the running terminal sessions
 	channels          map[string]*channelConnection
 	modelCache        modelsCache
 	statusCache       statusCache
@@ -162,6 +166,7 @@ type Server struct {
 	agyUsageCache     agyUsageCache
 	monitor           usageMonitor
 	monitorDone       chan struct{}
+	voice             *voiceService // nil without a data directory (voice.go)
 	// configMu serializes writers of preferences.json, Claude settings.json and
 	// session overrides, keeping their file I/O off s.mu. Order: configMu, then s.mu.
 	configMu sync.Mutex
@@ -174,6 +179,13 @@ func New(st *store.Store, cfg Config) *Server {
 	}
 	s := &Server{switching: map[string]bool{}, store: st, cfg: cfg, runs: map[string]*execution{}, procs: map[string]*sessionRuntime{}, sent: sends{}, terminals: map[string]*terminalSession{}, startProcess: start, stopReaper: make(chan struct{}), listen: cfg.Listen, idleTimeout: processIdleTimeout, requests: map[string]*pending{}, channels: map[string]*channelConnection{}}
 	s.initComponentUpdates()
+	if cfg.DataDir != "" {
+		saved, err := st.VoiceInput()
+		if err != nil {
+			log.Printf("voice input settings: %v", err)
+		}
+		s.voice = newVoiceService(cfg.DataDir, cfg.VoiceCommand, saved)
+	}
 	go s.reapIdle(s.stopReaper, time.Minute)
 	if cfg.DataDir != "" {
 		s.monitorDone = make(chan struct{})
@@ -193,6 +205,15 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/proxy/links", s.proxyLinkAPI)
 	mux.HandleFunc("GET /api/profiles", s.profilesAPI)
 	mux.HandleFunc("GET /api/settings/upload-limit", s.uploadLimit)
+	mux.HandleFunc("GET /api/voice", s.voiceStatus)
+	mux.HandleFunc("PUT /api/voice/settings", s.saveVoiceSettings)
+	mux.HandleFunc("POST /api/voice/install/{tier}", s.installVoice)
+	mux.HandleFunc("DELETE /api/voice/install", s.cancelVoiceInstall)
+	mux.HandleFunc("DELETE /api/voice/models/{tier}", s.removeVoiceModel)
+	mux.HandleFunc("POST /api/voice/warm", s.warmVoice)
+	mux.HandleFunc("POST /api/voice/release", s.releaseVoice)
+	mux.HandleFunc("POST /api/voice/transcribe", s.transcribeVoice)
+	mux.HandleFunc("POST /api/voice/polish", s.polishVoice)
 	mux.HandleFunc("PUT /api/settings/upload-limit", s.uploadLimit)
 	mux.HandleFunc("GET /api/profiles/switch-warning", s.supplierSwitchWarning)
 	mux.HandleFunc("PUT /api/profiles/switch-warning", s.supplierSwitchWarning)
@@ -451,6 +472,9 @@ func (s *Server) info(w http.ResponseWriter, r *http.Request) {
 	features := hostFeatures
 	if s.projectShellEnabled() {
 		features = slices.Concat(features, []string{"project-shell", "project-shell-tabs", "project-shell-pane-groups", "project-shell-pane-layout"})
+	}
+	if s.voice != nil && asr.Supported() {
+		features = slices.Concat(features, []string{"voice-input"})
 	}
 	respond(w, 200, map[string]any{"version": s.cfg.Version, "cwd": s.cfg.Cwd, "claudeAvailable": err == nil, "claudeVersion": version, "codexAvailable": codexErr == nil, "agyAvailable": agyErr == nil, "providers": engine.IDs(), "engines": engine.All(), "attachCommand": s.cfg.AttachCommand, "restartPending": s.pendingRestart(), "language": s.language(), "name": name, "color": hex, "icon": id.Icon, "features": features})
 }
@@ -1578,6 +1602,9 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) Close(ctx context.Context) error {
+	if s.voice != nil {
+		defer s.voice.close()
+	}
 	waitForShells := s.projectShells.shutdown()
 	defer waitForShells(ctx)
 	s.mu.Lock()

@@ -17,7 +17,7 @@ import type { HostProxy, HostSettings, HostSettingsWrite, HostRestartResult, Pro
   SessionEvent, SessionForkReply, SessionForkRequest, SessionPatch, SessionStats, SlashCommand, TaskInfo, TerminalHandlers, TerminalStream, UsageHistory,
   UsageReply, UsageMonitor, MonitorHistory,
   MessageSearchQuery, MessageSearchPage, MessageSearchHit, MessageSearchContext,
-  ServerUpdateSnapshot, UpdateComponentId,
+  ServerUpdateSnapshot, UpdateComponentId, VoiceSettingsWrite, VoiceStatus, VoiceTier, VoiceTranscript,
 } from '../types.ts';
 import { HttpClient, defined, providerQuery, withQuery, type Lang } from './client.ts';
 import { poll, type Poller } from './poll.ts';
@@ -958,6 +958,22 @@ export class HttpBackend implements Backend {
 
   setUploadLimit(limitMiB: number) {
     return this.client.json<UploadLimit>(UPLOAD_LIMIT, { method: 'PUT', body: { limitMiB }, signal: AbortSignal.timeout(5_000) });
+  }
+
+  // ---------- voice input ----------
+  voiceStatus() { return this.client.json<VoiceStatus>('/api/voice', { signal: AbortSignal.timeout(10_000) }); }
+  saveVoiceSettings(v: VoiceSettingsWrite) { return this.client.json<VoiceStatus>('/api/voice/settings', { method: 'PUT', body: v, signal: AbortSignal.timeout(10_000) }); }
+  async installVoice(tier: VoiceTier) { await this.client.json(`/api/voice/install/${enc(tier)}`, { method: 'POST' }); }
+  async cancelVoiceInstall() { await this.client.raw('/api/voice/install', { method: 'DELETE' }); }
+  removeVoiceModel(tier: VoiceTier) { return this.client.json<VoiceStatus>(`/api/voice/models/${enc(tier)}`, { method: 'DELETE' }); }
+  async warmVoice() { await this.client.raw('/api/voice/warm', { method: 'POST' }).catch(() => {}); }
+  async releaseVoice() { await this.client.raw('/api/voice/release', { method: 'POST' }); }
+  async transcribeVoice(wav: Blob, signal?: AbortSignal) {
+    const response = await this.client.raw('/api/voice/transcribe', { method: 'POST', blobBody: wav, signal });
+    return await response.json() as VoiceTranscript;
+  }
+  polishVoice(text: string, signal?: AbortSignal) {
+    return this.client.json<{ text: string; ms: number }>('/api/voice/polish', { method: 'POST', body: { text }, signal: signal ?? AbortSignal.timeout(70_000) });
   }
 
   async identity() { return withIdentity(await this.get<HostIdentity>('/api/identity')); }
