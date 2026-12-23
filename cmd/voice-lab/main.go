@@ -46,6 +46,8 @@ func main() {
 	listen := flag.String("listen", "", "listen address (default 127.0.0.1:8790, or 0.0.0.0:8790 with --lan)")
 	lan := flag.Bool("lan", false, "serve HTTPS with a self-signed certificate on all addresses, so phones can record")
 	threads := flag.Int("threads", 0, "decoder threads (default: half the CPUs, at most 4)")
+	online := flag.String("online", "", "directory with chunk-<ms>-model/ folders of a streaming transducer (X-ASR-zh-en), to try live recognition")
+	onlineThreads := flag.Int("online-threads", 2, "threads for the streaming model")
 	flag.Parse()
 	if *listen == "" {
 		*listen = "127.0.0.1:8790"
@@ -78,6 +80,11 @@ func main() {
 	api.HandleFunc("POST /api/workers/{tier}/warm", lab.warmWorker)
 	api.HandleFunc("PUT /api/settings", lab.settings)
 	api.HandleFunc("POST /api/transcribe/{tier}", lab.transcribe)
+	live := &liveModels{dir: *online, lab: lab, threads: *onlineThreads}
+	if *online != "" {
+		api.HandleFunc("GET /api/live/info", live.info)
+		api.HandleFunc("GET /api/live", live.live)
+	}
 	mux.Handle("/api/", requireToken(token, api))
 
 	ln, err := net.Listen("tcp", *listen)
@@ -113,7 +120,11 @@ func main() {
 
 func requireToken(token string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if token != "" && subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Lab-Token")), []byte(token)) != 1 {
+		got := r.Header.Get("X-Lab-Token")
+		if got == "" {
+			got = r.URL.Query().Get("token") // a browser WebSocket cannot send the header
+		}
+		if token != "" && subtle.ConstantTimeCompare([]byte(got), []byte(token)) != 1 {
 			http.Error(w, "missing or wrong token (open the URL printed by voice-lab)", http.StatusUnauthorized)
 			return
 		}

@@ -64,6 +64,18 @@
     </div>
   </section>
 
+  <section id="liveSection" style="display:none">
+    <h2>实时识别 <span class="muted">流式模型实验：边说边出字，停止后用精准档识别同一段做对比</span></h2>
+    <div class="row" style="margin-bottom:8px">
+      <span class="muted">分块</span><select id="liveChunk"></select>
+      <span class="muted">越小出字越快、准确率越低</span>
+    </div>
+    <button id="liveRec" class="primary" style="width:100%;padding:14px;font-size:17px;border-radius:12px">点击开始实时识别</button>
+    <div class="text" id="liveText" style="min-height:3em;margin-top:10px;font-size:18px"></div>
+    <div class="muted" id="liveStats"></div>
+    <div id="liveHistory"></div>
+  </section>
+
   <section>
     <h2>结果</h2>
     <div id="results" class="muted">还没有录音</div>
@@ -305,6 +317,86 @@ async function recognize(wav) {
     });
   }
 }
+
+// ---------- live (streaming model) ----------
+let live = null;
+async function initLive() {
+  const info = await api('GET', '/api/live/info').catch(() => null);
+  if (!info || !info.chunks.length) return;
+  $('liveSection').style.display = '';
+  $('liveChunk').innerHTML = info.chunks.map(c => `<option value="${c}" ${c === 480 ? 'selected' : ''}>${c} ms</option>`).join('');
+  $('liveRec').onclick = () => live ? stopLive() : startLive();
+}
+async function startLive() {
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  } catch (e) { alert('无法使用麦克风：' + e.message); return; }
+  const chunk = $('liveChunk').value;
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const ws = new WebSocket(`${proto}//${location.host}/api/live?chunk=${chunk}&token=${encodeURIComponent(token)}`);
+  ws.binaryType = 'arraybuffer';
+  const ctx = new AudioContext();
+  const source = ctx.createMediaStreamSource(stream);
+  const node = ctx.createScriptProcessor(1024, 1, 1); // ~21 ms pieces
+  const step = ctx.sampleRate / 16000;
+  let pos = 0, next = step, sum = 0, n = 0;
+  const queue = [];
+  const started = performance.now();
+  const st = { first: 0, updates: 0, decode: [], spoken: 0 };
+  node.onaudioprocess = e => {
+    const x = e.inputBuffer.getChannelData(0);
+    const out = new Int16Array(Math.ceil(x.length / step) + 1); let k = 0;
+    for (let i = 0; i < x.length; i++) {
+      sum += x[i]; n++; pos++;
+      if (pos >= next) { const v = Math.max(-1, Math.min(1, sum / n)); out[k++] = v < 0 ? v * 0x8000 : v * 0x7fff; sum = 0; n = 0; next += step; }
+    }
+    const pcm = out.slice(0, k).buffer;
+    if (ws.readyState === 1) { while (queue.length) ws.send(queue.shift()); ws.send(pcm); } else queue.push(pcm);
+  };
+  source.connect(node); node.connect(ctx.destination);
+  $('liveText').textContent = ''; $('liveStats').textContent = chunk + ' ms 分块 · 连接中…';
+  ws.onmessage = ev => {
+    const m = JSON.parse(ev.data);
+    if (m.error) { $('liveStats').textContent = '出错：' + m.error; return; }
+    if (m.loadMs) { $('liveStats').textContent = `模型加载 ${m.loadMs} ms`; return; }
+    if (m.qwen !== undefined) {
+      const h = document.createElement('div'); h.className = 'result';
+      h.innerHTML = `<div class="muted"></div><div><span class="tag">流式 ${chunk}ms</span><span class="text"></span></div><div><span class="tag">精准档</span><span class="text"></span> <span class="muted"></span></div>`;
+      h.children[0].textContent = new Date().toLocaleTimeString() + ' · ' + $('liveStats').textContent;
+      h.children[1].querySelector('.text').textContent = st.final || '';
+      h.children[2].querySelector('.text').textContent = m.qwen;
+      h.children[2].querySelector('.muted').textContent = `（整段识别 ${m.qwenMs} ms）`;
+      $('liveHistory').prepend(h);
+      return;
+    }
+    if (m.final) {
+      st.final = m.text;
+      $('liveText').textContent = m.text;
+      $('liveStats').textContent = `${chunk} ms 分块 · 首字 ${st.first ? (st.first / 1000).toFixed(2) + ' 秒' : '-'} · 更新 ${st.updates} 次 · 每次解码中位 ${median(st.decode)} ms · 停止后定稿 ${m.ms} ms`;
+      return;
+    }
+    if (!st.first) st.first = performance.now() - started;
+    st.updates++; st.decode.push(m.ms);
+    $('liveText').textContent = m.text;
+    $('liveStats').textContent = `${chunk} ms 分块 · 已听 ${(m.audioMs / 1000).toFixed(1)} 秒 · 本次解码 ${m.ms} ms`;
+  };
+  ws.onclose = () => { if (live && live.ws === ws) teardownLive(); };
+  live = { ws, ctx, stream, node };
+  $('liveRec').classList.add('on'); $('liveRec').style.background = 'var(--rec)'; $('liveRec').textContent = '点击停止';
+}
+function median(a) { const b = [...a].sort((x, y) => x - y); return b.length ? b[b.length >> 1] : '-'; }
+function teardownLive() {
+  const l = live; live = null;
+  l.node.onaudioprocess = null; l.stream.getTracks().forEach(t => t.stop()); l.ctx.close();
+  $('liveRec').style.background = ''; $('liveRec').textContent = '点击开始实时识别';
+  return l;
+}
+function stopLive() {
+  const l = teardownLive();
+  if (l.ws.readyState === 1) l.ws.send('stop');
+}
+initLive();
 </script>
 </body>
 </html>
