@@ -4,6 +4,7 @@ export const terminalPalettes = ['dark', 'light', 'ocean', 'warm', 'app'] as con
 export type TerminalPalette = typeof terminalPalettes[number];
 export const isTerminalPalette = (value: unknown): value is TerminalPalette =>
   terminalPalettes.some(palette => palette === value);
+import { decodeVoiceShortcuts, type VoiceShortcut } from './voiceShortcut.ts';
 export type SendKey = 'enter' | 'mod-enter';
 export type ProjectShellShortcut = 'default' | 'alt-f' | 'ctrl-backquote' | 'ctrl-shift-f12' | 'disabled';
 export interface PreferenceValues {
@@ -26,6 +27,9 @@ export interface PreferenceValues {
   newSessionMode: 'terminal' | 'managed';
   hiddenRecaps: string[];
   notify: { on: boolean; waiting: boolean; done: boolean; failed: boolean };
+  /** Show the mic on this device (the host must also offer voice input). */
+  voiceInput: boolean;
+  voiceShortcuts: VoiceShortcut[];
 }
 
 /** Apply only locally changed keys, retaining edits made in another view. */
@@ -61,6 +65,7 @@ export function decodePreferences(raw: string, defaults: PreferenceValues): Pref
     if (!state || typeof state !== 'object' || Array.isArray(state)) return;
     const values = { ...defaults };
     for (const key of Object.keys(defaults) as (keyof PreferenceValues)[]) {
+      if (key === 'voiceShortcuts') continue;
       const value = state[key];
       const fallback = defaults[key];
       if (typeof fallback === 'boolean' ? typeof value === 'boolean'
@@ -77,6 +82,7 @@ export function decodePreferences(raw: string, defaults: PreferenceValues): Pref
     if (!['enter', 'mod-enter'].includes(values.sendKey)) values.sendKey = defaults.sendKey;
     if (!['default', 'alt-f', 'ctrl-backquote', 'ctrl-shift-f12', 'disabled'].includes(values.projectShellShortcut)) values.projectShellShortcut = defaults.projectShellShortcut;
     if (!['terminal', 'managed'].includes(values.newSessionMode)) values.newSessionMode = defaults.newSessionMode;
+    values.voiceShortcuts = decodeVoiceShortcuts(state.voiceShortcuts) ?? defaults.voiceShortcuts;
     if (envelope.version !== 2) values.hiddenRecaps = [];
     return values;
   } catch { return; }

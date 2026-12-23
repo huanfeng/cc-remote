@@ -28,6 +28,7 @@ import { trackVisualViewport } from '@/domain/viewport';
 import { toast } from '@/components/ui/toast';
 import { DesktopShell } from '@/app/DesktopShell';
 import { MobileShell } from '@/app/MobileShell';
+import { VoiceRoot } from '@/features/voice/VoiceRoot';
 import { Surfaces } from '@/features/dialogs/Surfaces';
 import { ProjectShellWorkspace } from '@/features/projectShell/ProjectShellWorkspace';
 import { useGlobalShortcuts } from '@/app/shortcuts';
@@ -285,6 +286,7 @@ function Shell() {
     <ProjectShellWorkspace mobile={mobile}>
       {mobile ? <MobileShell /> : <DesktopShell />}
       <Surfaces />
+      <VoiceRoot mobile={mobile} />
     </ProjectShellWorkspace>
   );
 }

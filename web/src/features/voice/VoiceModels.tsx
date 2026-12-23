@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { ErrorText, errorMessage } from '@/features/dialogs/common';
 import { t } from '@/lib/i18n';
+import { markVoiceUnready } from './voiceSession';
 
 export const tierName = (tier: VoiceTier) => tier === 'accurate'
   ? t('Accurate · Qwen3-ASR 0.6B', '精准 · Qwen3-ASR 0.6B')
@@ -135,7 +136,7 @@ export function VoiceModels({ status, onChange, only }: { status: VoiceStatus; o
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>{t('Cancel', '取消')}</AlertDialogCancel>
-          <AlertDialogAction variant="destructive" onClick={() => { const tier = removing!; setRemoving(undefined); void run(() => backend.removeVoiceModel(tier)); }}>{t('Delete', '删除')}</AlertDialogAction>
+          <AlertDialogAction variant="destructive" onClick={() => { const tier = removing!; setRemoving(undefined); markVoiceUnready(); void run(() => backend.removeVoiceModel(tier)); }}>{t('Delete', '删除')}</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

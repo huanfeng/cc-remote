@@ -1,4 +1,4 @@
-// This browser: language, theme and palette, send key, notifications. All of
+// This browser: language, theme and palette, send key, voice input, notifications. All of
 // it is stored in this browser only and applies at once.
 import { useState, useSyncExternalStore } from 'react';
 import { Check } from 'lucide-react';
@@ -15,6 +15,7 @@ import { GroupTitle, SectionHeader } from './parts';
 import { DESKTOP } from '@/platform/desktop';
 import { MOBILE } from '@/platform/runtime';
 import { projectShellShortcut, projectShellShortcutLabel } from '@/features/projectShell/projectShellKeys';
+import { VoiceDeviceSettings } from '@/features/voice/VoiceDeviceSettings';
 import { appPalettes, appPaletteLabels, appThemes, appThemeLabels, terminalPaletteLabels } from './appearanceOptions';
 
 export function BrowserSection({ mobile }: { mobile: boolean }) {
@@ -106,6 +107,8 @@ export function BrowserSection({ mobile }: { mobile: boolean }) {
           control={<Switch checked={clipboardWrite} onCheckedChange={value => set({ terminalClipboardWrite: value })} aria-label={t('Let terminal programs copy to the clipboard', '允许终端内的程序写入剪贴板')} />}
         />
       </GroupCard>
+
+      <VoiceDeviceSettings mobile={mobile} keyboard={!mobile && !MOBILE} />
 
       {!MOBILE && <>
         <GroupTitle>{t('Notifications', '通知')}</GroupTitle>

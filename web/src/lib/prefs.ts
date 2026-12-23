@@ -1,6 +1,7 @@
 // Shared preferences follow storage across tabs and desktop Webviews. Sidebar
 // layout stays local to each mounted view; unavailable storage remains optional.
 import { create } from 'zustand';
+import { DEFAULT_VOICE_SHORTCUTS } from '../domain/voiceShortcut.ts';
 import { decodePreferences, mergePreferencePatch, type PreferenceValues } from '../domain/preferences.ts';
 export type { ThemePref, Palette, SendKey, ProjectShellShortcut } from '../domain/preferences.ts';
 
@@ -19,6 +20,7 @@ const defaults: PreferenceValues = {
   collapsedProjects: {}, pinnedProjects: {}, toolsExpanded: false, terminalView: {},
   terminalZoom: 1, terminalFit: false, terminalCopyOnSelect: true, terminalClipboardWrite: true, newSessionMode: 'terminal',
   hiddenRecaps: [], notify: { on: false, waiting: true, done: true, failed: true },
+  voiceInput: true, voiceShortcuts: DEFAULT_VOICE_SHORTCUTS,
 };
 function read() {
   try { const raw = localStorage.getItem(KEY); return raw ? decodePreferences(raw, defaults) : undefined; }

@@ -41,6 +41,7 @@ import { useDraft, useDrafts } from './drafts';
 import { AttachmentStrip, ContextRing, InlineMenu, PendingQueue, SuggestionBar, mentionItem, type Uploading } from './parts';
 import { insertText } from '@/features/voice/audio';
 import { VoiceButton } from '@/features/voice/VoiceButton';
+import { useVoiceEnabled } from '@/features/voice/VoiceRoot';
 import { VoiceResultBar, type VoiceInsert } from '@/features/voice/VoiceResultBar';
 import type { VoiceTranscript } from '@/backend/types';
 
@@ -120,7 +121,7 @@ export function Composer({ session, transcript, mobile, referenceTarget, quoteTa
   };
 
   // ---------- voice input ----------
-  const voiceOn = hasFeature(info, 'voice-input');
+  const voiceOn = useVoiceEnabled();
   const [voice, setVoice] = useState<VoiceInsert>();
   // The bar follows the inserted text only while it is still unedited.
   const voiceLive = !!voice && text.slice(voice.start, voice.start + voice.text.length) === voice.text;
@@ -558,6 +559,7 @@ export function Composer({ session, transcript, mobile, referenceTarget, quoteTa
   const card = (
     <div
       {...dropHandlers}
+      data-voice-root
       className={cn(
         'relative flex flex-col rounded-2xl border-[0.5px] border-input-border bg-input shadow-(--shadow-composer-soft) transition-colors',
         'hover:border-input-border-hover focus-within:!border-input-border-focused focus-within:bg-input-focused',

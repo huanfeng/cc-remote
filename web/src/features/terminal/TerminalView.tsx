@@ -12,9 +12,10 @@ import { Spinner } from '@/components/ui/spinner';
 import { toast } from '@/components/ui/toast';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/components/lib/utils';
-import { hasFeature, useApp } from '@/store/app';
+import { useApp } from '@/store/app';
 import { insertText } from '@/features/voice/audio';
 import { VoiceButton } from '@/features/voice/VoiceButton';
+import { useVoiceEnabled } from '@/features/voice/VoiceRoot';
 import { usePrefs } from '@/lib/prefs';
 import { t } from '@/lib/i18n';
 import { createTerminalEngine, initialUi, type TerminalEngine, type TerminalUi } from './terminalEngine';
@@ -91,7 +92,7 @@ export function TerminalView({ session, mobile }: { session: Session; mobile: bo
 
   const open = ui.state === 'open';
   return (
-    <div className={cn('flex min-h-0 flex-1 flex-col bg-background', maximized && 'fixed inset-x-0 bottom-0 z-40', maximized && mobile && 'pt-safe')} style={maximized ? { top } : undefined}>
+    <div data-voice-root className={cn('flex min-h-0 flex-1 flex-col bg-background', maximized && 'fixed inset-x-0 bottom-0 z-40', maximized && mobile && 'pt-safe')} style={maximized ? { top } : undefined}>
       <TerminalToolbar ui={ui} mobile={mobile} fitDevice={fitDevice} zoom={zoom} engine={engine} maximized={maximized} onToggleMaximized={toggleMaximized} />
       {ui.copyError && <p role="alert" className="shrink-0 bg-warning-surface px-3 py-2 text-ui-sm text-warning-surface-foreground">{ui.copyError}</p>}
       <div className="relative min-h-0 flex-1 bg-terminal-bg">
@@ -249,8 +250,7 @@ function TerminalOverlay({ ui, onReconnect }: { ui: TerminalUi; onReconnect: () 
 
 /** Desktop: recognized speech is pasted into the terminal without Enter, so it can be checked first. */
 function TerminalVoice({ engine, disabled }: { engine: React.RefObject<TerminalEngine | undefined>; disabled: boolean }) {
-  const info = useApp(s => s.info);
-  if (!hasFeature(info, 'voice-input')) return null;
+  if (!useVoiceEnabled()) return null;
   return <VoiceButton mobile={false} disabled={disabled} onText={result => {
     const e = engine.current;
     if (!e) return;
@@ -262,7 +262,7 @@ function TerminalVoice({ engine, disabled }: { engine: React.RefObject<TerminalE
 function PhoneInput({ engine, disabled }: { engine: React.RefObject<TerminalEngine | undefined>; disabled: boolean }) {
   const [draft, setDraft] = useState('');
   const composing = useRef(false);
-  const info = useApp(s => s.info);
+  const voiceOn = useVoiceEnabled();
   const box = useRef<HTMLTextAreaElement>(null);
   const press = (data: (app: boolean) => string) => { const e = engine.current; if (e) e.send(data(e.appCursor())); };
   // A message as the web sends one: pasted (newlines stay in it), then Enter on its own.
@@ -314,7 +314,7 @@ function PhoneInput({ engine, disabled }: { engine: React.RefObject<TerminalEngi
           onCompositionEnd={() => { composing.current = false; }}
           onKeyDown={onKeyDown}
         />
-        {hasFeature(info, 'voice-input') && <VoiceButton mobile className="ml-0" onText={result => {
+        {voiceOn && <VoiceButton mobile className="ml-0" onText={result => {
           const el = box.current;
           const next = insertText(draft, el ? el.selectionEnd : draft.length, result.text);
           setDraft(next.text);

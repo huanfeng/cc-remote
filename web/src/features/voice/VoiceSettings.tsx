@@ -13,6 +13,7 @@ import { GroupTitle } from '@/features/settings/parts';
 import { hasFeature, useApp } from '@/store/app';
 import { t } from '@/lib/i18n';
 import { canRecord } from './audio';
+import { markVoiceUnready } from './voiceSession';
 import { VoiceModels, tierHint, tierName, useVoiceStatus } from './VoiceModels';
 
 interface Draft { tier: VoiceTier; hotwords: string; idle: string; clean: boolean; baseUrl: string; model: string; apiKey: string }
@@ -46,6 +47,7 @@ function VoiceSettingsCard() {
     if (!valid || busy) return;
     setBusy(true); setError(''); setSaved(false);
     try {
+      markVoiceUnready();
       const next = await backend.saveVoiceSettings({
         tier: draft.tier, hotwords: draft.hotwords, idleMinutes: idle, clean: draft.clean,
         polish: { baseUrl: draft.baseUrl.trim(), model: draft.model.trim(), ...(removeKey ? { apiKey: '' } : draft.apiKey.trim() ? { apiKey: draft.apiKey.trim() } : {}) },
