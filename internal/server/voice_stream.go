@@ -23,14 +23,14 @@ import (
 // the person speaks, then the text frame {"type":"stop"}; closing instead
 // cancels. The host answers with text frames:
 //
-//	{"type":"preview","seg":n,"text":…}  the utterance in progress, from the light model
+//	{"type":"preview","seg":n,"text":…}  utterance n from the light model, until its final arrives
 //	{"type":"final","seg":n,"text":…}    utterance n recognized by the chosen model
 //	{"type":"done","text":…,"raw":…,"tier":…,"ms":…,"audioMs":…,"coldStart":…}
 //	{"type":"error","error":…,"code":…}  then the host closes
 const (
 	voiceStreamPath     = "/api/voice/stream"
 	maxLiveVoiceSeconds = 600 // the page stops at 10 minutes
-	livePreviewEvery    = 400 * time.Millisecond
+	livePreviewEvery    = 250 * time.Millisecond
 	livePreviewMax      = 15 * asr.SampleRate // re-read at most the last 15 s
 	voiceStreamFrame    = 1 << 20
 )
@@ -214,6 +214,15 @@ func (s *Server) voiceStream(w http.ResponseWriter, r *http.Request) {
 		done := segmenter.Write(pcm)
 		mu.Lock()
 		for _, u := range done {
+			if live {
+				// The words just before the pause were never previewed: show
+				// them now rather than when the accurate model gets there.
+				go func(n int, pcm []int16) {
+					if text, err := v.manager.Transcribe(ctx, preview, pcm); err == nil && strings.TrimSpace(text) != "" {
+						send(liveFrame{Type: "preview", Seg: n, Text: text})
+					}
+				}(seg, u)
+			}
 			queue <- utterance{seg, u}
 			seg++
 		}

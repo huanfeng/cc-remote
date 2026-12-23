@@ -16,7 +16,7 @@ import { BackendError } from '@/backend/errors';
 import type { VoiceStream, VoiceTranscript } from '@/backend/types';
 import { toast } from '@/components/ui/toast';
 import { t } from '@/lib/i18n';
-import { MAX_SECONDS, canRecord, startRecording, type Recording } from './audio';
+import { MAX_SECONDS, canRecord, joinLive, startRecording, type Recording } from './audio';
 
 export type VoicePhase = 'idle' | 'checking' | 'starting' | 'recording' | 'transcribing';
 /** Live recordings may run longer: the host recognizes them as they go. */
@@ -63,7 +63,8 @@ let liveMode = false;
 interface LiveRun {
   stream: VoiceStream;
   finals: Map<number, string>;
-  preview?: { seg: number; text: string };
+  /** Each utterance's latest preview until its final arrives (several can wait at once). */
+  previews: Map<number, string>;
   done: Promise<VoiceTranscript>;
   resolve(result: VoiceTranscript): void;
   reject(error: Error): void;
@@ -98,22 +99,23 @@ async function check(backend: Backend) {
   }
 }
 
+const inOrder = (m: Map<number, string>) => [...m.entries()].sort((a, b) => a[0] - b[0]).map(([, text]) => text);
+
 const showLive = (r: LiveRun) => {
   if (run !== r) return;
-  const finals = [...r.finals.entries()].sort((a, b) => a[0] - b[0]).map(([, text]) => text);
-  set({ live: { finals, preview: r.preview && !r.finals.has(r.preview.seg) ? r.preview.text : '' } });
+  set({ live: { finals: inOrder(r.finals), preview: joinLive(inOrder(r.previews)) } });
 };
 
 function openLive(backend: Backend): LiveRun | undefined {
   let resolve!: (result: VoiceTranscript) => void, reject!: (error: Error) => void;
   const done = new Promise<VoiceTranscript>((res, rej) => { resolve = res; reject = rej; });
   done.catch(() => {}); // a failure before anyone waits is handled where it happens
-  const r = { finals: new Map(), done, resolve, reject } as unknown as LiveRun;
+  const r = { finals: new Map(), previews: new Map(), done, resolve, reject } as unknown as LiveRun;
   try {
     r.stream = backend.openVoiceStream({
       open: () => {},
-      preview: (seg, text) => { r.preview = { seg, text }; showLive(r); },
-      final: (seg, text) => { r.finals.set(seg, text); showLive(r); },
+      preview: (seg, text) => { if (!r.finals.has(seg)) { r.previews.set(seg, text); showLive(r); } },
+      final: (seg, text) => { r.finals.set(seg, text); r.previews.delete(seg); showLive(r); },
       done: result => r.resolve(result),
       error: (message, code) => {
         if (run !== r) return;
