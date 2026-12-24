@@ -51,7 +51,7 @@ export class MockBackend implements Backend {
     codex: { provider: 'codex', permissionMode: 'workspace-write', model: '', effort: '', revision: 'r1' },
     agy: { provider: 'agy', permissionMode: 'default', model: '', effort: '', revision: 'r1' },
   };
-  private oauth: { id: string; name: string; notes?: string; baseUrl?: string }[] = [{ id: 'oauth:yjw', name: 'yjw', notes: '' }];
+  private oauth: { id: string; name: string; notes?: string; baseUrl?: string }[] = [{ id: 'oauth:demo', name: 'demo', notes: '' }];
   private suppliers: SupplierConfigs = { revision: 'mock', ccSwitchHidden: false, profiles: [], capabilities: { advanced: true, modelNames: true, ccSwitchImport: true } };
   private identityValue = {
     name: 'Demo 工作站', color: '#3b82f6', icon: 'laptop', shownName: 'Demo 工作站', shownColor: '#3b82f6',

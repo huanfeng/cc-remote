@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input';
 import { ErrorText, errorMessage } from '@/features/dialogs/common';
 import { GroupCard, Row } from '@/features/dialogs/SurfaceShell';
 import { t } from '@/lib/i18n';
-import { GroupTitle } from './parts';
+import { GroupTitle, useReportDirty } from './parts';
 
 export function UploadLimitSetting() {
   const backend = useBackend();
@@ -29,9 +29,12 @@ export function UploadLimitSetting() {
     return () => { live = false; };
   }, [backend]);
 
+  const limit = Number(draft);
+  const dirty = !!policy && limit !== policy.limitMiB;
+  useReportDirty('upload-limit', dirty);
+
   if (!policy && !error) return null;
   const label = t('Maximum size per file (MiB)', '单文件上传上限（MiB）');
-  const limit = Number(draft);
   const valid = !!policy && Number.isInteger(limit) && limit >= 1 && limit <= policy.maxMiB;
 
   return <>
@@ -39,7 +42,7 @@ export function UploadLimitSetting() {
     <GroupCard>
       {policy && <form onSubmit={async e => {
         e.preventDefault();
-        if (!valid || busy || limit === policy.limitMiB) return;
+        if (!valid || busy || !dirty) return;
         setBusy(true); setError(''); setSaved(false);
         try {
           const updated = await backend.setUploadLimit(limit);
@@ -56,7 +59,7 @@ export function UploadLimitSetting() {
           <div className="flex items-center gap-2">
             <Input className="w-24" aria-label={label} type="number" min={1} max={policy.maxMiB} step={1} required value={draft}
               disabled={busy} onChange={e => { setDraft(e.target.value); setSaved(false); }} />
-            <Button type="submit" disabled={!valid || busy || limit === policy.limitMiB}>{busy ? t('Saving…', '保存中…') : t('Save', '保存')}</Button>
+            <Button type="submit" disabled={!valid || busy || !dirty}>{busy ? t('Saving…', '保存中…') : t('Save', '保存')}</Button>
           </div>
         } />
       </form>}

@@ -84,7 +84,7 @@ export function VoiceModels({ status, onChange, only }: { status: VoiceStatus; o
             <div className="min-w-0 flex-1">
               <div className="text-ui-base font-medium text-foreground">
                 {tierName(x.tier)}
-                {x.tier === status.tier && <span className="ml-2 rounded bg-surface px-1.5 py-0.5 text-ui-xs font-normal text-foreground-subtle">{t('In use', '使用中')}</span>}
+                {x.tier === status.tier && <span className="ml-2 rounded bg-surface px-1.5 py-0.5 text-ui-xs font-normal text-foreground-subtle">{x.installed ? t('In use', '使用中') : t('Selected · not downloaded', '已选择 · 未下载')}</span>}
               </div>
               <div className="mt-0.5 text-ui-sm leading-5 text-foreground-subtle">
                 {x.installed

@@ -2,23 +2,19 @@
 // and the optional AI rewrite (an OpenAI-compatible API the host calls).
 import { useEffect, useState } from 'react';
 import { useBackend } from '@/backend/backend';
-import type { VoiceStatus, VoiceTier } from '@/backend/types';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
-import { ErrorText, errorMessage } from '@/features/dialogs/common';
+import { ConfirmDialog, ErrorText, errorMessage } from '@/features/dialogs/common';
 import { GroupCard, Row } from '@/features/dialogs/SurfaceShell';
-import { GroupTitle } from '@/features/settings/parts';
+import { GroupTitle, useReportDirty } from '@/features/settings/parts';
 import { hasFeature, useApp } from '@/store/app';
 import { t } from '@/lib/i18n';
 import { canRecord } from './audio';
 import { markVoiceUnready } from './voiceSession';
 import { VoiceModels, tierHint, tierName, useVoiceStatus } from './VoiceModels';
-
-interface Draft { tier: VoiceTier; hotwords: string; idle: string; clean: boolean; live: boolean; baseUrl: string; model: string; apiKey: string }
-
-const draftOf = (s: VoiceStatus): Draft => ({ tier: s.tier, hotwords: s.hotwords, idle: String(s.idleMinutes), clean: s.clean, live: s.live, baseUrl: s.polish.baseUrl, model: s.polish.model, apiKey: '' });
+import { voiceChanged, voiceDraft, voiceKeyRemoval, voiceWrite, type VoiceDraft } from './voiceSettingsState';
 
 export function VoiceSettings() {
   const info = useApp(s => s.info);
@@ -29,36 +25,50 @@ export function VoiceSettings() {
 function VoiceSettingsCard() {
   const backend = useBackend();
   const { status, setStatus, error: loadError, refresh } = useVoiceStatus();
-  const [draft, setDraft] = useState<Draft>();
+  const [draft, setDraft] = useState<VoiceDraft>();
+  // What the draft started from; the status itself is polled and may change under it.
+  const [base, setBase] = useState<VoiceDraft>();
   const [busy, setBusy] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [removingKey, setRemovingKey] = useState(false);
   const [error, setError] = useState('');
 
-  useEffect(() => { if (status && !draft) setDraft(draftOf(status)); }, [status, draft]);
-  if (!status || !draft) return loadError ? <><GroupTitle>{t('Voice input', '语音输入')}</GroupTitle><GroupCard><div className="px-4 py-3"><ErrorText>{loadError}</ErrorText></div></GroupCard></> : null;
+  useEffect(() => { if (status && !draft) { setDraft(voiceDraft(status)); setBase(voiceDraft(status)); } }, [status, draft]);
+  const dirty = !!draft && !!base && voiceChanged(draft, base);
+  useReportDirty('voice', dirty);
+  if (!status || !draft || !base) return loadError ? <><GroupTitle>{t('Voice input', '语音输入')}</GroupTitle><GroupCard><div className="px-4 py-3"><ErrorText>{loadError}</ErrorText></div></GroupCard></> : null;
   if (!status.supported) return null;
 
-  const set = (patch: Partial<Draft>) => { setDraft({ ...draft, ...patch }); setSaved(false); };
+  const set = (patch: Partial<VoiceDraft>) => { setDraft({ ...draft, ...patch }); setNotice(''); };
   const idle = Number(draft.idle);
   const valid = Number.isInteger(idle) && idle >= 1 && idle <= 240 && (!draft.baseUrl.trim() || /^https?:\/\//.test(draft.baseUrl.trim()));
   const loaded = status.tiers.some(x => x.worker !== 'stopped');
 
-  const save = async (removeKey = false) => {
-    if (!valid || busy) return;
-    setBusy(true); setError(''); setSaved(false);
+  const save = async () => {
+    if (!valid || !dirty || busy) return;
+    setBusy(true); setError(''); setNotice('');
     try {
       markVoiceUnready();
-      const next = await backend.saveVoiceSettings({
-        tier: draft.tier, hotwords: draft.hotwords, idleMinutes: idle, clean: draft.clean, live: draft.live,
-        polish: { baseUrl: draft.baseUrl.trim(), model: draft.model.trim(), ...(removeKey ? { apiKey: '' } : draft.apiKey.trim() ? { apiKey: draft.apiKey.trim() } : {}) },
-      });
+      const next = await backend.saveVoiceSettings(voiceWrite(draft));
       setStatus(next);
-      setDraft(draftOf(next));
-      setSaved(true);
+      setDraft(voiceDraft(next)); setBase(voiceDraft(next));
+      setNotice(t('Saved.', '已保存。'));
     } catch (e) {
       setError(errorMessage(e));
     } finally {
       setBusy(false);
+    }
+  };
+  // Leaves the form alone: edits in it stay unsaved.
+  const removeKey = async () => {
+    setBusy(true); setError(''); setNotice('');
+    try {
+      setStatus(await backend.saveVoiceSettings(voiceKeyRemoval(await backend.voiceStatus())));
+      setNotice(t('Key removed.', '已清除 Key。'));
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false); setRemovingKey(false);
     }
   };
 
@@ -111,16 +121,21 @@ function VoiceSettingsCard() {
             <div className="flex gap-2">
               <Input type="password" className="min-w-0 flex-1" autoComplete="new-password" value={draft.apiKey} onChange={e => set({ apiKey: e.target.value })} aria-label="API Key"
                 placeholder={status.polish.hasKey ? t('Saved (leave empty to keep)', '已保存（留空保持不变）') : 'API Key'} />
-              {status.polish.hasKey && <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => void save(true)}>{t('Remove key', '清除 Key')}</Button>}
+              {status.polish.hasKey && <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => setRemovingKey(true)}>{t('Remove key', '清除 Key')}</Button>}
             </div>
           </div>
         </Row>
-        <div className="flex items-center justify-end gap-3 border-t border-border/60 px-4 py-3">
-          {saved && <span role="status" className="text-ui-sm text-success">{t('Saved.', '已保存。')}</span>}
-          <Button type="submit" disabled={!valid || busy}>{busy ? t('Saving…', '保存中…') : t('Save', '保存')}</Button>
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border/60 px-4 py-3">
+          {notice && <span role="status" className="mr-auto text-ui-sm text-success">{notice}</span>}
+          <Button type="button" variant="ghost" size="lg" disabled={!dirty || busy} onClick={() => { setDraft(base); setError(''); }}>{t('Revert', '还原')}</Button>
+          <Button type="submit" size="lg" disabled={!valid || !dirty || busy}>{busy ? t('Saving…', '保存中…') : t('Save', '保存')}</Button>
         </div>
         {error && <div className="px-4 pb-3"><ErrorText>{error}</ErrorText></div>}
       </form>
     </GroupCard>
+    <ConfirmDialog open={removingKey} onOpenChange={o => { if (!o && !busy) setRemovingKey(false); }} destructive busy={busy}
+      title={t('Remove the saved API key?', '清除已保存的 API Key？')}
+      description={t('AI rewrite stops working until a new key is saved. Other settings are not changed.', '清除后 AI 润色无法使用，直到重新保存 Key。其他设置不受影响。')}
+      confirmLabel={t('Remove key', '清除 Key')} onConfirm={() => void removeKey()} />
   </>;
 }
