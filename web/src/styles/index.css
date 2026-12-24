@@ -21,6 +21,9 @@
   --color-muted-foreground: var(--color-foreground-subtle);
   --color-ring: var(--color-border-hover);
   --color-secondary-foreground: var(--color-foreground);
+  /* As text, these need more contrast than as dots and fills (tokens.css). */
+  --text-color-warning: var(--warning-text);
+  --text-color-success: var(--success-text);
 }
 
 /* One display size for empty-state headings; everything else uses the text-ui-* scale. */

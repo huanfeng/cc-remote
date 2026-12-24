@@ -12,8 +12,8 @@
   --text-ui-base: var(--ui-font-size);
   --text-ui-caption: calc(var(--ui-font-size) - 1px);
   --text-ui-sm: calc(var(--ui-font-size) - 2px);
-  --text-ui-xs: calc(var(--ui-font-size) - 4px);
-  --text-ui-2xs: calc(var(--ui-font-size) - 5px);
+  --text-ui-xs: calc(var(--ui-font-size) - 3px);
+  --text-ui-2xs: calc(var(--ui-font-size) - 4px);
   --text-mobile-input-safe: 16px;
   --animated-gradient-text-strong: rgba(10, 10, 10, 1);
   --animated-gradient-text-soft: rgba(10, 10, 10, 0.22);
@@ -106,9 +106,9 @@
   --color-progress-surface: var(--color-blue-50);
   --color-progress-surface-foreground: var(--color-blue-700);
   --color-foreground: var(--color-neutral-700);
-  --color-foreground-subtle: color-mix(in oklab, var(--color-neutral-700) 60%, transparent);
+  --color-foreground-subtle: color-mix(in oklab, var(--color-neutral-700) 92%, transparent);
   --color-remote-foreground-muted: #595959;
-  --color-foreground-subtlest: color-mix(in oklab, var(--color-neutral-700) 40%, transparent);
+  --color-foreground-subtlest: color-mix(in oklab, var(--color-neutral-700) 80%, transparent);
   --lucide-subtlest-opacity: 0.4;
   --color-foreground-inverse: var(--color-white);
   --color-success: var(--color-green-600);
@@ -118,6 +118,8 @@
   --color-destructive: var(--color-red-600);
   --color-destructive-foreground: var(--color-foreground-inverse);
   --color-warning: var(--color-yellow-600);
+  --warning-text: var(--color-yellow-800);
+  --success-text: var(--color-green-800);
   --color-feedback-privacy-hint: var(--color-yellow-600);
   --color-warning-foreground: var(--color-foreground-inverse);
   --color-warning-surface: color-mix(in srgb, var(--color-warning) 12%, transparent);
@@ -262,9 +264,9 @@
   --color-progress-surface: var(--color-blue-950);
   --color-progress-surface-foreground: var(--color-blue-300);
   --color-foreground: var(--color-neutral-200);
-  --color-foreground-subtle: color-mix(in oklab, var(--color-neutral-200) 60%, transparent);
+  --color-foreground-subtle: color-mix(in oklab, var(--color-neutral-200) 70%, transparent);
   --color-remote-foreground-muted: #b3b3b3;
-  --color-foreground-subtlest: color-mix(in oklab, var(--color-neutral-200) 30%, transparent);
+  --color-foreground-subtlest: color-mix(in oklab, var(--color-neutral-200) 55%, transparent);
   --lucide-subtlest-opacity: 0.3;
   --color-foreground-inverse: var(--color-white);
   --color-success: var(--color-green-500);
@@ -274,6 +276,8 @@
   --color-destructive: var(--color-red-500);
   --color-destructive-foreground: var(--color-foreground-inverse);
   --color-warning: var(--color-yellow-500);
+  --warning-text: var(--color-warning);
+  --success-text: var(--color-success);
   --color-feedback-privacy-hint: var(--color-yellow-300);
   --color-warning-foreground: var(--color-foreground-inverse);
   --color-warning-surface: color-mix(in srgb, var(--color-warning) 16%, transparent);
@@ -419,9 +423,9 @@
   --color-progress-surface: var(--color-blue-50);
   --color-progress-surface-foreground: var(--color-blue-700);
   --color-foreground: var(--color-neutral-800);
-  --color-foreground-subtle: color-mix(in oklab, var(--color-neutral-800) 60%, transparent);
+  --color-foreground-subtle: color-mix(in oklab, var(--color-neutral-800) 78%, transparent);
   --color-remote-foreground-muted: #595959;
-  --color-foreground-subtlest: color-mix(in oklab, var(--color-neutral-800) 40%, transparent);
+  --color-foreground-subtlest: color-mix(in oklab, var(--color-neutral-800) 65%, transparent);
   --lucide-subtlest-opacity: 0.4;
   --color-foreground-inverse: #ffffff;
   --color-success: #1e8a3e;
@@ -431,6 +435,8 @@
   --color-destructive: #e03131;
   --color-destructive-foreground: #ffffff;
   --color-warning: #e07b00;
+  --warning-text: #a85a00;
+  --success-text: #1a7d37;
   --color-feedback-privacy-hint: var(--color-yellow-600);
   --color-warning-foreground: #ffffff;
   --color-warning-surface: color-mix(in srgb, var(--color-warning) 12%, transparent);
@@ -574,9 +580,9 @@
   --color-progress-surface: rgba(70, 130, 240, 0.16);
   --color-progress-surface-foreground: var(--color-blue-300);
   --color-foreground: var(--color-neutral-300);
-  --color-foreground-subtle: color-mix(in oklab, var(--color-neutral-300) 60%, transparent);
+  --color-foreground-subtle: color-mix(in oklab, var(--color-neutral-300) 75%, transparent);
   --color-remote-foreground-muted: #b3b3b3;
-  --color-foreground-subtlest: color-mix(in oklab, var(--color-neutral-300) 30%, transparent);
+  --color-foreground-subtlest: color-mix(in oklab, var(--color-neutral-300) 62%, transparent);
   --lucide-subtlest-opacity: 0.3;
   --color-foreground-inverse: #000000;
   --color-success: #46bf72;
@@ -586,6 +592,8 @@
   --color-destructive: #ff5c5c;
   --color-destructive-foreground: #ffffff;
   --color-warning: #ff8a30;
+  --warning-text: var(--color-warning);
+  --success-text: var(--color-success);
   --color-feedback-privacy-hint: var(--color-yellow-300);
   --color-warning-foreground: #000000;
   --color-warning-surface: color-mix(in srgb, var(--color-warning) 16%, transparent);

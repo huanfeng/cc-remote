@@ -686,7 +686,7 @@ export function Composer({ session, transcript, mobile, referenceTarget, quoteTa
           <Tooltip>
             <TooltipTrigger asChild>
               <button
-                type="button" onClick={stop} aria-label={t('Stop', '停止')}
+                type="button" data-composer-stop onClick={stop} aria-label={t('Stop', '停止')}
                 className={cn('ml-1 flex shrink-0 items-center justify-center rounded-full bg-foreground text-background transition-opacity hover:opacity-85', mobile ? 'size-9' : 'size-8')}
               >
                 <Square className="size-3 fill-current" />

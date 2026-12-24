@@ -275,8 +275,10 @@ function SessionList({ query, mobile }: { query: string; mobile: boolean }) {
   if (!ordered.length && !archived.length && !shellOnlyProjects.size) {
     return <p className="px-2 py-6 text-center text-ui-sm text-foreground-subtlest">{query ? t('No matching sessions', '没有匹配的会话') : t('No sessions yet', '还没有会话')}</p>;
   }
+  // A session listed in a section above shows up again under its project; there it is marked less.
+  const above = new Set([...(isProgressCollapsed ? [] : inProgress), ...(!query && doneCollapsed ? [] : done)].map(s => s.id));
   const row = (s: Session, showFolder?: boolean, onChosen?: () => void) => (
-    <SessionRow key={s.id} session={s} active={currentKey === `session:${s.id}`} mobile={mobile} showFolder={showFolder} now={now} onChosen={onChosen} />
+    <SessionRow key={s.id} session={s} active={currentKey === `session:${s.id}`} repeated={!showFolder && above.has(s.id)} mobile={mobile} showFolder={showFolder} now={now} onChosen={onChosen} />
   );
   const toggleGroup = (key: string, on: boolean) => {
     const next = { ...collapsed };
@@ -501,7 +503,7 @@ function SessionCopyItems({ item: Item, selection, title }: {
   </>;
 }
 
-function SessionRow({ session, active, mobile, showFolder, now, onChosen }: { session: Session; active: boolean; mobile: boolean; showFolder?: boolean; now: number; onChosen?: () => void }) {
+function SessionRow({ session, active, repeated, mobile, showFolder, now, onChosen }: { session: Session; active: boolean; repeated?: boolean; mobile: boolean; showFolder?: boolean; now: number; onChosen?: () => void }) {
   const records = useCompletionRead(st => st.records);
   const s = displaySession(session, records[hostKey(session.id)]);
   const backend = useBackend();
@@ -583,7 +585,7 @@ function SessionRow({ session, active, mobile, showFolder, now, onChosen }: { se
       className={cn(
         'group/row relative flex cursor-pointer items-start gap-2 rounded-lg pl-2.5 transition-colors',
         mobile ? 'py-2.5 pr-1' : 'py-1.5 pr-7',
-        active ? 'bg-selected' : 'hover:bg-surface-hover data-[state=open]:bg-surface-hover',
+        active ? repeated ? 'bg-selected/40' : 'bg-selected' : 'hover:bg-surface-hover data-[state=open]:bg-surface-hover',
       )}
     >
       <span className="mt-[7px] flex size-2 shrink-0 items-center justify-center">

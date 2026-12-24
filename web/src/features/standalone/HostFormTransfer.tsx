@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { Copy, Download, Upload } from 'lucide-react';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { copyText } from '@/domain/clipboard';
@@ -115,8 +116,8 @@ export function HostConfigExport({ host }: { host: HostEntry }) {
   return (
       <div className="flex flex-col gap-3">
         {host.token && <label className="flex w-fit items-center gap-2 text-ui-sm text-foreground-subtle">
-          <input type="checkbox" className="accent-primary" checked={includeToken} disabled={copying || saving} onChange={e => {
-            setIncludeToken(e.target.checked); setManualCopy(''); setNotice(''); setError('');
+          <Checkbox checked={includeToken} disabled={copying || saving} onCheckedChange={v => {
+            setIncludeToken(v === true); setManualCopy(''); setNotice(''); setError('');
           }} />
           {t('Include access token', '包含访问令牌')}
         </label>}

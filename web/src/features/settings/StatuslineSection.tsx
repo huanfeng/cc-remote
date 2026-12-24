@@ -2,12 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import { Reorder } from 'motion/react';
 import { useBackend, BackendError, type StatuslineSettings, type StatuslineOptions, type StatuslineStyle } from '@/backend/backend';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { cn } from '@/components/lib/utils';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Spinner } from '@/components/ui/spinner';
 import { GroupCard, Row, SurfaceShell } from '@/features/dialogs/SurfaceShell';
 import { ConfirmDialog, ErrorText, errorMessage, SimpleSelect } from '@/features/dialogs/common';
 import { t } from '@/lib/i18n';
-import { GroupTitle, useReportDirty } from './parts';
+import { LinkRow, useReportDirty } from './parts';
 import { SettingsReorderRow } from './SettingsReorderRow';
 
 import { statuslineSegments as segments, colorThemes, colorPresets, defaultStatuslineOptions as defaults, statuslineExample, statuslineColor, statuslineOrder, orderStatusline, toggleStatusline, moveStatusline } from './statuslineAppearance';
@@ -118,15 +120,31 @@ export function StatuslineSection({ mobile = false }: { mobile?: boolean }) {
     if (dirty) setDiscard(true); else setOpen(false);
   };
   return <>
-    <GroupCard className="mt-4"><Row label={t('Claude Code status line', 'Claude Code 状态栏')} description={saved?.installed ? t('Configured', '已配置') : t('Customize elements, colors and order.', '配置显示项目、配色和顺序。')} control={<Button variant="outline" onClick={() => setOpen(true)}>{t('Configure', '配置')}</Button>} /></GroupCard>
-    <SurfaceShell open={open} mobile={mobile} onOpenChange={value => { if (!value) close(); }} className="h-[min(86vh,820px)] sm:max-w-3xl" title={t('Claude Code status line', 'Claude Code 状态栏')}>
-    <GroupTitle>{t('Claude Code status line', 'Claude Code 状态栏')}</GroupTitle>
-    <GroupCard>
-      <div className="px-4 py-3 text-ui-sm text-foreground-subtle">
-        {t('Show the provider, model, effort, context usage, session cost and 5-hour / 7-day limits in Claude Code. Missing information is hidden.', '在 Claude Code 中显示 Provider、模型、推理强度、上下文用量、会话费用及 5 小时 / 7 天配额。不存在的信息自动隐藏。')}
+    <GroupCard className="mt-4"><LinkRow label={t('Claude Code status line', 'Claude Code 状态栏')} description={saved?.installed ? t('Configured', '已配置') : t('Customize elements, colors and order.', '配置显示项目、配色和顺序。')} onClick={() => setOpen(true)} /></GroupCard>
+    <SurfaceShell open={open} mobile={mobile} onOpenChange={value => { if (!value) close(); }} className="h-[min(86vh,820px)] sm:max-w-3xl" title={t('Claude Code status line', 'Claude Code 状态栏')}
+      footer={saved && <>
+        <div className="mr-auto min-w-0 text-ui-sm">
+          {error ? <span className="flex items-center gap-1"><ErrorText>{error}</ErrorText><Button variant="ghost" disabled={busy} onClick={() => setVersion(v => v + 1)}>{t('Reload', '刷新')}</Button></span>
+            : notice ? <span role="status" className="text-success">{notice}</span>
+              : !saved.installed && <span className="text-foreground-subtle">{t('An existing status line is kept and restored on uninstall.', '安装前的状态栏会保留，卸载时恢复。')}</span>}
+        </div>
+            {saved.installed && <Button variant="outline" disabled={busy || !backend.removeStatusline} onClick={() => void apply(true)}>{t('Uninstall', '卸载')}</Button>}
+            <Button disabled={busy || !backend.saveStatusline || (saved.capabilities?.customize && options.warning >= options.critical)} onClick={() => void apply(false)}>{busy && <Spinner className="size-3.5" />}{saved.installed ? t('Apply style', '应用风格') : t('One-click setup', '一键配置')}</Button>
+      </>}>
+    <p className="mb-3 text-ui-sm leading-5 text-foreground-subtle">
+      {t('Choose what Claude Code shows below its input. Missing information is hidden; limits appear only when Claude Code supplies them.', '设置 Claude Code 输入框下方显示的内容。没有的信息自动隐藏，配额仅在 Claude Code 提供时显示。')}
+    </p>
+    {saved && <div className="sticky top-0 z-10 bg-background pb-3 sm:bg-popover">
+      <div className={cn('whitespace-pre-wrap rounded-lg border border-border/60 p-3 font-mono text-ui-sm', style === 'color' ? 'bg-terminal-bg text-terminal-fg' : 'bg-surface')} role="img" aria-label={t('Preview with example data', '预览（示例数据）')}>
+        <StatuslinePreview
+          style={style}
+          options={saved.capabilities?.customize ? (previewOrder ? orderStatusline(options, previewOrder) : options) : defaults()}
+        />
       </div>
+    </div>}
+    <GroupCard>
       {saved === null ? <p className="px-4 pb-3 text-ui-sm text-foreground-subtle">{t('Upgrade this host to configure the status line.', '请升级此宿主以配置状态栏。')}</p>
-        : saved === undefined ? !error && <div className="p-4"><Spinner className="size-4" /></div>
+        : saved === undefined ? <div className="p-4">{error ? <><ErrorText>{error}</ErrorText><Button variant="ghost" onClick={() => setVersion(v => v + 1)}>{t('Reload', '刷新')}</Button></> : <Spinner className="size-4" />}</div>
         : <>
           <Row inline={mobile} label={t('Style', '风格')} control={<SimpleSelect value={style} onChange={v => setStyle(v as StatuslineStyle)} disabled={busy} ariaLabel={t('Status line style', '状态栏风格')} options={[
             { value: 'compact', label: t('Compact', '简洁') },
@@ -154,39 +172,24 @@ export function StatuslineSection({ mobile = false }: { mobile?: boolean }) {
                   })}
                   onDragEnd={finishReorder}>
                 <label className="flex min-w-0 flex-1 items-center gap-2">
-                  <input
-                    type="checkbox" disabled={busy} checked={options.segments.includes(key)}
-                    onChange={event => setOptions(current => toggleStatusline(current, key, event.target.checked))}
-                  />
+                  <Checkbox disabled={busy} checked={options.segments.includes(key)}
+                    onCheckedChange={v => setOptions(current => toggleStatusline(current, key, v === true))} />
                   {segmentLabel(key)}
                 </label>
                 <StatuslineColorPicker disabled={busy} label={t(`${segmentLabel(key)} color`, `${segmentLabel(key)}颜色`)} value={statuslineColor(key, options.colors)} onChange={value => setOptions(current => ({ ...current, colors: { ...current.colors, [key]: value } }))} />
                 </SettingsReorderRow>
               ))}
             </Reorder.Group>
-            <label className="flex gap-2 text-ui-sm"><input type="checkbox" disabled={busy || !saved.capabilities?.shortLabels} checked={!!options.shortLabels} onChange={e => setOptions(o => ({ ...o, shortLabels: e.target.checked }))} />{t('Abbreviated labels', '类型名简写')}</label>
+            <label className="flex items-center gap-2 text-ui-sm"><Checkbox disabled={busy || !saved.capabilities?.shortLabels} checked={!!options.shortLabels} onCheckedChange={v => setOptions(o => ({ ...o, shortLabels: v === true }))} />{t('Abbreviated labels', '类型名简写')}</label>
             <p className="text-ui-xs text-foreground-subtle">{saved.capabilities?.shortLabels ? t('P provider · M model · E effort · C context · I input · O output · D directory · T duration. Cost keeps only $. 5h / 7d stay unchanged.', 'P 供应商 · M 模型 · E 推理强度 · C 上下文 · I 输入 · O 输出 · D 目录 · T 时长；费用仅保留 $，5h / 7d 不变。') : t('Upgrade this host to abbreviate labels.', '升级此宿主后可使用类型名简写。')}</p>
-            <label className="flex gap-2 text-ui-sm"><input type="checkbox" disabled={busy} checked={options.bars} onChange={e => setOptions(o => ({ ...o, bars:e.target.checked }))} />{t('Usage progress bars','用量进度条')}</label>
+            <label className="flex items-center gap-2 text-ui-sm"><Checkbox disabled={busy} checked={options.bars} onCheckedChange={v => setOptions(o => ({ ...o, bars: v === true }))} />{t('Usage progress bars','用量进度条')}</label>
             <div className="flex flex-wrap gap-3">{['normal','warning','critical'].map(k => <label key={k} className="flex items-center gap-2 text-ui-sm">{k === 'normal' ? t('Default','默认') : k === 'warning' ? t('Warning','警告') : t('Critical','危险')}<StatuslineColorPicker disabled={busy} label={k === 'normal' ? t('Default color', '默认颜色') : k === 'warning' ? t('Warning color', '警告颜色') : t('Critical color', '危险颜色')} value={options.colors[k] ?? defaults().colors[k]} onChange={value => setOptions(o => ({ ...o, colors: { ...o.colors, [k]: value } }))} /></label>)}</div>
             <div className="flex flex-wrap gap-3">{(['warning','critical'] as const).map(k => <label key={k} className="text-ui-sm">{k === 'warning' ? t('Warning %','警告阈值 %') : t('Critical %','危险阈值 %')} <input className="w-16 rounded border border-border bg-surface px-2 py-1" type="number" min={0} max={100} disabled={busy} value={options[k]} onChange={e => setOptions(o => ({...o,[k]:Number(e.target.value)}))} /></label>)}</div>
             <label className="flex items-center gap-2 text-ui-sm">{t('Separator','分隔符')}<input className="w-28 rounded border border-border bg-surface px-2 py-1" maxLength={20} disabled={busy} value={options.separator} onChange={e => setOptions(o => ({ ...o,separator:e.target.value }))} /></label>
             {options.warning >= options.critical && <ErrorText>{t('Warning must be below critical.', '警告阈值必须低于危险阈值。')}</ErrorText>}
           </div>}
-          <div className={`mx-4 mb-3 whitespace-pre-wrap rounded-md p-3 font-mono text-ui-xs ${style === 'color' ? 'bg-slate-950 text-slate-100' : 'bg-surface'}`} aria-label={t('Example preview', '示例预览')}>
-            <StatuslinePreview
-              style={style}
-              options={saved.capabilities?.customize ? (previewOrder ? orderStatusline(options, previewOrder) : options) : defaults()}
-            />
-          </div>
-          <p className="px-4 pb-3 text-ui-xs text-foreground-subtlest">{t('Example data. Limits are shown only when Claude Code supplies them. Any existing status line is saved for uninstall.', '预览为示例数据。配额仅在 Claude Code 提供时显示；安装前的状态栏会保留以便卸载恢复。')}</p>
-          <div className="flex flex-wrap justify-end gap-2 px-4 pb-3">
-            {saved.installed && <Button variant="outline" disabled={busy || !backend.removeStatusline} onClick={() => void apply(true)}>{t('Uninstall', '卸载')}</Button>}
-            <Button disabled={busy || !backend.saveStatusline || (saved.capabilities?.customize && options.warning >= options.critical)} onClick={() => void apply(false)}>{busy && <Spinner className="size-3.5" />}{saved.installed ? t('Apply style', '应用风格') : t('One-click setup', '一键配置')}</Button>
-          </div>
         </>}
     </GroupCard>
-    {notice && <p role="status" className="mt-2 text-ui-sm text-success">{notice}</p>}
-    {error && <div className="mt-2"><ErrorText>{error}</ErrorText><Button variant="ghost" disabled={busy} onClick={() => setVersion(v => v + 1)}>{t('Reload', '刷新')}</Button></div>}
     </SurfaceShell>
     <ConfirmDialog open={discard} onOpenChange={setDiscard} title={t('Discard changes?', '放弃修改？')} description={t('Unsaved status line changes will be lost.', '未保存的状态栏修改将丢失。')} confirmLabel={t('Discard', '放弃')} onConfirm={() => { setStyle(saved?.style || 'compact'); setOptions(saved?.options ?? defaults()); setDiscard(false); setOpen(false); }} />
   </>;

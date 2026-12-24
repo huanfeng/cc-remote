@@ -1,8 +1,8 @@
 // Shared settings building blocks: the dirty-state context the page uses for
 // its unsaved-change guard, section headers and the host glyphs.
-import { createContext, useContext, useEffect, type ComponentType, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type ComponentType, type ReactNode } from 'react';
 import {
-  Cloud, Code2, Database, FlaskConical, Gamepad2, Globe, Home, Laptop, Monitor, Package, Rocket, Server, Shield, Star, SquareTerminal, Zap,
+  ChevronRight, Cloud, Code2, Database, FlaskConical, Gamepad2, Globe, Home, Laptop, Monitor, Package, Rocket, Server, Shield, Star, SquareTerminal, Zap,
 } from 'lucide-react';
 import { cn } from '@/components/lib/utils';
 import { t } from '@/lib/i18n';
@@ -44,6 +44,35 @@ export function HostReadOnly({ className }: { className?: string }) {
 
 export function GroupTitle({ children }: { children: ReactNode }) {
   return <h3 className="mb-2 mt-6 px-1 text-ui-sm font-medium text-foreground-subtle first:mt-0">{children}</h3>;
+}
+
+/** A row that opens something: the whole row is the button. */
+export function LinkRow({ label, description, onClick }: { label: string; description?: ReactNode; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="flex w-full items-center gap-3 border-t border-border/60 px-4 py-3 text-left first:border-t-0 hover:bg-surface-hover">
+      <span className="min-w-0 flex-1">
+        <span className="block text-ui-base font-medium text-foreground">{label}</span>
+        {description && <span className="mt-0.5 block text-ui-sm leading-5 text-foreground-subtle">{description}</span>}
+      </span>
+      <ChevronRight className="size-4 shrink-0 text-foreground-subtlest" />
+    </button>
+  );
+}
+
+/** Optional fields kept folded behind a line saying what they hold; force keeps them in view. */
+export function FoldRow({ label, summary, force, children }: { label: string; summary: string; force?: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const shown = open || !!force;
+  return (
+    <div className="border-t border-border/60 first:border-t-0">
+      <button type="button" aria-expanded={shown} onClick={() => setOpen(!shown)} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-surface-hover">
+        <span className="min-w-0 flex-1 text-ui-base font-medium text-foreground">{label}</span>
+        <span className="min-w-0 max-w-[60%] truncate text-ui-sm text-foreground-subtle">{summary}</span>
+        <ChevronRight className={cn('size-4 shrink-0 text-foreground-subtlest transition-transform', shown && 'rotate-90')} />
+      </button>
+      {shown && <div className="px-4 pb-3">{children}</div>}
+    </div>
+  );
 }
 
 function LogoGlyph({ className }: { className?: string }) {

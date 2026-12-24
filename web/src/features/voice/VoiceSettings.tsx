@@ -8,7 +8,7 @@ import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { ConfirmDialog, ErrorText, errorMessage } from '@/features/dialogs/common';
 import { GroupCard, Row } from '@/features/dialogs/SurfaceShell';
-import { GroupTitle, useReportDirty } from '@/features/settings/parts';
+import { FoldRow, GroupTitle, useReportDirty } from '@/features/settings/parts';
 import { hasFeature, useApp } from '@/store/app';
 import { t } from '@/lib/i18n';
 import { canRecord } from './audio';
@@ -41,7 +41,9 @@ function VoiceSettingsCard() {
 
   const set = (patch: Partial<VoiceDraft>) => { setDraft({ ...draft, ...patch }); setNotice(''); };
   const idle = Number(draft.idle);
-  const valid = Number.isInteger(idle) && idle >= 1 && idle <= 240 && (!draft.baseUrl.trim() || /^https?:\/\//.test(draft.baseUrl.trim()));
+  const urlValid = !draft.baseUrl.trim() || /^https?:\/\//.test(draft.baseUrl.trim());
+  const valid = Number.isInteger(idle) && idle >= 1 && idle <= 240 && urlValid;
+  const hotwords = draft.hotwords.split(/[,，、\n]/).filter(w => w.trim()).length;
   const loaded = status.tiers.some(x => x.worker !== 'stopped');
 
   const save = async () => {
@@ -97,24 +99,26 @@ function VoiceSettingsCard() {
         } />
         <Row label={t('Live recognition', '实时识别')}
           description={<>
-            {t('Shows what is heard while you speak and recognizes each sentence at its pause with the model in use, so long dictation finishes sooner and mistakes show early. Off: recognize after you stop.', '说话时实时显示识别内容，每次停顿就用所选模型定稿这一段，说得长也能及时发现错误、松开后很快出结果。关闭则在录音结束后整体识别。')}
+            {t('Shows what is heard while you speak and settles each sentence at its pause. Off: recognize after you stop.', '说话时显示识别内容，每次停顿定稿一段。关闭则在录音结束后整体识别。')}
             {draft.live && !status.tiers.find(x => x.tier === 'light')?.installed && <span className="mt-1 block text-warning">{t('The preview needs the light model (SenseVoice) downloaded above; without it each sentence still appears at its pause.', '预览需要先在上方下载轻量模型（SenseVoice）；未下载时，每句话会在停顿后直接出现定稿。')}</span>}
           </>}
           inline control={<Switch checked={draft.live} onCheckedChange={live => set({ live })} aria-label={t('Live recognition', '实时识别')} />} />
         <Row label={t('Tidy the text', '整理文字')} description={t('Removes fillers and stutters, fixes punctuation and the spelling of terms, and adds spaces between Chinese and English.', '去掉语气词和口吃重复，统一标点和术语写法，中英文之间加空格。')}
           inline control={<Switch checked={draft.clean} onCheckedChange={clean => set({ clean })} aria-label={t('Tidy the text', '整理文字')} />} />
-        <Row stack label={t('Hotwords', '热词')} description={t(`Words the accurate model should prefer, separated by commas. Built in: ${status.builtinHotwords.split(',').slice(0, 12).join(', ')}…`, `希望精准模型优先识别的词，用逗号分隔。已内置：${status.builtinHotwords.split(',').slice(0, 12).join('、')} 等`)}>
+        <FoldRow label={t('Hotwords', '热词')} summary={hotwords ? t(`${hotwords} added`, `已添加 ${hotwords} 个`) : t('None added', '未添加')}>
+          <p className="mb-2 text-ui-sm leading-5 text-foreground-subtle">{t(`Words the accurate model should prefer, separated by commas. Built in: ${status.builtinHotwords.split(',').slice(0, 12).join(', ')}…`, `希望精准模型优先识别的词，用逗号分隔。已内置：${status.builtinHotwords.split(',').slice(0, 12).join('、')} 等`)}</p>
           <Textarea rows={2} maxLength={2000} value={draft.hotwords} placeholder={t('e.g. Herdr, cc-switch, my-project', '例如：Herdr, cc-switch, 项目名')} onChange={e => set({ hotwords: e.target.value })} aria-label={t('Hotwords', '热词')} />
-        </Row>
+        </FoldRow>
         <Row label={t('Unload after (minutes)', '空闲多久释放内存（分钟）')} description={t('The model stays loaded for quick answers and is unloaded after this long without use.', '模型加载后常驻以便快速识别，空闲超过这个时间自动释放。')} inline control={
           <div className="flex items-center gap-2">
             <Input className="w-20" type="number" min={1} max={240} value={draft.idle} onChange={e => set({ idle: e.target.value })} aria-label={t('Unload after (minutes)', '空闲多久释放内存（分钟）')} />
             {loaded && <Button type="button" variant="outline" size="sm" onClick={() => void backend.releaseVoice().then(() => refresh())}>{t('Unload now', '立即释放')}</Button>}
           </div>
         } />
-        <Row stack label={t('AI rewrite (optional)', 'AI 润色（可选）')} description={t(
+        <FoldRow label={t('AI rewrite', 'AI 润色')} force={!urlValid} summary={status.polish.hasKey && status.polish.baseUrl && status.polish.model ? status.polish.model : t('Optional · not set up', '可选 · 未配置')}>
+          <p className="mb-2 text-ui-sm leading-5 text-foreground-subtle">{t(
           'Adds an "AI rewrite" button after recognition. Uses an OpenAI-compatible chat completions API, e.g. https://open.bigmodel.cn/api/paas/v4 with glm-4-flash, or https://api.deepseek.com with deepseek-chat. Only the recognized text is sent, never the recording; the key stays on the host.',
-          '识别后多一个「AI 润色」按钮。使用 OpenAI 兼容的 chat/completions 接口，例如智谱 https://open.bigmodel.cn/api/paas/v4 + glm-4-flash，或 DeepSeek https://api.deepseek.com + deepseek-chat。只发送识别出的文字，不发送录音；Key 只保存在宿主上。')}>
+          '识别后多一个「AI 润色」按钮。使用 OpenAI 兼容的 chat/completions 接口，例如智谱 https://open.bigmodel.cn/api/paas/v4 + glm-4-flash，或 DeepSeek https://api.deepseek.com + deepseek-chat。只发送识别出的文字，不发送录音；Key 只保存在宿主上。')}</p>
           <div className="grid gap-2 sm:grid-cols-2">
             <Input className="sm:col-span-2" placeholder={t('API address', '接口地址')} value={draft.baseUrl} onChange={e => set({ baseUrl: e.target.value })} aria-label={t('API address', '接口地址')} inputMode="url" autoComplete="off" />
             <Input placeholder={t('Model', '模型')} value={draft.model} onChange={e => set({ model: e.target.value })} aria-label={t('Model', '模型')} autoComplete="off" />
@@ -124,7 +128,8 @@ function VoiceSettingsCard() {
               {status.polish.hasKey && <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => setRemovingKey(true)}>{t('Remove key', '清除 Key')}</Button>}
             </div>
           </div>
-        </Row>
+          {!urlValid && <p className="mt-2 text-ui-sm text-destructive">{t('The address starts with http:// or https://.', '接口地址需以 http:// 或 https:// 开头。')}</p>}
+        </FoldRow>
         <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border/60 px-4 py-3">
           {notice && <span role="status" className="mr-auto text-ui-sm text-success">{notice}</span>}
           <Button type="button" variant="ghost" size="lg" disabled={!dirty || busy} onClick={() => { setDraft(base); setError(''); }}>{t('Revert', '还原')}</Button>

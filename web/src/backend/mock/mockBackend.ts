@@ -693,7 +693,7 @@ export class MockBackend implements Backend {
       aliasModels: supplier?.modelMappings,
     };
   }
-  async profiles() { await latency(); const catalog = clone(fx.profiles); catalog.profiles = [...catalog.profiles.filter(p => !this.suppliers.ccSwitchHidden || !p.id.startsWith('ccswitch:')), ...this.suppliers.profiles]; return catalog; }
+  async profiles() { await latency(); const catalog = clone(fx.profiles); catalog.profiles = [...catalog.profiles.filter(p => !this.suppliers.ccSwitchHidden || !p.id.startsWith('ccswitch:')), ...this.suppliers.profiles]; for (const [app, id] of Object.entries(this.defaults) as [Provider, string][]) { catalog.configuredDefaults = { ...catalog.configuredDefaults, [app]: id }; if (id) catalog.defaultProfiles[app] = id; } return catalog; }
   private warnBeforeSupplierSwitch = true;
   async supplierSwitchWarning() { return this.warnBeforeSupplierSwitch; }
   async setSupplierSwitchWarning(enabled: boolean) { this.warnBeforeSupplierSwitch = enabled; }
@@ -715,7 +715,8 @@ export class MockBackend implements Backend {
     return clone(this.suppliers);
   }
   async removeSupplierConfig(id: string) { await latency(); this.suppliers.profiles = this.suppliers.profiles.filter(p => p.id !== id); return clone(this.suppliers); }
-  async setDefaultProfile() { await latency(); }
+  private defaults: Partial<Record<Provider, string>> = {};
+  async setDefaultProfile(app: Provider, id: string) { await latency(); this.defaults[app] = id; }
   async preferences(provider: Provider) { await latency(); return clone(this.prefs[provider]); }
   async savePreferences(provider: Provider, p: Preferences & { confirmDangerous?: boolean }) {
     await latency();

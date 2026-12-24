@@ -75,7 +75,7 @@ function ManagedWorkspace({ session, mobile }: { session: Session; mobile: boole
 
   return (
     <HistoryEditProvider>
-      <div className="flex h-full min-h-0 flex-col">
+      <div className="group/session flex h-full min-h-0 flex-col">
         <SessionHeader session={session} dockKey={session.id} mobile={mobile} terminalView={terminalView}
           onToggleCodexHistory={codexTerminal && supportsCodexHistory ? () => setShowCodexHistory(show => !show) : undefined} />
         <FileDockLayout dockKey={session.id} projectCwd={session.cwd} mobile={mobile} onReference={composerVisible ? referenceFile : undefined} footer={composerVisible && (

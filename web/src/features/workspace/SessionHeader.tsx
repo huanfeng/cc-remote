@@ -165,10 +165,10 @@ export function SessionHeader({ session, dockKey, mobile, terminalView, native, 
 
         {!native && running && (
           <Tooltip>
+            {/* The composer's own stop button gives way to Send once something is typed. */}
             <TooltipTrigger asChild>
-              <Button variant="outline" size={mobile ? 'icon-lg' : 'sm'} onClick={() => void backend.stop(session.id)} aria-label={t('Stop', '停止')}>
+              <Button variant="outline" size={mobile ? 'icon-lg' : 'icon-md'} className="group-has-[[data-composer-stop]]/session:hidden" onClick={() => void backend.stop(session.id)} aria-label={t('Stop', '停止')}>
                 <Square className="size-3 fill-current" />
-                {!mobile && t('Stop', '停止')}
               </Button>
             </TooltipTrigger>
             <TooltipContent>{t('Stop the running turn (Esc)', '停止当前任务（Esc）')}</TooltipContent>
@@ -277,13 +277,13 @@ function ViewTab({ active, onClick, icon, label }: { active: boolean; onClick: (
   );
 }
 
-/** Working folder: shortened in the header, with copy and native path actions. */
+/** Working folder, with copy and native path actions; only its icon where the title needs the room. */
 function PathChip({ cwd }: { cwd: string }) {
   return (
     <Tooltip>
       <PathMenu path={cwd} kind="directory">
         <TooltipTrigger asChild>
-          <Chip icon={<FolderOpen />} className="hidden max-w-56 shrink lg:inline-flex" aria-label={t(`Folder actions: ${cwd}`, `目录操作：${cwd}`)}>
+          <Chip icon={<FolderOpen />} className="hidden max-w-56 shrink lg:inline-flex [&>span]:hidden @6xl/session-header:[&>span]:inline" aria-label={t(`Folder actions: ${cwd}`, `目录操作：${cwd}`)}>
             {shortPath(cwd)}
           </Chip>
         </TooltipTrigger>

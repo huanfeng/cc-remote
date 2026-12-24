@@ -14,7 +14,7 @@ import { dangerousPermission, providerName } from '@/domain/providers';
 import { GroupCard, Row, SurfaceShell } from '@/features/dialogs/SurfaceShell';
 import { ConfirmDialog, ErrorText, SimpleSelect, errorMessage, profileLabel, profilesFor, useProfileCatalog } from '@/features/dialogs/common';
 import { EffortField, ModelField, PermissionField } from '@/features/dialogs/pickers';
-import { GroupTitle, SectionHeader, useReportDirty } from './parts';
+import { GroupTitle, LinkRow, SectionHeader, useReportDirty } from './parts';
 import { StatuslineSection } from './StatuslineSection';
 
 export function DefaultsSection({ mobile, provider = 'claude' }: { mobile: boolean; provider?: Provider }) {
@@ -208,7 +208,7 @@ function NativeSettings({ mobile }: { mobile: boolean }) {
   return (
     <>
       <GroupTitle>{t('Native configuration', '原生配置')}</GroupTitle>
-      <GroupCard><Row label={t('Claude Code native configuration', 'Claude Code 原生配置')} description={t('Edit user settings in a separate dialog.', '编辑 Claude Code 用户配置，支持表单和 JSON。')} control={<Button variant="outline" onClick={() => setOpen(true)}>{t('Configure', '配置')}</Button>} /></GroupCard>
+      <GroupCard><LinkRow label={t('Claude Code native configuration', 'Claude Code 原生配置')} description={t('Edit the user settings as a form or JSON.', '编辑 Claude Code 用户配置，支持表单和 JSON。')} onClick={() => setOpen(true)} /></GroupCard>
       <SurfaceShell open={open} mobile={mobile} onOpenChange={o => { if (!o) close(); }} title={t('Claude Code native configuration', 'Claude Code 原生配置')} className="sm:max-w-3xl sm:h-[min(86vh,760px)]">
         <div className="pt-2">
           {!saved || !draft ? (

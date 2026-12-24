@@ -1,19 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
-import { CopyPlus, KeyRound, Pencil, Plus, Server, Trash2 } from 'lucide-react';
+import { CopyPlus, KeyRound, Pencil, Plus, Server, Star, Trash2 } from 'lucide-react';
 import { Reorder } from 'motion/react';
 import { useBackend } from '@/backend/backend';
 import type { SupplierConfig, SupplierConfigs } from '@/backend/supplierConfig';
 import type { CodexAccount, Provider, SupplierProfile } from '@/backend/types';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
+import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Spinner } from '@/components/ui/spinner';
-import { GroupCard } from '@/features/dialogs/SurfaceShell';
+import { GroupCard, Row } from '@/features/dialogs/SurfaceShell';
 import { ConfirmDialog, ErrorText, errorMessage, errorStatus, useProfileCatalog } from '@/features/dialogs/common';
 import { mergeSupplierOrder, mergeSupplierProfiles, moveSupplier, orderSuppliers, supplierOrderKey } from '@/domain/supplierOrder';
 import { useSupplierOrder } from '@/lib/supplierOrder';
 import { t } from '@/lib/i18n';
-import { SectionHeader, useGuard } from './parts';
+import { GroupTitle, SectionHeader, useGuard } from './parts';
 import { SupplierEditor } from './SupplierEditor';
 import { OAuthTokenEditor } from './OAuthTokenEditor';
 import { CodexAccountEditor } from './CodexAccountEditor';
@@ -119,6 +119,11 @@ export function SuppliersSection({ mobile }: { mobile: boolean }) {
     try { setCollection(await backend.setCCSwitchVisibility(hidden, collection.revision)); reloadCatalog(); }
     catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
   };
+  const makeDefault = async (id: string) => {
+    setBusy(true); setError(''); setNotice('');
+    try { await backend.setDefaultProfile(app, id); reloadCatalog(); setNotice(t('New sessions start with this supplier.', '新会话将使用此供应商。')); }
+    catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
+  };
   const saveSwitchWarning = async (enabled: boolean) => {
     setSavingSwitchWarning(true); setSwitchWarningError('');
     try {
@@ -137,15 +142,12 @@ export function SuppliersSection({ mobile }: { mobile: boolean }) {
   const accountProfiles = availableAccounts.map(p => ({ ...p, app: 'codex' as const, kind: 'oauth' }));
   const merged = mergeSupplierProfiles<SupplierProfile>(catalog?.profiles ?? [], [...(collection?.profiles ?? []), ...accountProfiles], oauth ?? [], !!collection?.ccSwitchHidden);
   const entries = orderSuppliers(merged.filter(p => p.app === app), previewOrder ?? order);
+  // What new sessions get now: the host resolves "follow CC-Switch" to a supplier.
+  const defaultId = catalog?.defaultProfiles[app];
   const disabled = busy || wizard || !!oauthWizard || !!codexEditor;
 
   return <div>
     {!mobile && <SectionHeader title={t('Suppliers', '供应商')} />}
-    {switchWarning !== undefined && <label className="mb-3 flex min-h-9 cursor-pointer items-center gap-2 text-ui-sm max-md:min-h-11">
-      <Checkbox checked={switchWarning} disabled={savingSwitchWarning} onCheckedChange={value => void saveSwitchWarning(value === true)} />
-      {t('Warn about cache costs before switching suppliers', '切换供应商前提示缓存与费用影响')}
-    </label>}
-    <ErrorText>{switchWarningError}</ErrorText>
     <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
       <Tabs value={app} onValueChange={v => { finishReorder(true); setApp(v as 'claude' | 'codex'); }}>
         <TabsList><TabsTrigger value="claude">Claude</TabsTrigger><TabsTrigger value="codex">Codex</TabsTrigger></TabsList>
@@ -159,7 +161,6 @@ export function SuppliersSection({ mobile }: { mobile: boolean }) {
         )}
       </div>
     </div>
-    {collection?.capabilities?.ccSwitchImport && <label className="mb-3 flex items-center gap-2 text-ui-sm text-foreground-subtle"><input type="checkbox" disabled={disabled} checked={!collection.ccSwitchHidden} onChange={e => void visibility(!e.target.checked)} />{t('Show CC-Switch suppliers', '显示 CC-Switch 供应商')}</label>}
     <GroupCard className="overflow-visible">
       {!catalog && !collection && !oauth && !error && <div className="flex h-16 items-center justify-center"><Spinner className="size-4" /></div>}
       {!!entries.length && <Reorder.Group key={app} axis="y" className="list-none"
@@ -188,9 +189,12 @@ export function SuppliersSection({ mobile }: { mobile: boolean }) {
           onMove={direction => setOrder(moveSupplier(entries, order, key, direction))}
           onDragEnd={finishReorder}>
           <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-surface text-foreground-subtle"><Icon className="size-4" /></span>
-          <div className="min-w-0 flex-1"><p className="break-words text-ui-sm font-medium">{p.name}</p><p className="break-all text-ui-xs text-foreground-subtle">{p.kind === 'oauth' ? token?.baseUrl ? `OAuth · ${token.baseUrl}` : t('OAuth · Official', 'OAuth · 官方') : imported ? 'API · CC-Switch' : local?.sourceId ? t('API · Local copy from CC-Switch', 'API · CC-Switch 本地副本') : local ? t('API · Local', 'API · 本地') : t('API · Source not provided', 'API · 来源未提供')}{local?.baseUrl ? ` · ${local.baseUrl}` : ''}</p>{(token?.notes || local?.notes) && <p className="mt-1 whitespace-pre-wrap break-words text-ui-xs text-foreground-subtle">{token?.notes || local?.notes}</p>}
+          <div className="min-w-0 flex-1"><p className="break-words text-ui-base font-medium">{p.name}{p.id === defaultId && <span className="ml-2 whitespace-nowrap rounded bg-surface px-1.5 py-0.5 text-ui-xs font-normal text-foreground-subtle">{t('Default', '新会话默认')}</span>}</p><p className="break-all text-ui-xs text-foreground-subtle">{p.kind === 'oauth' ? token?.baseUrl ? `OAuth · ${token.baseUrl}` : t('OAuth · Official', 'OAuth · 官方') : imported ? 'API · CC-Switch' : local?.sourceId ? t('API · Local copy from CC-Switch', 'API · CC-Switch 本地副本') : local ? t('API · Local', 'API · 本地') : 'API'}{local?.baseUrl ? ` · ${local.baseUrl}` : ''}</p>{(token?.notes || local?.notes) && <p className="mt-1 whitespace-pre-wrap break-words text-ui-xs text-foreground-subtle">{token?.notes || local?.notes}</p>}
             {account?.signOutPending && <p className="mt-1 text-ui-xs text-warning">{t('Sign-out pending', '尚未退出登录')}</p>}
           </div>
+          {p.id !== defaultId && catalog?.capabilities?.defaultProfile && !account?.disabled && !account?.signOutPending && catalog.profiles.some(c => c.id === p.id && c.app === p.app) && (
+            <Button variant="ghost" size="icon-lg" disabled={disabled} aria-label={t(`Use ${p.name} for new sessions`, `新会话默认使用 ${p.name}`)} title={t('Use for new sessions', '设为新会话默认')} onClick={() => void makeDefault(p.id)}><Star /></Button>
+          )}
           {imported && collection?.capabilities?.ccSwitchImport && <Button variant="ghost" size="icon-lg" disabled={disabled || copied} aria-label={copied ? t('Already imported', '已导入') : t(`Import ${p.name}`, `导入 ${p.name}`)} title={copied ? t('Already imported', '已导入') : t('Import local copy', '导入本地副本')} onClick={() => void importOne(p.id, p.app)}><CopyPlus /></Button>}
           {(local || token || account && !account.disabled) && (
             <Button variant="ghost" size="icon-lg" disabled={disabled} aria-label={t(`Edit ${p.name}`, `编辑 ${p.name}`)} title={t('Edit', '编辑')} onClick={edit}><Pencil /></Button>
@@ -208,6 +212,16 @@ export function SuppliersSection({ mobile }: { mobile: boolean }) {
     {catalogError && <ErrorText>{catalogError}</ErrorText>}
     {notice && <p role="status" className="mt-2 text-ui-sm text-success">{notice}</p>}
     {error && <div className="mt-2"><ErrorText>{error}</ErrorText><Button variant="ghost" disabled={busy} onClick={() => guard(() => void load())}>{t('Reload', '刷新')}</Button></div>}
+    {(switchWarning !== undefined || switchWarningError || collection?.capabilities?.ccSwitchImport) && <>
+      <GroupTitle>{t('Options', '选项')}</GroupTitle>
+      <GroupCard>
+        {collection?.capabilities?.ccSwitchImport && <Row inline label={t('Show CC-Switch suppliers', '显示 CC-Switch 供应商')}
+          control={<Switch disabled={disabled} checked={!collection.ccSwitchHidden} onCheckedChange={on => void visibility(!on)} aria-label={t('Show CC-Switch suppliers', '显示 CC-Switch 供应商')} />} />}
+        {switchWarning !== undefined && <Row inline label={t('Warn before switching suppliers', '切换供应商前提示')} description={t('Switching loses the prompt cache, so the next message costs more.', '切换后提示缓存失效，下一条消息费用更高。')}
+          control={<Switch checked={switchWarning} disabled={savingSwitchWarning} onCheckedChange={on => void saveSwitchWarning(on)} aria-label={t('Warn before switching suppliers', '切换供应商前提示')} />} />}
+        {switchWarningError && <div className="px-4 py-3"><ErrorText>{switchWarningError}</ErrorText></div>}
+      </GroupCard>
+    </>}
     {wizard && <SupplierEditor mobile={mobile} editing={editing} defaultApp={app} advanced={!!collection?.capabilities?.advanced} modelNames={!!collection?.capabilities?.modelNames} probe={!!collection?.capabilities?.probe} onClose={() => { setWizard(false); setEditing(undefined); }} onSave={save} />}
     {oauthWizard && <OAuthTokenEditor mobile={mobile} replacing={oauthWizard.replacing} notesSupported={!!catalog?.capabilities?.oauthNotes} baseUrlSupported={!!catalog?.capabilities?.oauthBaseUrl} onClose={() => setOAuthWizard(undefined)} onSave={async (name, token, notes, baseUrl) => { if (oauthWizard.replacing) await backend.editOAuthProfile(oauthWizard.replacing.id, { name, notes, baseUrl, ...(token ? { token } : {}) }); else await backend.addOAuthProfile(name, token, notes, baseUrl); await loadOAuth(); reloadCatalog(); }} />}
     {codexEditor && codexAPI && <CodexAccountEditor api={codexAPI} mobile={mobile} account={codexEditor.account} onClose={() => setCodexEditor(undefined)} onSaved={() => { reloadAccounts(); setNotice(t('ChatGPT account saved.', 'ChatGPT 账号已保存。')); }} />}
