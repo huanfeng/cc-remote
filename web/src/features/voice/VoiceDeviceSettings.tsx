@@ -21,11 +21,11 @@ export function VoiceDeviceSettings({ mobile, keyboard }: { mobile: boolean; key
   const on = usePrefs(s => s.voiceEnabled);
   if (!hasFeature(info, 'voice-input')) return null;
   return <>
-    <GroupTitle>{t('Voice input', '语音输入')}</GroupTitle>
+    <GroupTitle>{t('This device', '此设备')}</GroupTitle>
     <GroupCard>
       <Row inline={mobile}
         label={t('Use voice input on this device', '在此设备上使用语音输入')}
-        description={t('Off by default. Turning it on shows the microphone button and enables the shortcuts. The speech model is managed in Settings → Server.', '默认关闭。开启后显示麦克风按钮，快捷键生效。语音模型在「服务器」设置中管理。')}
+        description={t('Off by default. Turning it on shows the microphone button and enables the shortcuts.', '默认关闭。开启后显示麦克风按钮，快捷键生效。')}
         control={<Switch checked={on} onCheckedChange={value => set({ voiceEnabled: value })} aria-label={t('Use voice input on this device', '在此设备上使用语音输入')} />}
       />
       {on && keyboard && <VoiceShortcutList />}

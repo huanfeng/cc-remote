@@ -1,5 +1,5 @@
-// This browser: language, theme and palette, send key, voice input, notifications. All of
-// it is stored in this browser only and applies at once.
+// This device's own settings: appearance, input and terminals, notifications. All of it
+// is stored in this browser only and applies at once.
 import { useState, useSyncExternalStore } from 'react';
 import { Check } from 'lucide-react';
 import { Switch } from '@/components/ui/switch';
@@ -13,26 +13,20 @@ import { GroupCard, Row } from '@/features/dialogs/SurfaceShell';
 import { SimpleSelect } from '@/features/dialogs/common';
 import { GroupTitle, SectionHeader } from './parts';
 import { DESKTOP } from '@/platform/desktop';
-import { MOBILE } from '@/platform/runtime';
 import { projectShellShortcut, projectShellShortcutLabel } from '@/features/projectShell/projectShellKeys';
-import { VoiceDeviceSettings } from '@/features/voice/VoiceDeviceSettings';
 import { appPalettes, appPaletteLabels, appThemes, appThemeLabels, terminalPaletteLabels } from './appearanceOptions';
 
-export function BrowserSection({ mobile }: { mobile: boolean }) {
+const LOCAL = () => t('Saved on this device only.', '只保存在此设备，不影响其他人。');
+
+export function AppearanceSection({ mobile }: { mobile: boolean }) {
   const set = usePrefs(s => s.set);
   const theme = usePrefs(s => s.theme);
   const palette = usePrefs(s => s.palette);
   const terminalPalette = usePrefs(s => s.terminalPalette);
-  const sendKey = usePrefs(s => s.sendKey);
-  const shellShortcut = usePrefs(s => s.projectShellShortcut);
-  const copyOnSelect = usePrefs(s => s.terminalCopyOnSelect);
-  const clipboardWrite = usePrefs(s => s.terminalClipboardWrite);
   const [language] = useState(langOverride());
   return (
     <div>
-      {!mobile && <SectionHeader title={t('Appearance & interaction', '外观与交互')} description={t('Preferences are stored locally.', '偏好设置保存在本地。')} />}
-
-      <GroupTitle>{t('Appearance', '外观')}</GroupTitle>
+      {!mobile && <SectionHeader title={t('Appearance', '外观')} description={LOCAL()} />}
       <GroupCard>
         {mobile ? <Row inline label={t('Theme', '主题')} control={<SimpleSelect value={theme} ariaLabel={t('Theme', '主题')}
           options={appThemes.map(value => ({ value, label: appThemeLabels[value] }))}
@@ -74,7 +68,19 @@ export function BrowserSection({ mobile }: { mobile: boolean }) {
             ]} />}
         />
       </GroupCard>
+    </div>
+  );
+}
 
+export function InputSection({ mobile }: { mobile: boolean }) {
+  const set = usePrefs(s => s.set);
+  const sendKey = usePrefs(s => s.sendKey);
+  const shellShortcut = usePrefs(s => s.projectShellShortcut);
+  const copyOnSelect = usePrefs(s => s.terminalCopyOnSelect);
+  const clipboardWrite = usePrefs(s => s.terminalClipboardWrite);
+  return (
+    <div>
+      {!mobile && <SectionHeader title={t('Input & terminal', '输入与终端')} description={LOCAL()} />}
       <GroupTitle>{t('Input', '输入')}</GroupTitle>
       <GroupCard>
         <Row inline={mobile}
@@ -83,6 +89,10 @@ export function BrowserSection({ mobile }: { mobile: boolean }) {
           control={<SimpleSelect value={sendKey} onChange={v => set({ sendKey: v === 'mod-enter' ? 'mod-enter' : 'enter' })} ariaLabel={t('Send with', '发送键')}
             options={[{ value: 'enter', label: 'Enter' }, { value: 'mod-enter', label: 'Ctrl / ⌘ + Enter' }]} />}
         />
+      </GroupCard>
+
+      <GroupTitle>{t('Terminal', '终端')}</GroupTitle>
+      <GroupCard>
         <Row inline={mobile}
           label={t('Project terminal shortcut', '项目终端快捷键')}
           description={DESKTOP ? undefined : t('Alt+F is reserved by some browsers. Use Ctrl+` or choose another shortcut.', '部分浏览器会保留 Alt+F。请使用 Ctrl+` 或选择其他快捷键。')}
@@ -107,13 +117,15 @@ export function BrowserSection({ mobile }: { mobile: boolean }) {
           control={<Switch checked={clipboardWrite} onCheckedChange={value => set({ terminalClipboardWrite: value })} aria-label={t('Let terminal programs copy to the clipboard', '允许终端内的程序写入剪贴板')} />}
         />
       </GroupCard>
+    </div>
+  );
+}
 
-      <VoiceDeviceSettings mobile={mobile} keyboard={!mobile && !MOBILE} />
-
-      {!MOBILE && <>
-        <GroupTitle>{t('Notifications', '通知')}</GroupTitle>
-        <Notifications mobile={mobile} />
-      </>}
+export function NotificationsSection({ mobile }: { mobile: boolean }) {
+  return (
+    <div>
+      {!mobile && <SectionHeader title={t('Notifications', '通知')} description={LOCAL()} />}
+      <Notifications mobile={mobile} />
     </div>
   );
 }

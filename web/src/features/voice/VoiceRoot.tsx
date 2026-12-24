@@ -110,7 +110,8 @@ function VoiceSetupDialog({ onClose }: { onClose(): void }) {
           <DialogDescription className="mt-1.5">
             {ready
               ? t('The model is ready. Start voice input again to speak.', '模型已就绪，再次开始语音输入即可说话。')
-              : t('Voice input recognizes speech on this host with a local model, which is downloaded once. Other models can be chosen in Settings → Server.', '语音输入由这台主机上的本地模型识别，需要先下载一次模型。在「设置 → 服务器」里可以换用其他模型。')}
+              : t('Voice input recognizes speech on this host with a local model, which is downloaded once.', '语音输入由宿主上的本地模型识别，需要先下载一次模型。')}{' '}
+            <button type="button" className="text-foreground underline underline-offset-2" onClick={() => { onClose(); useApp.getState().open({ type: 'settings', section: 'voice' }); }}>{t('Voice settings', '语音输入设置')}</button>
           </DialogDescription>
         </div>
         {status ? <VoiceModels status={status} only={status.tier} onChange={next => { if (next) setStatus(next); else void refresh(); }} />

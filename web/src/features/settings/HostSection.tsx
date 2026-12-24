@@ -1,4 +1,4 @@
-// This host: versions, a link to the host status, and its identity (name,
+// The host's overview: versions, restart, a link to the host status, and its identity (name,
 // colour, icon) shown in the tab title, favicon and sidebar of every page.
 import { useEffect, useState } from 'react';
 import { Activity, Check, ChevronRight, Plus } from 'lucide-react';
@@ -18,8 +18,8 @@ import { ConnectionAddresses } from './ConnectionAddresses';
 import { ConnectionLogPanel } from '@/features/standalone/ConnectionLogPanel';
 import { STANDALONE } from '@/lib/hosts';
 import { ServerUpdates } from './ServerUpdates';
-import { UploadLimitSetting } from './UploadLimitSetting';
-import { VoiceSettings } from '@/features/voice/VoiceSettings';
+import { HostRestartGroup } from './HostStartGroup';
+import { useHostSettings } from './useHostSettings';
 
 type Look = { name: string; color: string; icon: string };
 const MAX_ICON = 3;
@@ -27,6 +27,7 @@ const MAX_ICON = 3;
 export function HostSection({ mobile }: { mobile: boolean }) {
   const backend = useBackend();
   const info = useApp(s => s.info);
+  const { settings, setSettings } = useHostSettings();
   const [identity, setIdentity] = useState<HostIdentity>();
   const [draft, setDraft] = useState<Look>();
   const [error, setError] = useState('');
@@ -66,17 +67,16 @@ export function HostSection({ mobile }: { mobile: boolean }) {
 
   return (
     <div>
-      {!mobile && <SectionHeader title={t('Server', '服务器')} description={t('Identity and components of the server you are connected to. Changes apply to all clients connected to it.', '当前所连接服务器的标识与运行组件。修改对连接此服务器的所有客户端生效。')} />}
+      {!mobile && <SectionHeader title={t('Overview & updates', '概览与更新')} description={t('Components and identity of the host you are connected to. Changes apply to everyone using it.', '当前所连接宿主的运行组件与身份。修改对所有使用者生效。')} />}
 
       <ServerUpdates info={info} />
+      {settings && <HostRestartGroup settings={settings} onSettings={setSettings} />}
       <ConnectionAddresses />
       {STANDALONE && <ConnectionLogPanel className="mb-4 mt-2 px-1" />}
-      <UploadLimitSetting />
-      <VoiceSettings />
 
       <GroupTitle>{t('Host', '宿主')}</GroupTitle>
       <GroupCard>
-        {info?.restartPending && <Row label={t('Restart pending', '等待重启')} description={t('The host restarts once no session is busy; installed updates and saved settings then apply.', '没有忙碌的会话时宿主会自动重启，已安装的更新和保存的设置随之生效。')} />}
+        {info?.restartPending && !settings?.restart?.available && <Row label={t('Restart pending', '等待重启')} description={t('The host restarts once no session is busy; installed updates and saved settings then apply.', '没有忙碌的会话时宿主会自动重启，已安装的更新和保存的设置随之生效。')} />}
         <button type="button" onClick={() => useApp.getState().open({ type: 'status' })}
           className="flex w-full items-center gap-2 border-t border-border/60 px-4 py-3 text-left text-ui-base first:border-t-0 hover:bg-surface-hover">
           <Activity className="size-4 text-foreground-subtle" />

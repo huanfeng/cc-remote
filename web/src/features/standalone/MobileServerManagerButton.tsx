@@ -19,7 +19,7 @@ export function MobileServerManagerButton({ children, className }: { children?: 
     if (open) return overlayHistory().add(() => setOpen(false), 100);
   }, [open]);
   if (!MOBILE_HOST) return null;
-  const label = t('Switch server', '切换服务器');
+  const label = t('Switch host', '切换宿主');
   const { hosts, current } = open ? loadHosts() : { hosts: [], current: '' };
   const active = currentHost?.id || current;
   const byId = new Map(hosts.map(host => [host.id, host]));
@@ -45,7 +45,7 @@ export function MobileServerManagerButton({ children, className }: { children?: 
         })}
         {hosts.length > 0 && <DropdownMenuSeparator />}
         <DropdownMenuItem className="min-h-11" onSelect={openMobileServerManager}>
-          <Settings />{t('Manage servers', '服务器管理')}
+          <Settings />{t('Manage hosts', '宿主管理')}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

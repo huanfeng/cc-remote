@@ -1,4 +1,4 @@
-// Settings → Host: voice input. Models, the model in use, live recognition, hotwords, cleanup
+// Settings → Voice input, the host's part. Models, the model in use, live recognition, hotwords, cleanup
 // and the optional AI rewrite (an OpenAI-compatible API the host calls).
 import { useEffect, useState } from 'react';
 import { useBackend } from '@/backend/backend';
@@ -36,7 +36,7 @@ function VoiceSettingsCard() {
   useEffect(() => { if (status && !draft) { setDraft(voiceDraft(status)); setBase(voiceDraft(status)); } }, [status, draft]);
   const dirty = !!draft && !!base && voiceChanged(draft, base);
   useReportDirty('voice', dirty);
-  if (!status || !draft || !base) return loadError ? <><GroupTitle>{t('Voice input', '语音输入')}</GroupTitle><GroupCard><div className="px-4 py-3"><ErrorText>{loadError}</ErrorText></div></GroupCard></> : null;
+  if (!status || !draft || !base) return loadError ? <><GroupTitle>{t('Host · shared by all devices', '宿主 · 所有设备共用')}</GroupTitle><GroupCard><div className="px-4 py-3"><ErrorText>{loadError}</ErrorText></div></GroupCard></> : null;
   if (!status.supported) return null;
 
   const set = (patch: Partial<VoiceDraft>) => { setDraft({ ...draft, ...patch }); setNotice(''); };
@@ -73,11 +73,11 @@ function VoiceSettingsCard() {
   };
 
   return <>
-    <GroupTitle>{t('Voice input', '语音输入')}</GroupTitle>
+    <GroupTitle>{t('Host · shared by all devices', '宿主 · 所有设备共用')}</GroupTitle>
     <GroupCard>
       <div className="px-4 pt-3 text-ui-sm leading-5 text-foreground-subtle">
-        {t('Turn voice input on for a device in Settings → Appearance & interaction, then tap the microphone next to Send to speak; the text goes into the message box and is never sent by itself. Speech is recognized on this host with a local model, so the recording never leaves your own machines.',
-          '先在「设置 → 外观与交互」里为设备开启语音输入，再点发送按钮旁的麦克风说话，识别出的文字会填进输入框，不会自动发送。识别由这台主机上的本地模型完成，录音不会离开你自己的设备。')}
+        {t('Turn voice input on above, then tap the microphone next to Send to speak; the text goes into the message box and is never sent by itself.',
+          '先在上方开启语音输入，再点发送按钮旁的麦克风说话。识别出的文字会填进输入框，不会自动发送。')}
         {!canRecord() && <> {t('This page cannot use the microphone (it needs HTTPS or the app); you can pick a recording file instead.', '当前页面无法使用麦克风（需要 HTTPS 或使用 App），可以改为选择录音文件。')}</>}
       </div>
       <VoiceModels status={status} onChange={next => { if (next) setStatus(next); else void refresh(); }} />

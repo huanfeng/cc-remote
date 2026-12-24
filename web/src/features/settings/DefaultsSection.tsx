@@ -20,7 +20,7 @@ import { StatuslineSection } from './StatuslineSection';
 export function DefaultsSection({ mobile, provider = 'claude' }: { mobile: boolean; provider?: Provider }) {
   return (
     <div>
-      {!mobile && <SectionHeader title={provider === 'claude' ? 'Claude Code' : providerName(provider)} description={t('Default supplier, model, effort and permissions for new sessions on this server.', '此服务器上新会话使用的供应商、模型、思考强度和权限。')} />}
+      {!mobile && <SectionHeader title={provider === 'claude' ? 'Claude Code' : providerName(provider)} description={t('Default supplier, model, effort and permissions for new sessions on this host.', '此宿主上新会话使用的供应商、模型、推理强度和权限。')} />}
       {provider !== 'agy' && <DefaultSupplier key={`s-${provider}`} provider={provider} mobile={mobile} />}
       <RemoteDefaults key={`d-${provider}`} provider={provider} mobile={mobile} />
       {provider === 'claude' && <NativeSettings mobile={mobile} />}
@@ -125,7 +125,7 @@ function RemoteDefaults({ provider, mobile }: { provider: Provider; mobile: bool
               label={provider === 'codex' ? t('Sandbox', '沙箱权限') : t('Permission mode', '权限模式')}
               description={dangerousPermission(draft.permissionMode, provider)
                 ? <span className="text-destructive">{t('Allows broad file and command access. Use only in trusted projects.', '允许广泛访问文件和执行命令，仅用于可信项目。')}</span>
-                : t('Empty follows the provider configuration.', '留空跟随提供方配置。')}
+                : t('Follow uses the engine’s own configuration.', '选择「跟随」时使用引擎自身的配置。')}
               control={<PermissionField provider={provider} value={draft.permissionMode} inheritLabel={follow} onChange={permissionMode => setDraft(d => d && { ...d, permissionMode })} />}
             />
             <Row inline={mobile} label={t('Model', '模型')} control={<ModelField provider={provider} value={draft.model} inheritLabel={follow} onChange={model => setDraft(d => d && { ...d, model })} />} />

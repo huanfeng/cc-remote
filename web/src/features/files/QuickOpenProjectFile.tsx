@@ -49,7 +49,7 @@ export function QuickOpenProjectFile({ id, open, onOpenChange, mobile }: {
 
   return (
     <CommandDialog open={open} onOpenChange={onOpenChange} title={title}
-      description={t('Find a server file by name or relative path', '按文件名或相对路径查找服务器文件')}
+      description={t('Find a host file by name or relative path', '按文件名或相对路径查找宿主文件')}
       className={cn('max-w-xl rounded-2xl', mobile ? 'top-[max(env(safe-area-inset-top),12px)] max-w-[calc(100%-1.5rem)]' : 'top-[18vh]')}>
       <Command loop shouldFilter={false}>
         <div className="flex items-center border-b border-border [&>[data-slot=command-input-wrapper]]:min-w-0 [&>[data-slot=command-input-wrapper]]:flex-1 [&>[data-slot=command-input-wrapper]]:border-0">

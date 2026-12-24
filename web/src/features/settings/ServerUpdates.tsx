@@ -17,8 +17,8 @@ function messageFor(component: ServerComponentUpdate): string {
     case 'checking': return t('Checking for updates…', '正在检查更新…');
     case 'ready': return t('The component will check and update using its configured channel.', '组件将按已配置的渠道检查并更新。');
     case 'current': return t('Already up to date.', '已是最新版本。');
-    case 'installing': return t('Updating on the server…', '正在服务器上更新…');
-    case 'waiting': return t('Waiting for the server to become idle…', '正在等待服务器空闲…');
+    case 'installing': return t('Updating on the host…', '正在宿主上更新…');
+    case 'waiting': return t('Waiting for the host to become idle…', '正在等待宿主空闲…');
     case 'updated': return t('Update completed.', '更新完成。');
     case 'error': return t('Update failed. Check for updates to try again.', '更新失败。请重新检查更新后重试。');
     case 'unavailable': return t('This installation cannot be updated here.', '当前安装方式暂不支持在此更新。');
@@ -67,7 +67,7 @@ function ServerUpdatesContent({ api, info, host }: { api?: UpdateAPI; info?: Hos
 
   useEffect(() => api?.watch(value => {
     setSnapshot(value ?? undefined);
-    setConnectionError(value ? '' : t('This server does not support component updates.', '此服务器版本不支持组件更新。'));
+    setConnectionError(value ? '' : t('This host does not support component updates.', '此宿主版本不支持组件更新。'));
   }, e => setConnectionError(errorMessage(e))), [api]);
 
   const run = async (id: UpdateComponentId, action: 'check' | 'install', version?: string) => {
@@ -122,9 +122,9 @@ function ServerUpdatesContent({ api, info, host }: { api?: UpdateAPI; info?: Hos
     <ConfirmDialog open={!!confirmation} onOpenChange={open => { if (!open) setConfirmation(undefined); }}
       title={t(`Update ${confirmName}?`, `更新 ${confirmName}？`)}
       description={confirmation?.id === 'core'
-        ? t(`Target server: ${host}. Core will restart when sessions are idle. The desktop app stays open.`, `目标服务器：${host}。会话空闲后 Core 将重启，桌面客户端会保持打开。`)
-        : t(`Target server: ${host}.${confirmation?.version ? ` Install ${displayVersion(confirmation.version)}.` : ''}`, `目标服务器：${host}。${confirmation?.version ? `将安装 ${displayVersion(confirmation.version)}。` : ''}`)}
-      confirmLabel={t('Update on this server', '更新此服务器')}
+        ? t(`Target host: ${host}. Core will restart when sessions are idle. The desktop app stays open.`, `目标宿主：${host}。会话空闲后 Core 将重启，桌面客户端会保持打开。`)
+        : t(`Target host: ${host}.${confirmation?.version ? ` Install ${displayVersion(confirmation.version)}.` : ''}`, `目标宿主：${host}。${confirmation?.version ? `将安装 ${displayVersion(confirmation.version)}。` : ''}`)}
+      confirmLabel={t('Update on this host', '更新此宿主')}
       confirmDisabled={busy || !!connectionError || !candidate || !canInstall(candidate)}
       onConfirm={() => {
         if (!confirmation) return;
@@ -138,6 +138,6 @@ export function ServerUpdates({ info }: { info?: HostInfo | null }) {
   const backend = useBackend();
   const address = backend.kind === 'http' ? apiBase || globalThis.location?.host || '' : '';
   const name = currentHost?.alias || info?.name || currentHost?.name;
-  const host = (name && address && name !== address ? `${name} (${address})` : name || address) || t('Connected server', '当前服务器');
+  const host = (name && address && name !== address ? `${name} (${address})` : name || address) || t('Connected host', '当前宿主');
   return <ServerUpdatesContent key={address} api={backend.componentUpdates} info={info} host={host} />;
 }

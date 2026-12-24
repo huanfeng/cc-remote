@@ -1,5 +1,4 @@
-// How the host was started: its outbound proxy and allowed web frontends can be
-// changed here, the rest is shown with where each value comes from.
+// How the host reaches the internet, and which web frontends may use it.
 import { useEffect, useState } from 'react';
 import { CircleCheck, CircleX } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -8,49 +7,28 @@ import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/components/lib/utils';
 import { useBackend } from '@/backend/backend';
-import type { HostSettings, HostSettingsWrite, ProxyTestResult } from '@/backend/types';
+import type { ProxyTestResult } from '@/backend/types';
 import { t } from '@/lib/i18n';
 import { ConfirmDialog, ErrorText, errorMessage } from '@/features/dialogs/common';
-import { GroupCard, InfoRow, Row } from '@/features/dialogs/SurfaceShell';
-import { UsageQueryGroup } from './UsageQueryGroup';
-import { HostRestartGroup, HostStartGroup } from './HostStartGroup';
-import { GroupTitle, SectionHeader, useReportDirty } from './parts';
+import { GroupCard, Row } from '@/features/dialogs/SurfaceShell';
+import { GroupTitle, HostReadOnly, SectionHeader, useReportDirty } from './parts';
+import { useHostSettings } from './useHostSettings';
 import { originList, proxyActive, proxyChanged, proxyDraft, proxyValues, usesSocks, type ProxyDraft } from './hostConfigState';
 
-const sourceText = (source: string) => ({
-  service: t('Saved', '已保存'), flag: t('Command line', '命令行'), environment: t('Environment', '环境变量'), default: t('Automatic', '自动'),
-}[source] ?? source);
-
-const factLabel = (key: string) => ({
-  dataDir: t('Data directory', '数据目录'), logFile: t('Log file', '日志文件'),
-  claude: 'Claude Code', claudeConfigDir: t('Claude directory', 'Claude 配置目录'),
-  codex: 'Codex', codexHome: t('Codex directory', 'Codex 主目录'), agy: 'Antigravity', ccSwitchDb: t('CC-Switch database', 'CC-Switch 数据库'),
-  language: t('Host language', '宿主语言'), projectShell: t('Project terminals', '项目终端'), allowInsecureRemote: t('All interfaces', '允许所有网卡'),
-}[key] ?? key);
-
-const factValue = (key: string, value: string) => key === 'language' ? ({ zh: '简体中文', en: 'English' }[value] ?? value)
-  : value === 'on' ? t('On', '开启') : value === 'off' ? t('Off', '关闭') : value;
-
-export function HostConfigSection({ mobile }: { mobile: boolean }) {
+export function NetworkSection({ mobile }: { mobile: boolean }) {
   const backend = useBackend();
-  const [settings, setSettings] = useState<HostSettings | null>();
+  const { settings, setSettings, error: loadError } = useHostSettings();
   const [proxy, setProxy] = useState<ProxyDraft>();
   const [origins, setOrigins] = useState('');
   const [busy, setBusy] = useState<'' | 'proxy' | 'origins' | 'test'>('');
-  const [error, setError] = useState<{ at: 'load' | 'proxy' | 'origins'; text: string }>();
+  const [error, setError] = useState<{ at: 'proxy' | 'origins'; text: string }>();
   const [notice, setNotice] = useState<'' | 'proxy' | 'origins'>('');
   const [confirm, setConfirm] = useState<'' | 'proxy' | 'origins'>('');
   const [results, setResults] = useState<ProxyTestResult[]>();
 
   useEffect(() => {
-    let live = true;
-    backend.hostSettings().then(v => {
-      if (!live) return;
-      setSettings(v ?? null);
-      if (v) { setProxy(proxyDraft(v.proxy)); setOrigins(v.allowOrigins.join('\n')); }
-    }, e => { if (live) setError({ at: 'load', text: errorMessage(e) }); });
-    return () => { live = false; };
-  }, [backend]);
+    if (settings && !proxy) { setProxy(proxyDraft(settings.proxy)); setOrigins(settings.allowOrigins.join('\n')); }
+  }, [settings, proxy]);
 
   const proxyDirty = !!settings && !!proxy && proxyChanged(proxy, settings.proxy);
   const originsDirty = !!settings && originList(origins).join('\n') !== settings.allowOrigins.join('\n');
@@ -68,8 +46,6 @@ export function HostConfigSection({ mobile }: { mobile: boolean }) {
     } catch (e) { setError({ at: part, text: errorMessage(e) }); }
     finally { setBusy(''); }
   };
-  // Rethrows: the group that asked shows the error next to its control.
-  const saveNow = async (change: Omit<HostSettingsWrite, 'revision'>) => { setSettings(await backend.saveHostSettings({ revision: settings?.revision ?? '', ...change })); };
   const test = async () => {
     if (!proxy) return;
     setBusy('test'); setError(undefined); setResults(undefined);
@@ -79,11 +55,12 @@ export function HostConfigSection({ mobile }: { mobile: boolean }) {
   };
   const edit = (patch: Partial<ProxyDraft>) => { if (proxy) { setProxy({ ...proxy, ...patch }); setResults(undefined); setNotice(''); } };
 
-  const header = !mobile && <SectionHeader title={t('Host configuration', '宿主配置')} description={t('How the connected host reaches the internet and how it was started. Changes apply to everyone using it. The access token is only available on the host machine.', '所连接宿主的网络代理与启动参数，修改对所有使用者生效。访问令牌只能在宿主机上获取。')} />;
-  if (settings === undefined) return <div>{header}{error ? <ErrorText>{error.text}</ErrorText> : <div className="flex h-24 items-center justify-center"><Spinner className="size-4 text-foreground-subtle" /></div>}</div>;
-  if (!settings || !proxy) return <div>{header}<p className="text-ui-sm text-foreground-subtle">{t('Update the host to view and change its configuration here.', '请升级宿主后在此查看和修改配置。')}</p></div>;
+  const header = !mobile && <SectionHeader title={t('Network & access', '网络与访问')} description={t('How this host reaches the internet and which web pages may use it. Changes apply to everyone using it.', '此宿主如何访问网络，以及哪些网页可以使用它。修改对所有使用者生效。')} />;
+  if (settings === undefined) return <div>{header}{loadError ? <ErrorText>{loadError}</ErrorText> : <div className="flex h-24 items-center justify-center"><Spinner className="size-4 text-foreground-subtle" /></div>}</div>;
+  if (!settings) return <div>{header}<p className="text-ui-sm text-foreground-subtle">{t('Update the host to view and change its configuration here.', '请升级宿主后在此查看和修改配置。')}</p></div>;
 
-  const editsStart = settings.editable && !!settings.restart;
+  if (!proxy) return <div>{header}</div>;
+
   const locked = !settings.editable || !!busy;
   const values = proxyValues(proxy);
   const field = cn('w-72 font-mono max-sm:w-full', mobile && 'h-10 text-mobile-input-safe');
@@ -98,9 +75,7 @@ export function HostConfigSection({ mobile }: { mobile: boolean }) {
   return (
     <div>
       {header}
-      {!settings.editable && <p className="mb-4 rounded-lg bg-surface px-3 py-2 text-ui-sm text-foreground-subtle">{t('Read-only: this host was started from a command line, not by the background service. Change its flags or environment instead.', '只读：此宿主由命令行启动，不是后台服务。请修改启动它的参数或环境变量。')}</p>}
-
-      <HostRestartGroup settings={settings} onSettings={setSettings} />
+      {!settings.editable && <HostReadOnly className="mb-4" />}
 
       <GroupTitle>{t('Network proxy', '网络代理')}</GroupTitle>
       <p className="mb-2 px-1 text-ui-sm text-foreground-subtle">{status}</p>
@@ -144,19 +119,6 @@ export function HostConfigSection({ mobile }: { mobile: boolean }) {
       </div>
       {error?.at === 'origins' && <div className="mt-2"><ErrorText>{error.text}</ErrorText></div>}
 
-      <UsageQueryGroup />
-
-      {editsStart && <HostStartGroup settings={settings} mobile={mobile} save={saveNow} />}
-
-      <GroupTitle>{t('Start settings', '启动参数')}</GroupTitle>
-      <GroupCard>
-        <InfoRow label={t('Listening on', '监听地址')} mono>{settings.listen.join(', ')}</InfoRow>
-        {settings.facts.filter(f => !editsStart || f.key !== 'language' && f.key !== 'projectShell').map(f => <InfoRow key={f.key} label={factLabel(f.key)}>
-          <span className={cn('[overflow-wrap:anywhere]', /[\\/]/.test(f.value) && 'font-mono text-ui-sm')}>{factValue(f.key, f.value)}</span>
-          <span className="ml-2 whitespace-nowrap text-ui-xs text-foreground-subtlest">{sourceText(f.source)}</span>
-        </InfoRow>)}
-        {!editsStart && settings.envNames.length > 0 && <InfoRow label={t('Other variables', '其他环境变量')} mono>{settings.envNames.join(', ')}</InfoRow>}
-      </GroupCard>
 
       <ConfirmDialog open={confirm === 'proxy'} onOpenChange={o => { if (!o) setConfirm(''); }} title={t('Use this proxy?', '使用此代理？')}
         description={t('The host and every new session will send their traffic through it. If it does not work, sessions cannot reach their service; this page stays reachable.', '宿主和之后启动的会话都会经由它访问网络。代理不可用时会话将无法连接服务，但此页面仍可访问。')}

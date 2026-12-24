@@ -14,7 +14,7 @@ import { statuslineSegments as segments, colorThemes, colorPresets, defaultStatu
 function segmentLabel(key: string): string {
   const labels: Record<string, string> = {
     provider: t('Provider', '供应商'), model: t('Model', '模型'),
-    effort: t('Effort', '思考强度'), context: t('Context', '上下文用量'),
+    effort: t('Effort', '推理强度'), context: t('Context', '上下文用量'),
     input: t('Input tokens', '输入 Token'), output: t('Output tokens', '输出 Token'),
     cost: t('Session cost', '会话费用'), fiveHour: t('5-hour limit', '5 小时配额'),
     sevenDay: t('7-day limit', '7 天配额'), directory: t('Directory', '目录'),
@@ -123,7 +123,7 @@ export function StatuslineSection({ mobile = false }: { mobile?: boolean }) {
     <GroupTitle>{t('Claude Code status line', 'Claude Code 状态栏')}</GroupTitle>
     <GroupCard>
       <div className="px-4 py-3 text-ui-sm text-foreground-subtle">
-        {t('Show the provider, model, effort, context usage, session cost and 5-hour / 7-day limits in Claude Code. Missing information is hidden.', '在 Claude Code 中显示 Provider、模型、思考强度、上下文用量、会话费用及 5 小时 / 7 天配额。不存在的信息自动隐藏。')}
+        {t('Show the provider, model, effort, context usage, session cost and 5-hour / 7-day limits in Claude Code. Missing information is hidden.', '在 Claude Code 中显示 Provider、模型、推理强度、上下文用量、会话费用及 5 小时 / 7 天配额。不存在的信息自动隐藏。')}
       </div>
       {saved === null ? <p className="px-4 pb-3 text-ui-sm text-foreground-subtle">{t('Upgrade this host to configure the status line.', '请升级此宿主以配置状态栏。')}</p>
         : saved === undefined ? !error && <div className="p-4"><Spinner className="size-4" /></div>
@@ -165,7 +165,7 @@ export function StatuslineSection({ mobile = false }: { mobile?: boolean }) {
               ))}
             </Reorder.Group>
             <label className="flex gap-2 text-ui-sm"><input type="checkbox" disabled={busy || !saved.capabilities?.shortLabels} checked={!!options.shortLabels} onChange={e => setOptions(o => ({ ...o, shortLabels: e.target.checked }))} />{t('Abbreviated labels', '类型名简写')}</label>
-            <p className="text-ui-xs text-foreground-subtle">{saved.capabilities?.shortLabels ? t('P provider · M model · E effort · C context · I input · O output · D directory · T duration. Cost keeps only $. 5h / 7d stay unchanged.', 'P 供应商 · M 模型 · E 思考强度 · C 上下文 · I 输入 · O 输出 · D 目录 · T 时长；费用仅保留 $，5h / 7d 不变。') : t('Upgrade this host to abbreviate labels.', '升级此宿主后可使用类型名简写。')}</p>
+            <p className="text-ui-xs text-foreground-subtle">{saved.capabilities?.shortLabels ? t('P provider · M model · E effort · C context · I input · O output · D directory · T duration. Cost keeps only $. 5h / 7d stay unchanged.', 'P 供应商 · M 模型 · E 推理强度 · C 上下文 · I 输入 · O 输出 · D 目录 · T 时长；费用仅保留 $，5h / 7d 不变。') : t('Upgrade this host to abbreviate labels.', '升级此宿主后可使用类型名简写。')}</p>
             <label className="flex gap-2 text-ui-sm"><input type="checkbox" disabled={busy} checked={options.bars} onChange={e => setOptions(o => ({ ...o, bars:e.target.checked }))} />{t('Usage progress bars','用量进度条')}</label>
             <div className="flex flex-wrap gap-3">{['normal','warning','critical'].map(k => <label key={k} className="flex items-center gap-2 text-ui-sm">{k === 'normal' ? t('Default','默认') : k === 'warning' ? t('Warning','警告') : t('Critical','危险')}<StatuslineColorPicker disabled={busy} label={k === 'normal' ? t('Default color', '默认颜色') : k === 'warning' ? t('Warning color', '警告颜色') : t('Critical color', '危险颜色')} value={options.colors[k] ?? defaults().colors[k]} onChange={value => setOptions(o => ({ ...o, colors: { ...o.colors, [k]: value } }))} /></label>)}</div>
             <div className="flex flex-wrap gap-3">{(['warning','critical'] as const).map(k => <label key={k} className="text-ui-sm">{k === 'warning' ? t('Warning %','警告阈值 %') : t('Critical %','危险阈值 %')} <input className="w-16 rounded border border-border bg-surface px-2 py-1" type="number" min={0} max={100} disabled={busy} value={options[k]} onChange={e => setOptions(o => ({...o,[k]:Number(e.target.value)}))} /></label>)}</div>

@@ -2,6 +2,7 @@
 // top-level surface (dialog, sheet, palette) is open. Selection lives in the
 // URL hash (#/s/<id>, #/native/<id>, #/native-codex/<id>, #/native-agy/<id>) so reloads, links
 // and the phone's back button all work; this store mirrors it.
+import type { SettingsSection } from '@/domain/settingsSections';
 import { create } from 'zustand';
 import { overlayHistory } from '@/lib/overlayHistory';
 import { nativeRoute } from '../domain/providers.ts';
@@ -30,7 +31,6 @@ export type Surface =
   | { type: 'session-search'; id: string; native?: Provider }
   | null;
 
-export type SettingsSection = 'claude' | 'codex' | 'agy' | 'suppliers' | 'defaults' | 'oauth' | 'host' | 'hostConfig' | 'browser' | 'computer' | 'about';
 export type SidebarTab = 'sessions' | 'history';
 
 interface AppState {

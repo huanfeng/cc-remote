@@ -55,7 +55,7 @@ export function UploadLimitSetting() {
           setBusy(false);
         }
       }}>
-        <Row label={label} description={t(`Applies to new uploads on this server immediately. Enter 1–${policy.maxMiB} MiB.`, `保存后立即应用于此服务器的新上传。可设置 1–${policy.maxMiB} MiB。`)} control={
+        <Row label={label} description={t(`Applies to new uploads on this host immediately. Enter 1–${policy.maxMiB} MiB.`, `保存后立即应用于此宿主的新上传。可设置 1–${policy.maxMiB} MiB。`)} control={
           <div className="flex items-center gap-2">
             <Input className="w-24" aria-label={label} type="number" min={1} max={policy.maxMiB} step={1} required value={draft}
               disabled={busy} onChange={e => { setDraft(e.target.value); setSaved(false); }} />

@@ -36,7 +36,7 @@ export function HostStartGroup({ settings, mobile, save }: { settings: HostSetti
   };
   const close = () => { setEditing(false); setName(''); setValue(''); setError(undefined); };
   const problem = name ? envNameProblem(name) : undefined;
-  const problemText = problem === 'proxy' ? t('Set proxies under Network proxy above.', '代理请在上方「网络代理」中设置。')
+  const problemText = problem === 'proxy' ? t('Set proxies under Network & access.', '代理请在「网络与访问」中设置。')
     : problem === 'host' ? t('CC_REMOTE_ variables can only be changed on the host machine.', 'CC_REMOTE_ 开头的变量只能在宿主机上修改。')
       : problem === 'invalid' ? t('Use letters, digits and underscores, not starting with a digit.', '只能使用字母、数字和下划线，且不能以数字开头。') : '';
   const field = cn('w-full font-mono', mobile && 'h-10 text-mobile-input-safe');
@@ -87,7 +87,8 @@ export function HostStartGroup({ settings, mobile, save }: { settings: HostSetti
   </>;
 }
 
-export function HostRestartGroup({ settings, onSettings }: { settings: HostSettings; onSettings(v: HostSettings): void }) {
+/** onlyWhenNeeded: stays away until something waits for a restart. */
+export function HostRestartGroup({ settings, onSettings, onlyWhenNeeded }: { settings: HostSettings; onSettings(v: HostSettings): void; onlyWhenNeeded?: boolean }) {
   const backend = useBackend();
   const restart = settings.restart;
   const [phase, setPhase] = useState<'' | 'asking' | 'waiting' | 'restarting' | 'done' | 'slow'>('');
@@ -121,6 +122,7 @@ export function HostRestartGroup({ settings, onSettings }: { settings: HostSetti
   }, [backend, polling, phase]);
 
   if (!restart?.available || !backend.restartHost) return null;
+  if (onlyWhenNeeded && !restart.needed.length && !restart.pending && !phase) return null;
   const refresh = async () => { const v = await backend.hostSettings(); if (v) onSettings(v); return v; };
   const ask = async (when: 'idle' | 'now') => {
     const old = phase;

@@ -110,7 +110,7 @@ export function subscribeMobileNotifications(open: (target: Target) => void, isV
           }
           const publicTitle = mobileNotificationLabel(change.event);
           const title = `${change.title || t('Untitled session', '未命名会话')} · ${publicTitle}`;
-          const body = host.alias || host.name || t('Saved server', '已保存的服务器');
+          const body = host.alias || host.name || t('Saved host', '已保存的宿主');
           mutateNotification('show', { notification: { ...target, event: change.event, title, body, publicTitle } });
         }
       } catch { /* Reconnect on the next poll without discarding the last successful snapshot. */ }

@@ -37,6 +37,11 @@ export function SectionHeader({ title, description, actions }: { title: string; 
   );
 }
 
+/** Shown where a host's start settings cannot be changed. */
+export function HostReadOnly({ className }: { className?: string }) {
+  return <p className={cn('rounded-lg bg-surface px-3 py-2 text-ui-sm text-foreground-subtle', className)}>{t('Read-only: this host was started from a command line, not by the background service. Change its flags or environment instead.', '只读：此宿主由命令行启动，不是后台服务。请修改启动它的参数或环境变量。')}</p>;
+}
+
 export function GroupTitle({ children }: { children: ReactNode }) {
   return <h3 className="mb-2 mt-6 px-1 text-ui-sm font-medium text-foreground-subtle first:mt-0">{children}</h3>;
 }

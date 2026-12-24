@@ -24,7 +24,7 @@ export function MobileAppSettings({ open, onOpenChange, hosts }: { open: boolean
   const failure = error || status?.error;
   const themeLabel = t('Theme', '主题');
   const autoCheckLabel = t('Check for updates automatically', '自动检查更新');
-  const hideAddressesLabel = t('Hide server addresses', '隐藏服务器地址');
+  const hideAddressesLabel = t('Hide host addresses', '隐藏宿主地址');
   return (
     <SurfaceShell open={open} onOpenChange={onOpenChange} mobile
       title={t('App settings', '应用设置')} bodyClassName="space-y-4">
@@ -83,7 +83,7 @@ function SessionNotifications({ hosts, hideAddresses }: { hosts: HostEntry[]; hi
     <Section title={label}>
       <GroupCard>
         <Row inline label={t('Show system notifications', '显示系统通知')}
-          description={t('Watches enabled servers while the app is running. Android may pause checks in the background.', 'App 运行时检查已启用的服务器。退到后台后，Android 可能暂停检查。')}
+          description={t('Watches enabled hosts while the app is running. Android may pause checks in the background.', 'App 运行时检查已启用的宿主。退到后台后，Android 可能暂停检查。')}
           control={<Switch checked={preferences.enabled} onCheckedChange={toggle} aria-label={label} />} />
         {(['waiting', 'done', 'failed'] as const).map(event => {
           const eventLabel = mobileNotificationLabel(event);
@@ -98,10 +98,10 @@ function SessionNotifications({ hosts, hideAddresses }: { hosts: HostEntry[]; hi
         {t('Android notification settings', '系统通知设置')}
       </Button>}
       {hosts.length > 0 && <>
-        <h3 className="mt-3 text-ui-sm font-medium">{t('Notify by server', '按服务器设置')}</h3>
+        <h3 className="mt-3 text-ui-sm font-medium">{t('Notify by host', '按宿主设置')}</h3>
         <GroupCard>
           {hosts.map((host, index) => {
-            const name = hideAddresses ? host.alias || host.name || t(`Server ${index + 1}`, `服务器 ${index + 1}`) : shownName(host);
+            const name = hideAddresses ? host.alias || host.name || t(`Host ${index + 1}`, `宿主 ${index + 1}`) : shownName(host);
             return <Row inline key={host.id} label={<span className="break-all">{name}</span>}
               control={<Switch checked={!preferences.mutedHosts.includes(host.id)} disabled={!preferences.enabled}
                 aria-label={name} onCheckedChange={enabled => {

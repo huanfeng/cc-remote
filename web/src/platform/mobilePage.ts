@@ -1,6 +1,7 @@
 import { parseHash, select, useApp, type Surface } from '@/store/app';
 import { currentHost, hostKey, loadHosts } from '@/lib/hosts';
 import { readMobileSnapshot } from '@/domain/mobileWorkspace';
+import { settingsDestination } from '@/domain/settingsSections';
 import { overlayHistory, installLocalOverlayHistory } from '@/lib/overlayHistory';
 import { MOBILE_HOST } from './runtime';
 
@@ -11,8 +12,7 @@ export function installMobilePage() {
   let lastWritten = localStorage.getItem(key);
   let saved = readMobileSnapshot(lastWritten);
   if (!location.hash && saved.hash) history.replaceState(null, '', location.pathname + location.search + saved.hash);
-  const settings = ['claude', 'codex', 'agy', 'suppliers', 'defaults', 'oauth', 'host', 'browser', 'computer', 'about'];
-  if (saved.surface?.type === 'settings' && saved.surface.section && !settings.includes(saved.surface.section)) saved.surface = null;
+  if (saved.surface?.type === 'settings' && saved.surface.section && !settingsDestination(saved.surface.section)) saved.surface = null;
   useApp.setState({ sidebarTab: saved.sidebarTab, historyProvider: saved.historyProvider, surface: saved.surface as Surface });
   window.dispatchEvent(new HashChangeEvent('hashchange'));
   let timer = 0;

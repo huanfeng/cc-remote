@@ -617,7 +617,7 @@ function followMoves(host: HostEntry, moves: EntryMove[]): true {
   followingEntry = true;
   connLog(t(`Following the address URL to ${moves.map(m => m.url).join(', ')}; the page reloads`, `跟随入口改用 ${moves.map(m => m.url).join('、')}，页面重新加载`), 'ok');
   // Saving the new address is what reloads a phone's page (the shell watches the host list), so it waits too.
-  reloadWhenIdle(() => { saveMoves(host.id, moves); reopen(); }, t('The server address changed.\nRefresh to reconnect.', '服务器地址已变化。\n刷新后重新连接。'));
+  reloadWhenIdle(() => { saveMoves(host.id, moves); reopen(); }, t('The host address changed.\nRefresh to reconnect.', '宿主地址已变化。\n刷新后重新连接。'));
   return true;
 }
 

@@ -35,7 +35,7 @@ export function VoiceResultBar({ insert, mobile, onReplace, onDismiss }: {
       onReplace(reply.text, true);
     } catch (e) {
       toast(e instanceof BackendError && e.code === 'not-configured'
-        ? t('Set up the AI rewrite in Settings → Host → Voice input first.', '请先在「设置 → 主机 → 语音输入」里配置 AI 润色。')
+        ? t('Set up the AI rewrite in Settings → Voice input first.', '请先在「设置 → 语音输入」里配置 AI 润色。')
         : e instanceof Error ? e.message : String(e), { variant: 'warning' });
     } finally {
       setPolishing(false);

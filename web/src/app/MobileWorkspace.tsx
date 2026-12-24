@@ -177,9 +177,9 @@ export function MobileWorkspace() {
   return <div className="flex h-full min-h-0 flex-col bg-background text-foreground pt-safe pb-safe">
     {error && <p role="alert" className="p-2 text-destructive" onClick={() => setError('')}>{error}</p>}
     <SurfaceShell open={panel === 'servers'} onOpenChange={closePanel} mobile mobileVariant="sheet"
-      title={t('Manage servers', '服务器管理')} bodyClassName="space-y-3"
+      title={t('Manage hosts', '宿主管理')} bodyClassName="space-y-3"
       actions={<HideAddressesButton hidden={hidden} set={setHidden} />}
-      footer={<>{settingsButton}<Button onClick={() => openForm()}><Plus className="size-4" />{t('Add server', '添加服务器')}</Button></>}>
+      footer={<>{settingsButton}<Button onClick={() => openForm()}><Plus className="size-4" />{t('Add host', '添加宿主')}</Button></>}>
       <ul className="space-y-1">
         {list.hosts.map((host, index) => {
           const name = shownName(host);
@@ -203,15 +203,15 @@ export function MobileWorkspace() {
         })}
       </ul>
       <Button variant="ghost" size="lg" className="text-destructive" onClick={() => confirmRemoval('all')}>
-        <LogOut className="size-4" />{t('Sign out of all servers…', '退出并清除所有服务器…')}
+        <LogOut className="size-4" />{t('Sign out of all hosts…', '退出并清除所有宿主…')}
       </Button>
     </SurfaceShell>
     {panel === 'settings' && <MobileAppSettings open onOpenChange={closePanel} hosts={list.hosts} />}
     <main className="relative min-h-0 flex-1">
       {!active && <div className="space-y-4 p-8 text-center">
-        <p>{t('Connect your first server to start.', '添加服务器后即可开始。')}</p>
+        <p>{t('Connect your first host to start.', '添加宿主后即可开始。')}</p>
         <div className="flex flex-wrap justify-center gap-2">
-          <Button size="lg" onClick={() => openForm()}>{t('Add server', '添加服务器')}</Button>{settingsButton}
+          <Button size="lg" onClick={() => openForm()}>{t('Add host', '添加宿主')}</Button>{settingsButton}
         </div>
       </div>}
       {list.hosts.filter(host => resident.includes(host.id)).map(({ id }) => <iframe key={`${id}:${revisions[id] || 0}`} ref={element => { if (element) frames.current.set(id, element); else frames.current.delete(id); }}
@@ -226,7 +226,7 @@ export function MobileWorkspace() {
     </main>
     <HostFormDialog open={!!form} onOpenChange={open => { if (!open) setForm(undefined); }} editing={form?.editing} mobile />
     <ConfirmDialog open={!!removing} onOpenChange={open => { if (!open) setRemoving(undefined); }}
-      title={removing === 'all' ? t('Sign out of all servers?', '退出全部服务器？') : t('Remove this server?', '移除此服务器？')}
+      title={removing === 'all' ? t('Sign out of all hosts?', '退出全部宿主？') : t('Remove this host?', '移除此宿主？')}
       description={t('Saved tokens and drafts will be deleted from this device.', '此设备上保存的令牌和草稿将被删除。')}
       confirmLabel={t('Remove', '移除')} destructive
       onConfirm={() => {

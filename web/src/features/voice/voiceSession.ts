@@ -81,7 +81,7 @@ async function check(backend: Backend) {
     const status = await backend.voiceStatus();
     if (useVoiceSession.getState().phase !== 'checking') return false; // cancelled meanwhile
     if (!status.supported) {
-      toast(t('Speech recognition does not run on this host\'s system.', '这台主机的系统不支持语音识别。'), { variant: 'warning' });
+      toast(t('Speech recognition does not run on this host\'s system.', '这台宿主的系统不支持语音识别。'), { variant: 'warning' });
       return false;
     }
     // Another model may be downloading; only the one in use has to be here.

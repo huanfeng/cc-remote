@@ -142,8 +142,8 @@ function FileDock({ dockKey, projectCwd, mobile, onReference }: {
               onOpen={(path, scope) => openTab({ kind: 'file', scope, path })} onQuickOpen={canQuickOpen ? () => useApp.getState().open({ type: 'project-file-search', id: dockKey }) : undefined} />
           ) : (
             <p className="px-4 py-5 text-ui-sm text-foreground-subtle">
-              {projectCwd ? t('Update the server to browse its project files.', '更新服务器后即可浏览项目文件。')
-                : t('Open a server session with a project directory to browse files.', '打开有项目目录的服务器会话后即可浏览文件。')}
+              {projectCwd ? t('Update the host to browse its project files.', '更新宿主后即可浏览项目文件。')
+                : t('Open a host session with a project directory to browse files.', '打开有项目目录的宿主会话后即可浏览文件。')}
             </p>
           )}
         </Tabs.Content>

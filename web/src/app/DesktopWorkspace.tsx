@@ -98,7 +98,7 @@ export function DesktopWorkspace() {
         <HeaderButton label={t('Forward · Alt+Right', '前进 · Alt+→')} disabled={!visible || !selected?.canForward} onClick={() => { void sendDesktopTabCommand({ action: 'forward' }); }}><ArrowRight className="size-3.5" /></HeaderButton>
         <HeaderButton label={t('Refresh this tab · Ctrl+R', '刷新当前标签页 · Ctrl+R')} disabled={!visible || !selected} onClick={() => { void sendDesktopTabCommand({ action: 'reload' }); }}><RotateCw className="size-3.5" /></HeaderButton>
       </nav>
-      <div ref={list} role="tablist" aria-label={t('Server tabs', '服务器标签页')}
+      <div ref={list} role="tablist" aria-label={t('Host tabs', '宿主标签页')}
         className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         onWheel={event => { if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) { event.currentTarget.scrollLeft += event.deltaY; } }}>
         {tabs.map(tab => {

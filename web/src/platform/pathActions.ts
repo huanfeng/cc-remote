@@ -9,7 +9,7 @@ export function canUseLocalPaths(hostUrl: string): boolean {
 }
 
 export async function openLocalPath(hostUrl: string, path: string, action: PathAction): Promise<void> {
-  if (!canUseLocalPaths(hostUrl)) throw new Error('仅桌面客户端连接本机主机时支持系统路径操作');
+  if (!canUseLocalPaths(hostUrl)) throw new Error('仅桌面客户端连接本机宿主时支持系统路径操作');
   if (!isAbsoluteLocalPath(path)) throw new Error('需要本机绝对路径');
   await invoke('open_local_path', { hostUrl, path, action });
 }

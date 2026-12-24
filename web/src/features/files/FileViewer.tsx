@@ -182,7 +182,7 @@ export function FilePane({ sessionId, entry, mobile, initialSource, onBack, onOp
     const viaLink = MOBILE && entry.scope !== 'host';
     if (!viaLink && (file.url || file.text !== undefined)) { save(file, name); return; }
     if (entry.scope === 'host') {
-      if (MOBILE) toast(t('Saving host files is not supported in the app yet.', '应用内暂不支持保存主机文件。'), { variant: 'warning' });
+      if (MOBILE) toast(t('Saving host files is not supported in the app yet.', '应用内暂不支持保存宿主文件。'), { variant: 'warning' });
       return;
     }
     setSaving(true);

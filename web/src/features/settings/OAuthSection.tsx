@@ -51,7 +51,7 @@ export function OAuthSection({ mobile, embedded = false, onChange }: { mobile: b
       ) : (
         <>
           <GroupTitle>{t('Official Claude OAuth', 'Claude 官方 OAuth')}</GroupTitle>
-          {embedded && <p className="mb-2 text-ui-sm text-foreground-subtle">{t('Generate a token with claude setup-token. Sessions keep the server’s native configuration; only the login changes. Saved tokens are never shown again.', '使用 claude setup-token 生成令牌。会话沿用服务器原生配置，仅切换登录；已保存的令牌不会再次显示。')}</p>}
+          {embedded && <p className="mb-2 text-ui-sm text-foreground-subtle">{t('Generate a token with claude setup-token. Sessions keep the host’s native configuration; only the login changes. Saved tokens are never shown again.', '使用 claude setup-token 生成令牌。会话沿用宿主原生配置，仅切换登录；已保存的令牌不会再次显示。')}</p>}
           <GroupCard>
             {!entries ? (
               <div className="flex h-16 items-center justify-center"><Spinner className="size-4 text-foreground-subtle" /></div>

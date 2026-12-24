@@ -18,6 +18,7 @@ import { hostProviders, providerName } from '@/domain/providers';
 import { folderName, sessionMeta, shortPath, statusTone, toneDot } from '@/features/session/status';
 import { MessageContext, messageRole, messageTime } from './MessageContext';
 import { useMessageSearch } from './useMessageSearch';
+import { useSettingsSections } from '@/features/settings/sections';
 
 const itemClass = 'min-h-9 items-center rounded-xl px-2.5 text-ui-base max-md:min-h-11';
 const filterClass = 'block min-h-8 min-w-0 rounded-md border border-border/70 bg-surface px-1.5 text-ui-xs text-foreground max-md:min-h-9';
@@ -96,6 +97,7 @@ export function CommandPalette({ open, onOpenChange, mobile, sessionId, native }
   const run = (fn: () => void) => { onOpenChange(false); fn(); };
   // Opening another surface replaces this one, so those actions skip the close.
 
+  const settingsSections = useSettingsSections();
   const actions = [
     { id: 'new', icon: Plus, label: t('New session', '新建会话'), shortcut: 'Ctrl N', run: () => app().open({ type: 'new-session' }) },
     { id: 'settings', icon: Settings, label: t('Settings', '设置'), shortcut: 'Ctrl ,', run: () => app().open({ type: 'settings' }) },
@@ -119,7 +121,10 @@ export function CommandPalette({ open, onOpenChange, mobile, sessionId, native }
   };
   const shownSessions = sessionsShown ? ordered.filter(matchSession).slice(0, q || scope === 'sessions' ? undefined : 8) : [];
   const shownHistory = sessionsShown ? history.filter(matchSession).slice(0, q || scope === 'sessions' ? undefined : 5) : [];
-  const shownActions = actionsShown ? actions.filter(action => matchText(action.id, [action.label])) : [];
+  // Settings sections only answer a search: listed always, they would bury the actions.
+  const settingsActions = q ? settingsSections.filter(s => matchText(s.key, [t('Settings', '设置'), s.title, s.hint, s.keywords]))
+    .map(s => ({ id: `settings-${s.key}`, icon: s.icon, label: `${t('Settings', '设置')} · ${s.title}`, shortcut: undefined, run: () => app().open({ type: 'settings', section: s.key }) })) : [];
+  const shownActions = actionsShown ? [...actions.filter(action => matchText(action.id, [action.label])), ...settingsActions] : [];
   const scopes: Scope[] = canSearchMessages ? ['all', 'sessions', 'messages', 'actions'] : ['all', 'sessions', 'actions'];
   const empty = !shownSessions.length && !shownHistory.length && !shownActions.length && !messages.hits.length &&
     !messages.loading && !messages.error && (!sessionsShown || !historyLoading);

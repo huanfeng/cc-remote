@@ -78,7 +78,7 @@ export function UsageMonitor({ fallback }: { fallback: ReactNode }) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-ui-sm text-foreground-subtle">{t(`${groups.current.length} current · ${groups.archived.length} historical records`, `${groups.current.length} 个当前账号 · ${groups.archived.length} 条历史记录`)}</span>
           <label className="text-ui-xs text-foreground-subtle">{t('Sampling', '采样间隔')}{' '}
-            <select className={selectClass} title={monitor.query && t('More in Settings, Host configuration', '更多选项见「设置 → 宿主配置」')} value={monitor.query?.intervalMinutes ?? monitor.intervalMinutes} disabled={busy} onChange={e => void act(Number(e.target.value))}>
+            <select className={selectClass} title={monitor.query && t('More in Settings, Suppliers', '更多选项见「设置 → 供应商」')} value={monitor.query?.intervalMinutes ?? monitor.intervalMinutes} disabled={busy} onChange={e => void act(Number(e.target.value))}>
               {monitor.recommended && <option value={0}>{t(`Recommended (${monitor.recommended.intervalMinutes} minutes)`, `推荐（${monitor.recommended.intervalMinutes} 分钟）`)}</option>}
               {(monitor.query ? usageIntervalOptions : [10, 30]).map(n => <option key={n} value={n}>{t(`${n} minutes`, `${n} 分钟`)}</option>)}
             </select>
