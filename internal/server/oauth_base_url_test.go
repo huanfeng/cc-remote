@@ -164,3 +164,43 @@ func TestOAuthUsageCacheIsSeparatePerAddress(t *testing.T) {
 		t.Fatalf("another address must not reuse the reading: %+v", v)
 	}
 }
+
+// A gateway's own token may have any form, but never goes to the official address.
+func TestOAuthGatewayTokenNeedsItsAddress(t *testing.T) {
+	s, ts, _ := setup(t, nil)
+	s.cfg.DataDir = t.TempDir()
+	add := func(name, token, base string) (int, string) {
+		code, b := request(t, ts, "POST", "/api/profiles/oauth", map[string]string{"name": name, "token": token, "baseUrl": base}, testToken)
+		return code, string(b)
+	}
+	const token, gateway = "fixture.gateway/token+not-real==", "https://gw.example.com"
+	if code, b := add("Official", token, ""); code != 400 || !strings.Contains(b, "API address") || strings.Contains(b, token) {
+		t.Fatal(code, b)
+	}
+	for _, bad := range []string{"", "two words", strings.Repeat("x", oauthTokenMax+1)} {
+		if code, b := add("Bad", bad, gateway); code != 400 {
+			t.Fatal(len(bad), code, b)
+		}
+	}
+	code, b := add("Gateway", token, gateway)
+	var created struct{ ID string }
+	if code != 201 || json.Unmarshal([]byte(b), &created) != nil {
+		t.Fatal(code, b)
+	}
+	edit := func(body map[string]string) int {
+		code, _ := request(t, ts, "PATCH", "/api/profiles/oauth/"+strings.TrimPrefix(created.ID, "oauth:"), body, testToken)
+		return code
+	}
+	if code := edit(map[string]string{"name": "Renamed"}); code != 200 {
+		t.Fatal("rename", code)
+	}
+	if code := edit(map[string]string{"baseUrl": ""}); code != 400 {
+		t.Fatal("the gateway's token would go to the official address", code)
+	}
+	if e, ok, err := findOAuthEntry(s.cfg.DataDir, strings.TrimPrefix(created.ID, "oauth:")); err != nil || !ok || e.BaseURL != gateway || e.Token != token || e.Name != "Renamed" {
+		t.Fatalf("%+v %v %v", e, ok, err)
+	}
+	if code := edit(map[string]string{"baseUrl": "", "token": "sk-ant-oat01-official"}); code != 200 {
+		t.Fatal("back to an official account", code)
+	}
+}

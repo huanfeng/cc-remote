@@ -25,6 +25,7 @@ const (
 	oauthIDPrefix   = "oauth:"
 	oauthFileName   = "oauth-profiles.json"
 	oauthTokenStart = "sk-ant-oat"
+	oauthTokenMax   = 8 << 10 // gateways may issue long signed tokens
 	oauthBaseURLKey = "ANTHROPIC_BASE_URL"
 )
 
@@ -146,8 +147,11 @@ func validOAuthName(name string) bool {
 	return true
 }
 
-func validOAuthToken(token string) bool {
-	return strings.HasPrefix(token, oauthTokenStart) && len(token) <= 1024 && !strings.ContainsFunc(token, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) })
+// validOAuthToken: a gateway at its own address may issue tokens of any form.
+// The official address gets only official ones, so that a gateway's token is
+// not sent there when its address is missing or removed.
+func validOAuthToken(token, baseURL string) bool {
+	return token != "" && (baseURL != "" || strings.HasPrefix(token, oauthTokenStart)) && len(token) <= oauthTokenMax && !strings.ContainsFunc(token, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) })
 }
 
 type oauthRequest struct {
@@ -252,14 +256,16 @@ func (s *Server) oauthAPI(w http.ResponseWriter, r *http.Request) {
 			fail(w, 400, l.T("Name must be 1-60 characters without control characters", "名称需为 1-60 个字符，且不含控制字符"))
 			return
 		}
-		if !validOAuthToken(saved.Token) {
+		if !validOAuthToken(saved.Token, saved.BaseURL) {
 			switch {
 			case strings.ContainsFunc(saved.Token, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }):
 				fail(w, 400, l.T("OAuth token must not contain whitespace or control characters. Remove spaces and line breaks, then try again.", "OAuth 令牌不能包含空格、换行或控制字符，请检查粘贴的内容后重试。"))
-			case len(saved.Token) > 1024:
-				fail(w, 400, l.T("OAuth token must not exceed 1024 bytes. Check that only the token was pasted.", "OAuth 令牌不能超过 1024 字节，请检查是否粘贴了令牌以外的内容。"))
+			case saved.Token == "":
+				fail(w, 400, l.T("Name and token are required", "需要名称和令牌"))
+			case len(saved.Token) > oauthTokenMax:
+				fail(w, 400, l.T("OAuth token must not exceed 8 KB. Check that only the token was pasted.", "OAuth 令牌不能超过 8 KB，请检查是否粘贴了令牌以外的内容。"))
 			default:
-				fail(w, 400, l.T("Token must be an OAuth token from `claude setup-token` (sk-ant-oat…)", "令牌应是 `claude setup-token` 生成的 OAuth 令牌（sk-ant-oat…）"))
+				fail(w, 400, l.T("The official address needs an OAuth token from `claude setup-token` (sk-ant-oat…). For a token from another provider, enter its API address too.", "官方地址只接受 `claude setup-token` 生成的 OAuth 令牌（sk-ant-oat…）；第三方提供的令牌请同时填写对方的 API 地址。"))
 			}
 			return
 		}
