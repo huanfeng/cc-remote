@@ -101,7 +101,7 @@ type liveMsg struct {
 // the text frame "stop" ends it with the final text, then the accurate tier's.
 func (lm *liveModels) live(w http.ResponseWriter, r *http.Request) {
 	chunk, _ := strconv.Atoi(r.URL.Query().Get("chunk"))
-	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true}) // the token was checked
+	ws, err := websocket.Accept(w, r, nil) // same-origin only: a loopback lab has no token
 	if err != nil {
 		return
 	}
