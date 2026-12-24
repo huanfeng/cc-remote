@@ -47,10 +47,12 @@ test('stored shortcuts are validated, and a bad list falls back to the default',
   assert.equal(decodeVoiceShortcuts([{ mode: 'auto' }]), undefined);
   assert.equal(decodeVoiceShortcuts('AltRight'), undefined);
 
-  const defaults = { theme: 'system', voiceInput: true, voiceShortcuts: DEFAULT_VOICE_SHORTCUTS, hiddenRecaps: [] };
+  const defaults = { theme: 'system', voiceEnabled: false, voiceShortcuts: DEFAULT_VOICE_SHORTCUTS, hiddenRecaps: [] };
   const read = state => decodePreferences(JSON.stringify({ state, version: 2 }), defaults);
-  assert.deepEqual(read({ voiceInput: false, voiceShortcuts: [{ code: 'F8', mode: 'hold' }] }).voiceShortcuts, [shortcut('F8', {}, 'hold')]);
-  assert.equal(read({ voiceInput: false }).voiceInput, false);
+  assert.deepEqual(read({ voiceShortcuts: [{ code: 'F8', mode: 'hold' }] }).voiceShortcuts, [shortcut('F8', {}, 'hold')]);
+  assert.equal(read({ voiceEnabled: true }).voiceEnabled, true);
+  // Stored by the version that had it on by default: not a choice to keep.
+  assert.equal(read({ voiceInput: true }).voiceEnabled, false);
   assert.deepEqual(read({ voiceShortcuts: [{ nope: true }] }).voiceShortcuts, DEFAULT_VOICE_SHORTCUTS);
   assert.deepEqual(read({}).voiceShortcuts, DEFAULT_VOICE_SHORTCUTS);
 });

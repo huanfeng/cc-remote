@@ -84,7 +84,8 @@ async function check(backend: Backend) {
       toast(t('Speech recognition does not run on this host\'s system.', '这台主机的系统不支持语音识别。'), { variant: 'warning' });
       return false;
     }
-    if (!status.tiers.find(x => x.tier === status.tier)?.installed || status.install?.active) {
+    // Another model may be downloading; only the one in use has to be here.
+    if (!status.tiers.find(x => x.tier === status.tier)?.installed) {
       set({ setup: true });
       return false;
     }

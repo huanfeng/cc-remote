@@ -14,10 +14,10 @@ import { joinLive } from './audio';
 import { VoiceModels, useVoiceStatus } from './VoiceModels';
 import { activeVoiceTarget, cancelVoice, closeVoiceSetup, startVoice, stopVoice, useVoiceSession, type VoiceLive } from './voiceSession';
 
-/** The host offers voice input and this device has not turned it off. */
+/** The host offers voice input and this device has turned it on. */
 export function useVoiceEnabled() {
   const info = useApp(s => s.info);
-  const on = usePrefs(s => s.voiceInput);
+  const on = usePrefs(s => s.voiceEnabled);
   return on && hasFeature(info, 'voice-input');
 }
 
@@ -101,7 +101,7 @@ function VoiceShortcuts() {
 /** Shown when voice input is used before the host has the model. */
 function VoiceSetupDialog({ onClose }: { onClose(): void }) {
   const { status, setStatus, refresh, error } = useVoiceStatus();
-  const ready = status?.tiers.find(x => x.tier === status.tier)?.installed && !status.install?.active;
+  const ready = status?.tiers.find(x => x.tier === status.tier)?.installed;
   return (
     <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
       <DialogContent className="max-w-lg gap-0 p-0">

@@ -66,8 +66,8 @@ function VoiceSettingsCard() {
     <GroupTitle>{t('Voice input', '语音输入')}</GroupTitle>
     <GroupCard>
       <div className="px-4 pt-3 text-ui-sm leading-5 text-foreground-subtle">
-        {t('Tap the microphone next to Send to speak; the text goes into the message box and is never sent by itself. Speech is recognized on this host with a local model, so the recording never leaves your own machines.',
-          '点发送按钮旁的麦克风说话，识别出的文字会填进输入框，不会自动发送。识别由这台主机上的本地模型完成，录音不会离开你自己的设备。')}
+        {t('Turn voice input on for a device in Settings → Appearance & interaction, then tap the microphone next to Send to speak; the text goes into the message box and is never sent by itself. Speech is recognized on this host with a local model, so the recording never leaves your own machines.',
+          '先在「设置 → 外观与交互」里为设备开启语音输入，再点发送按钮旁的麦克风说话，识别出的文字会填进输入框，不会自动发送。识别由这台主机上的本地模型完成，录音不会离开你自己的设备。')}
         {!canRecord() && <> {t('This page cannot use the microphone (it needs HTTPS or the app); you can pick a recording file instead.', '当前页面无法使用麦克风（需要 HTTPS 或使用 App），可以改为选择录音文件。')}</>}
       </div>
       <VoiceModels status={status} onChange={next => { if (next) setStatus(next); else void refresh(); }} />

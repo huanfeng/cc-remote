@@ -27,8 +27,9 @@ export interface PreferenceValues {
   newSessionMode: 'terminal' | 'managed';
   hiddenRecaps: string[];
   notify: { on: boolean; waiting: boolean; done: boolean; failed: boolean };
-  /** Show the mic on this device (the host must also offer voice input). */
-  voiceInput: boolean;
+  /** Show the mic on this device (the host must also offer voice input). Off until
+   *  asked for; `voiceInput`, its on-by-default predecessor, is ignored. */
+  voiceEnabled: boolean;
   voiceShortcuts: VoiceShortcut[];
 }
 
