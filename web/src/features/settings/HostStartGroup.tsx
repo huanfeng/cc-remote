@@ -1,5 +1,5 @@
 // Start settings that only a restart applies, and the restart itself.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Plus, RotateCw, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -88,7 +88,7 @@ export function HostStartGroup({ settings, mobile, save }: { settings: HostSetti
 }
 
 /** onlyWhenNeeded: stays away until something waits for a restart. */
-export function HostRestartGroup({ settings, onSettings, onlyWhenNeeded }: { settings: HostSettings; onSettings(v: HostSettings): void; onlyWhenNeeded?: boolean }) {
+export function HostRestartGroup({ settings, onSettings, onlyWhenNeeded, children }: { settings: HostSettings; onSettings(v: HostSettings): void; onlyWhenNeeded?: boolean; children?: ReactNode }) {
   const backend = useBackend();
   const restart = settings.restart;
   const [phase, setPhase] = useState<'' | 'asking' | 'waiting' | 'restarting' | 'done' | 'slow'>('');
@@ -147,7 +147,7 @@ export function HostRestartGroup({ settings, onSettings, onlyWhenNeeded }: { set
           : phase === 'done' ? t('Restarted.', '已重启。') : t('Terminal sessions come back by themselves afterwards.', '重启后终端会话会自动恢复。');
 
   return <>
-    <GroupTitle>{t('Restart', '重启')}</GroupTitle>
+    <GroupTitle>{children ? t('Service', '宿主服务') : t('Restart', '重启')}</GroupTitle>
     <GroupCard>
       <Row label={<span className="inline-flex items-center gap-2">{(working || waiting) && <Spinner className="size-3.5" />}{t('Restart the host', '重启宿主')}</span>}
         description={<span role="status" className={cn(!working && !waiting && (restart.needed.length > 0 || phase === 'slow') && 'text-warning')}>{text}</span>}
@@ -155,6 +155,7 @@ export function HostRestartGroup({ settings, onSettings, onlyWhenNeeded }: { set
           {!waiting && <Button variant="outline" size="lg" disabled={working} onClick={() => void ask('idle')}><RotateCw className="size-3.5" />{t('Restart when idle', '空闲后重启')}</Button>}
           <Button variant="ghost" size="lg" disabled={working} onClick={() => void openNow()}>{t('Restart now', '立即重启')}</Button>
         </div>} />
+      {children}
     </GroupCard>
     {error && !confirm && <div className="mt-2"><ErrorText>{error}</ErrorText></div>}
     <ConfirmDialog open={confirm} onOpenChange={o => { if (!o && phase !== 'asking') { setConfirm(false); setError(''); } }} destructive busy={phase === 'asking'} title={t('Restart now?', '立即重启？')}

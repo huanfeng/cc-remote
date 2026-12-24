@@ -43,3 +43,18 @@ func (s *Store) SetVoiceInput(v string) error {
 ON CONFLICT(key) DO UPDATE SET value=excluded.value`, voiceInput, v)
 	return err
 }
+
+const engineHidden = "engine_hidden:"
+
+// EngineHidden reports whether pages leave the engine out of what they offer.
+func (s *Store) EngineHidden(id string) (bool, error) {
+	var hidden bool
+	err := s.db.QueryRow("SELECT COALESCE((SELECT value FROM host_preferences WHERE key=?),0)", engineHidden+id).Scan(&hidden)
+	return hidden, err
+}
+
+func (s *Store) SetEngineHidden(id string, hidden bool) error {
+	_, err := s.db.Exec(`INSERT INTO host_preferences(key,value) VALUES(?,?)
+ON CONFLICT(key) DO UPDATE SET value=excluded.value`, engineHidden+id, hidden)
+	return err
+}

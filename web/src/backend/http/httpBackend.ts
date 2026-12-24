@@ -947,6 +947,8 @@ export class HttpBackend implements Backend {
   restartHost(when: 'idle' | 'now', busy: string[]) { return this.call<HostRestartResult>('POST', '/api/host-settings/restart', { when, busy }); }
   async testHostProxy(v: HostProxy) { return (await this.call<{ results: ProxyTestResult[] }>('POST', '/api/host-settings/proxy-test', v)).results; }
 
+  async setEngineHidden(engine: Provider, hidden: boolean) { return (await this.call<{ hidden: Provider[] }>('PUT', '/api/settings/engines', { engine, hidden })).hidden; }
+
   async uploadLimit(): Promise<UploadLimit | undefined> {
     try {
       const limit = await this.get<UploadLimit>(UPLOAD_LIMIT, AbortSignal.timeout(5_000));

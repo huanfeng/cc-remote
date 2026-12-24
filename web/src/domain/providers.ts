@@ -14,6 +14,20 @@ export const hostProviders = (info?: { providers?: Provider[]; codexAvailable?: 
 export const providerAvailable = (info: Pick<HostInfo, 'claudeAvailable' | 'codexAvailable' | 'agyAvailable'> | undefined, provider: Provider): boolean =>
   (provider === 'codex' ? info?.codexAvailable : provider === 'agy' ? info?.agyAvailable : info?.claudeAvailable) !== false;
 
+type EngineVisibility = Pick<HostInfo, 'providers' | 'claudeAvailable' | 'codexAvailable' | 'agyAvailable' | 'hiddenEngines'>;
+
+/**
+ * The engines to offer: installed on the host and not turned off in its
+ * settings. Never empty: with all turned off the installed ones are offered,
+ * with none installed all of them (choosing one then says it is unavailable).
+ */
+export function shownProviders(info?: EngineVisibility): Provider[] {
+  const all = hostProviders(info);
+  const installed = all.filter(p => providerAvailable(info, p));
+  const shown = installed.filter(p => !info?.hiddenEngines?.includes(p));
+  return shown.length ? shown : installed.length ? installed : all;
+}
+
 export function codexTerminalSupport(info?: Pick<HostInfo, 'features' | 'version'>): 'native' | 'suppliers' | undefined {
   if (info?.features?.includes('codex-terminal')) return 'suppliers';
   // Releases before the feature flag: 0.41 started terminals, 0.43 added supplier selection.

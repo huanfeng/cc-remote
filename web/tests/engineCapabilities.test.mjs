@@ -77,3 +77,14 @@ test('requests name every engine but the default Claude Code', () => {
   assert.equal(httpProviderQuery('/api/native/sessions', 'agy'), '/api/native/sessions?provider=agy');
   assert.equal(httpProviderQuery('/api/models?x=1', 'agy'), '/api/models?x=1&provider=agy');
 });
+
+import { shownProviders } from '../src/domain/providers.ts';
+
+test('only installed engines that are not turned off are offered, and never none', () => {
+  const info = { providers: ['claude', 'codex', 'agy'], claudeAvailable: true, codexAvailable: true, agyAvailable: false };
+  assert.deepEqual(shownProviders(info), ['claude', 'codex']);
+  assert.deepEqual(shownProviders({ ...info, hiddenEngines: ['claude'] }), ['codex']);
+  assert.deepEqual(shownProviders({ ...info, hiddenEngines: ['claude', 'codex'] }), ['claude', 'codex']);
+  assert.deepEqual(shownProviders({ ...info, claudeAvailable: false, codexAvailable: false }), ['claude', 'codex', 'agy']);
+  assert.deepEqual(shownProviders(undefined), ['claude']);
+});

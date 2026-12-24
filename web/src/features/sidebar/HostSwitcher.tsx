@@ -17,7 +17,7 @@ import {
 import { useIdentity } from '@/lib/identity';
 import { useIsMobile } from '@/lib/hooks';
 import { t } from '@/lib/i18n';
-import { hostProviders, providerName } from '@/domain/providers';
+import { providerAvailable, providerName, shownProviders } from '@/domain/providers';
 import { ProviderIcon } from '@/features/session/ProviderIcon';
 import { HostGlyph } from '@/features/settings/parts';
 import { ConfirmDialog } from '@/features/dialogs/common';
@@ -39,7 +39,7 @@ export function HostSwitcher() {
   const info = useApp(s => s.info);
   const id = useIdentity();
   const hosts = useHosts(s => s.hosts);
-  const providers = hostProviders(info).filter(p => (p === 'codex' ? info?.codexAvailable : p === 'agy' ? info?.agyAvailable : info?.claudeAvailable));
+  const providers = shownProviders(info).filter(p => providerAvailable(info, p));
   // Which of the host's addresses is in use, when it has several.
   const route = STANDALONE && currentHost && activeAddr && hostAddresses(currentHost).length > 1 ? addrName(activeAddr) : '';
   const meta = [route, info?.version ? `v${info.version}` : ''].filter(Boolean).join(' · ');

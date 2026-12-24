@@ -17,6 +17,7 @@ import { SignOutRow } from '@/features/auth/SignOut';
 import { ConnectionAddresses } from './ConnectionAddresses';
 import { ConnectionLogPanel } from '@/features/standalone/ConnectionLogPanel';
 import { STANDALONE } from '@/lib/hosts';
+import { StopLocalHost } from '@/features/desktop/LocalService';
 import { ServerUpdates } from './ServerUpdates';
 import { HostRestartGroup } from './HostStartGroup';
 import { useHostSettings } from './useHostSettings';
@@ -70,7 +71,7 @@ export function HostSection({ mobile }: { mobile: boolean }) {
       {!mobile && <SectionHeader title={t('Overview & updates', '概览与更新')} description={t('Components and identity of the host you are connected to. Changes apply to everyone using it.', '当前所连接宿主的运行组件与身份。修改对所有使用者生效。')} />}
 
       <ServerUpdates info={info} />
-      {settings && <HostRestartGroup settings={settings} onSettings={setSettings} />}
+      {settings && <HostRestartGroup settings={settings} onSettings={setSettings}><StopLocalHost busySessions={settings.restart?.busy ?? []} /></HostRestartGroup>}
       <ConnectionAddresses />
       {STANDALONE && <ConnectionLogPanel className="mb-4 mt-2 px-1" />}
 

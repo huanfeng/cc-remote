@@ -7,7 +7,8 @@ test('every section leads to itself', () => {
 });
 
 test('names saved by earlier versions still lead to their content', () => {
-  assert.equal(settingsDestination('defaults'), 'claude');
+  for (const name of ['defaults', 'claude', 'codex', 'agy']) assert.equal(settingsDestination(name), 'engines');
+  assert.equal(settingsDestination('computer'), 'host');
   assert.equal(settingsDestination('oauth'), 'suppliers');
   assert.equal(settingsDestination('browser'), 'appearance');
   assert.equal(settingsDestination('hostConfig'), 'network');

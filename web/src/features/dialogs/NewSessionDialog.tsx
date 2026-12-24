@@ -15,7 +15,7 @@ import type { NativeSession, Provider, SessionMode } from '@/backend/types';
 import { hasFeature, select, useApp } from '@/store/app';
 import { usePrefs } from '@/lib/prefs';
 import { t } from '@/lib/i18n';
-import { codexTerminalSupport, engineSupports, hostProviders, newSessionBody, providerAvailable, providerName } from '@/domain/providers';
+import { codexTerminalSupport, engineSupports, hostProviders, newSessionBody, providerAvailable, providerName, shownProviders } from '@/domain/providers';
 import { matchProjects, projectKey, projectName, recentProjects } from '@/domain/recentProjects';
 import { shortPath } from '@/features/session/status';
 import { SurfaceShell } from './SurfaceShell';
@@ -71,12 +71,10 @@ function CreateDialog({ open, onOpenChange, mobile, initialCwd, initialProvider 
   const backend = useBackend();
   const info = useApp(s => s.info);
   const setPrefs = usePrefs(s => s.set);
-  const providers = hostProviders(info);
+  const providers = shownProviders(info);
   const selected = useApp(s => (s.selection?.kind === 'session' ? s.sessions.find(x => x.id === s.selection!.id) : undefined));
-  const [provider, setProvider] = useState<Provider>(() => {
-    const preferred = initialProvider ?? selected?.provider;
-    return preferred && providers.includes(preferred) ? preferred : 'claude';
-  });
+  const [picked, setProvider] = useState<Provider>(initialProvider ?? selected?.provider ?? 'claude');
+  const provider = providers.includes(picked) ? picked : providers[0];
   const [claudeMode, setClaudeMode] = useState(() => usePrefs.getState().newSessionMode);
   const [codexMode, setCodexMode] = useState<SessionMode>('managed');
   const codexTerminal = codexTerminalSupport(info);
@@ -179,20 +177,19 @@ function CreateDialog({ open, onOpenChange, mobile, initialCwd, initialProvider 
       footer={footer}
     >
       <form id="new-session-form" onSubmit={e => void submit(e)} className="flex flex-col gap-5">
-        {providers.length > 1 && (
-          <div role="radiogroup" aria-label={t('Engine', '引擎')} className={cn('grid gap-2', providers.length > 2 ? 'grid-cols-3' : 'grid-cols-2')}>
-            {providers.map(p => (
-              <ChoiceCard
-                key={p}
-                active={provider === p}
-                onClick={() => chooseProvider(p)}
-                title={providerName(p)}
-                description={p === 'agy' ? t('Managed sessions · Gemini, Claude and GPT', '托管会话 · Gemini、Claude 与 GPT') : p === 'codex' && !codexTerminal ? t('Managed sessions · sandbox permissions', '托管会话 · 沙箱权限') : t('Terminal or managed sessions', '终端或托管会话')}
-                badge={!providerAvailable(info, p) ? t('Unavailable', '不可用') : undefined}
-              />
-            ))}
-          </div>
-        )}
+        {/* Shown for a single engine too, so it is clear which one the session uses. */}
+        <div role="radiogroup" aria-label={t('Engine', '引擎')} className={cn('grid gap-2', providers.length > 2 ? 'grid-cols-3' : providers.length > 1 && 'grid-cols-2')}>
+          {providers.map(p => (
+            <ChoiceCard
+              key={p}
+              active={provider === p}
+              onClick={() => chooseProvider(p)}
+              title={providerName(p)}
+              description={p === 'agy' ? t('Managed sessions · Gemini, Claude and GPT', '托管会话 · Gemini、Claude 与 GPT') : p === 'codex' && !codexTerminal ? t('Managed sessions · sandbox permissions', '托管会话 · 沙箱权限') : t('Terminal or managed sessions', '终端或托管会话')}
+              badge={!providerAvailable(info, p) ? t('Unavailable', '不可用') : undefined}
+            />
+          ))}
+        </div>
 
         {(provider === 'claude' || codexTerminal) && (
           <Field label={t('Session type', '会话类型')}>

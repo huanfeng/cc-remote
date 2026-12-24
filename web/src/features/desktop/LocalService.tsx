@@ -1,16 +1,17 @@
-// The desktop app's view of the cc-remote service on this computer: whether it
-// is installed and running, start / stop / restart, and "connect" (adds it as a
-// host with the token from its data directory, then opens it). Shown on the
-// home screen before a host is added, and as the "This computer" settings section.
+// The desktop app's view of the cc-remote service on this computer. The home
+// screen shows whether it is installed and running, starts it, and "connects"
+// (adds it as a host with the token from its data directory, then opens it).
+// Once connected, its settings page restarts it like any host, and can stop it.
 import { useCallback, useEffect, useState } from 'react';
 import { Check, Copy, Play, PlugZap, RefreshCw, RotateCw, Square } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/components/lib/utils';
 import { copyText } from '@/domain/clipboard';
-import { checkHost, connectError, currentHost, findHost, rememberHost, reopen, updateHost } from '@/lib/hosts';
+import { checkHost, connectError, currentHost, findHost, hostAddresses, rememberHost, reopen, updateHost } from '@/lib/hosts';
 import { t } from '@/lib/i18n';
-import { ErrorText, errorMessage } from '@/features/dialogs/common';
+import { ConfirmDialog, ErrorText, errorMessage } from '@/features/dialogs/common';
+import { Row } from '@/features/dialogs/SurfaceShell';
 import { INSTALL_COMMAND, localServiceAction, localServiceStatus, localServiceToken, type LocalService, type ServiceAction } from '@/platform/localService';
 import { DESKTOP_TAB } from '@/platform/desktop';
 
@@ -59,6 +60,42 @@ export function useLocalService() {
   return { service, busy, error, refresh, act, connect };
 }
 
+/** Whether the page is connected to the service on this computer. */
+const isCurrentHost = (service?: LocalService) => {
+  const url = service?.available ? service.url?.replace(/\/+$/, '') : undefined;
+  return !!url && !!currentHost && hostAddresses(currentHost).some(a => a.url === url);
+};
+
+/** Stops the connected host when it runs on this computer; anywhere else nothing could start it again. */
+export function StopLocalHost({ busySessions }: { busySessions: string[] }) {
+  return DESKTOP_TAB ? <StopRow busySessions={busySessions} /> : null;
+}
+
+function StopRow({ busySessions }: { busySessions: string[] }) {
+  const { service, busy } = useLocalService();
+  const [confirm, setConfirm] = useState(false);
+  const [stopping, setStopping] = useState(false);
+  const [error, setError] = useState('');
+  if (!service?.available || !service.installed || !service.running || !isCurrentHost(service)) return null;
+  const stop = async () => {
+    setStopping(true); setError('');
+    // Reopens on the connection page, which has the button that starts it again.
+    try { await localServiceAction('stop'); reopen(); } catch (e) { setError(errorMessage(e)); setStopping(false); }
+  };
+  return (
+    <>
+      <Row label={t('Stop the host', '停止宿主')} description={t('It runs on this computer. Start it again from the connection page.', '此宿主运行在本机，停止后可在连接页重新启动。')}
+        control={<Button variant="outline" size="lg" disabled={!!busy || stopping} onClick={() => { setError(''); setConfirm(true); }}><Square className="size-3.5" />{t('Stop', '停止')}</Button>} />
+      <ConfirmDialog open={confirm} onOpenChange={o => { if (!stopping) setConfirm(o); }} destructive busy={stopping} title={t('Stop the host?', '停止宿主？')}
+        description={busySessions.length ? t('These sessions are working and will be interrupted. No device can connect until it starts again.', '以下会话正在运行，将被中断。重新启动前，所有设备都无法连接。') : t('No device can connect until it starts again.', '重新启动前，所有设备都无法连接。')}
+        confirmLabel={t('Stop', '停止')} onConfirm={() => void stop()}>
+        {busySessions.length > 0 && <ul className="max-h-48 list-disc space-y-1 overflow-y-auto pl-5 text-ui-sm">{busySessions.map((title, i) => <li key={i} className="[overflow-wrap:anywhere]">{title}</li>)}</ul>}
+        <ErrorText>{error}</ErrorText>
+      </ConfirmDialog>
+    </>
+  );
+}
+
 function StateDot({ tone }: { tone: 'ok' | 'off' | 'none' }) {
   return <span className={cn('size-2 shrink-0 rounded-full', tone === 'ok' ? 'bg-success' : tone === 'off' ? 'bg-warning' : 'bg-foreground-subtlest')} />;
 }
@@ -86,7 +123,7 @@ export function LocalServicePanel({ className, connectLabel }: { className?: str
   const { service, busy, error, refresh, act, connect } = useLocalService();
   const loading = busy === 'status' && !service;
   const version = service?.available ? service.status?.version || service.config?.version : undefined;
-  const isCurrent = !!(DESKTOP_TAB && service?.available && service.url && currentHost && findHost(service.url.replace(/\/+$/, ''))?.id === currentHost.id);
+  const isCurrent = !!DESKTOP_TAB && isCurrentHost(service);
 
   let tone: 'ok' | 'off' | 'none' = 'none';
   let line = t('Checking…', '正在检查…');
@@ -112,13 +149,14 @@ export function LocalServicePanel({ className, connectLabel }: { className?: str
         <div className="flex flex-wrap gap-2">
           {service.running ? (
             <>
-              {!isCurrent && (
+              {isCurrent ? (
+                // Shown for the current host only while it does not answer.
+                <Button variant="outline" disabled={!!busy} onClick={() => void act('restart')}>{icon('restart', RotateCw)}{t('Restart', '重启')}</Button>
+              ) : (
                 <Button disabled={!!busy} onClick={() => void connect()}>
                   {icon('connect', PlugZap)}{connectLabel ?? t('Connect', '连接')}
                 </Button>
               )}
-              <Button variant="outline" disabled={!!busy} onClick={() => void act('restart')}>{icon('restart', RotateCw)}{t('Restart', '重启')}</Button>
-              <Button variant="outline" disabled={!!busy} onClick={() => void act('stop')}>{icon('stop', Square)}{t('Stop', '停止')}</Button>
             </>
           ) : (
             <Button disabled={!!busy} onClick={() => void act('start')}>{icon('start', Play)}{t('Start', '启动')}</Button>

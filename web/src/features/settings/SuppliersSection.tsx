@@ -12,7 +12,9 @@ import { GroupCard, Row } from '@/features/dialogs/SurfaceShell';
 import { ConfirmDialog, ErrorText, errorMessage, errorStatus, useProfileCatalog } from '@/features/dialogs/common';
 import { mergeSupplierOrder, mergeSupplierProfiles, moveSupplier, orderSuppliers, supplierOrderKey } from '@/domain/supplierOrder';
 import { useSupplierOrder } from '@/lib/supplierOrder';
+import { providerName, shownProviders } from '@/domain/providers';
 import { t } from '@/lib/i18n';
+import { useApp } from '@/store/app';
 import { GroupTitle, SectionHeader, useGuard } from './parts';
 import { SupplierEditor } from './SupplierEditor';
 import { OAuthTokenEditor } from './OAuthTokenEditor';
@@ -28,7 +30,11 @@ export function SuppliersSection({ mobile }: { mobile: boolean }) {
   const guard = useGuard();
   const { catalog, error: catalogError, reload: reloadCatalog } = useProfileCatalog();
   const codexAPI = catalog?.capabilities?.codexAccounts ? backend.codexAccounts : undefined;
-  const [app, setApp] = useState<'claude' | 'codex'>('claude');
+  const info = useApp(s => s.info);
+  const shown = shownProviders(info).filter(p => p !== 'agy');
+  const apps = shown.length ? shown : ['claude', 'codex'] as const;
+  const [picked, setApp] = useState<'claude' | 'codex'>('claude');
+  const app = apps.includes(picked) ? picked : apps[0];
   const [collection, setCollection] = useState<SupplierConfigs | null>();
   const [oauth, setOAuth] = useState<OAuthEntry[]>();
   const [oauthUnsupported, setOAuthUnsupported] = useState(false);
@@ -150,7 +156,7 @@ export function SuppliersSection({ mobile }: { mobile: boolean }) {
     {!mobile && <SectionHeader title={t('Suppliers', '供应商')} />}
     <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
       <Tabs value={app} onValueChange={v => { finishReorder(true); setApp(v as 'claude' | 'codex'); }}>
-        <TabsList><TabsTrigger value="claude">Claude</TabsTrigger><TabsTrigger value="codex">Codex</TabsTrigger></TabsList>
+        <TabsList>{apps.map(p => <TabsTrigger key={p} value={p}>{providerName(p)}</TabsTrigger>)}</TabsList>
       </Tabs>
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" disabled={disabled || !collection || !backend.saveSupplierConfig} onClick={() => { setEditing(undefined); setWizard(true); setNotice(''); }}><Plus />{t('Add API', '添加 API')}</Button>

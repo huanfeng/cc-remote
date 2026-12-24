@@ -148,7 +148,19 @@ export class MockBackend implements Backend {
   }
 
   // ---------- Backend ----------
-  async info() { await latency(); return clone(fx.hostInfo); }
+  // ?missing=codex,agy marks those as not installed.
+  private missingEngines = new URLSearchParams(location.search).get('missing')?.split(',') ?? [];
+  private hiddenEngines: Provider[] = [];
+  async info() {
+    await latency();
+    const has = (p: Provider) => !this.missingEngines.includes(p);
+    return { ...clone(fx.hostInfo), claudeAvailable: has('claude'), codexAvailable: has('codex'), agyAvailable: has('agy'), hiddenEngines: [...this.hiddenEngines] };
+  }
+  async setEngineHidden(engine: Provider, hidden: boolean) {
+    await latency();
+    this.hiddenEngines = [...this.hiddenEngines.filter(p => p !== engine), ...(hidden ? [engine] : [])];
+    return [...this.hiddenEngines];
+  }
 
   watchSessions(onChange: (s: Session[]) => void): Unsubscribe {
     this.listWatchers.add(onChange);

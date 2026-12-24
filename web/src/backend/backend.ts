@@ -193,6 +193,8 @@ export interface Backend {
   /** "now" is refused (409) when a session outside `busy`, the list the user confirmed, would be interrupted. */
   restartHost?(when: 'idle' | 'now', busy: string[]): Promise<HostRestartResult>;
   testHostProxy(v: HostProxy): Promise<ProxyTestResult[]>;
+  /** Shows or hides an engine on this host for every device; answers with the hidden ones. */
+  setEngineHidden(engine: Provider, hidden: boolean): Promise<Provider[]>;
   uploadLimit(): Promise<UploadLimit | undefined>;
   setUploadLimit(limitMiB: number): Promise<UploadLimit>;
   // Voice input (host feature voice-input): the host recognizes speech with a local model.

@@ -42,7 +42,7 @@ export type SessionStatus =
   | 'running' | 'waiting' | 'idle' | 'completed' | 'interrupted' | 'failed' | 'stopped' | 'error';
 
 /** Features a host declares in /api/info; request bodies may only use fields a host declares. */
-export type HostFeature = 'sendId' | 'mentions' | 'codex' | 'codexSteer' | 'queueControls' | 'archive' | 'session-rename' | 'session-pin' | 'project-shell' | 'project-shell-tabs' | 'project-shell-pane-groups' | 'project-shell-pane-layout' | 'message-search' | 'session-fork' | 'project-files' | 'host-files' | 'host-directories' | 'host-mkdir' | 'host-text-edit' | 'project-text-edit' | 'project-file-search' | 'project-git' | 'codex-terminal' | 'codex-terminal-managed' | 'voice-input';
+export type HostFeature = 'sendId' | 'mentions' | 'codex' | 'codexSteer' | 'queueControls' | 'archive' | 'session-rename' | 'session-pin' | 'project-shell' | 'project-shell-tabs' | 'project-shell-pane-groups' | 'project-shell-pane-layout' | 'message-search' | 'session-fork' | 'project-files' | 'host-files' | 'host-directories' | 'host-mkdir' | 'host-text-edit' | 'project-text-edit' | 'project-file-search' | 'project-git' | 'codex-terminal' | 'codex-terminal-managed' | 'voice-input' | 'engine-visibility';
 
 export interface MessageSearchQuery {
   q: string;
@@ -100,6 +100,8 @@ export interface HostInfo {
   providers?: Provider[];
   /** Engines this host has and what each can do; absent on hosts older than the engine registry. */
   engines?: EngineInfo[];
+  /** Engines the user turned off here: left out of what pages offer; existing sessions are unaffected. */
+  hiddenEngines?: Provider[];
   attachCommand?: string;
   restartPending?: boolean;
   language?: string;

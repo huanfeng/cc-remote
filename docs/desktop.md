@@ -24,7 +24,7 @@ Release 工作流发布 Windows x64 的 NSIS 安装包和便携包，版本号�
 | --- | --- | --- |
 | 访问宿主 | 浏览器直连，宿主要允许页面来源（`--allow-origin`），且须 HTTPS | 由 Rust 发出请求（不带 Origin，没有 CORS 限制），宿主**无需任何配置**，局域网 `http://` 宿主也能连 |
 | 终端 | 浏览器 WebSocket | Rust 侧 WebSocket（`ws:`/`wss:` 都可） |
-| 本机服务 | — | 「本机服务」：查看状态、启动 / 停止 / 重启、一键连接（令牌从服务的数据目录读取） |
+| 本机服务 | — | 首页的「本机服务」：查看状态、启动、一键连接（令牌从服务的数据目录读取）；连接后在「设置 → 概览与更新」中重启或停止 |
 | 窗口 | 浏览器标签页 | 单行自定义标题栏整合版本、导航和宿主标签页；Windows / Linux 自定义系统按钮，macOS 保留原生红绿灯；在宿主列表里 Ctrl+点击在新窗口打开 |
 | 链接 | 新标签页 | 在系统浏览器中打开 |
 | 路径菜单 | 复制完整路径、名称或上级目录 | 连接本机回环地址的宿主时，还可打开目录、在文件管理器中定位、在该目录打开终端 |
@@ -60,7 +60,7 @@ Release 工作流发布 Windows x64 的 NSIS 安装包和便携包，版本号�
 - `web/src/platform/desktop.ts`：前端里的桌面桥接。`main.tsx` 最先导入它（`lib/hosts.ts` 加载时就要知道是不是桌面应用）。它把跨源的 `fetch` 转给 Rust，提供 `DesktopSocket`（终端），将页面及终端里的外部链接交给系统打开器，并在 `<html>` 上加 `desktop-shell` 和 `platform-<系统>-desktop` 类。
 - `desktop/src-tauri/src/links.rs`：统一处理 WebView 的外部导航和弹窗请求，也提供宿主列表及「新建窗口」使用的应用窗口命令。
 - `web/src/app/DesktopWorkspace.tsx`、`web/src/platform/desktopWorkspace.ts`、`desktopTabs.ts`：自定义标题栏、工作区保存、标签导航与父子页面事件；`desktop/src-tauri/src/tabs.rs` 管理独立 WebView 的创建、可见性、布局和连接清理。使用 Tauri 的 `unstable` 多 WebView API；HTTP 和 WebSocket 均按调用方 WebView 隔离。
-- `web/src/platform/localService.ts`、`web/src/features/desktop/LocalService.tsx`：本机服务（首页卡片和设置里的「本机服务」分区）。
+- `web/src/platform/localService.ts`、`web/src/features/desktop/LocalService.tsx`：本机服务（首页卡片，以及连接本机宿主时「概览与更新」里的停止）。
 - `desktop/src-tauri/src/net.rs`：HTTP 转发。请求体就是 invoke 的原始字节，方法、地址和请求头放在 `x-cc-meta` 请求头里（百分号编码的 JSON）；回复是 `[元数据长度 u32 大端][元数据 JSON][响应体]`。页面不能设置 `Origin`、`Host`、`Cookie` 等请求头。
 - `desktop/src-tauri/src/ws.rs`：WebSocket 转发，事件经 Channel 回到页面（二进制帧原样，其余为 JSON）。
 - `desktop/src-tauri/src/service.rs`：调用本机安装的 `cc-remote`（先找服务安装目录里的副本，再找 PATH）：`service status --json`、`service start|stop|restart`，以及读取数据目录里的 `access-token`。

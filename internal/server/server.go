@@ -217,6 +217,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/voice/stream/ticket", s.voiceStreamTicket)
 	mux.HandleFunc("GET "+voiceStreamPath, s.voiceStream)
 	mux.HandleFunc("PUT /api/settings/upload-limit", s.uploadLimit)
+	mux.HandleFunc("PUT /api/settings/engines", s.engineVisibility)
 	mux.HandleFunc("GET /api/profiles/switch-warning", s.supplierSwitchWarning)
 	mux.HandleFunc("PUT /api/profiles/switch-warning", s.supplierSwitchWarning)
 	mux.HandleFunc("GET /api/profiles/codex-accounts", s.listCodexAccountsAPI)
@@ -478,7 +479,12 @@ func (s *Server) info(w http.ResponseWriter, r *http.Request) {
 	if s.voice != nil && asr.Supported() {
 		features = slices.Concat(features, []string{"voice-input"})
 	}
-	respond(w, 200, map[string]any{"version": s.cfg.Version, "cwd": s.cfg.Cwd, "claudeAvailable": err == nil, "claudeVersion": version, "codexAvailable": codexErr == nil, "agyAvailable": agyErr == nil, "providers": engine.IDs(), "engines": engine.All(), "attachCommand": s.cfg.AttachCommand, "restartPending": s.pendingRestart(), "language": s.language(), "name": name, "color": hex, "icon": id.Icon, "features": features})
+	hidden, hiddenErr := s.hiddenEngines()
+	if hiddenErr != nil {
+		log.Printf("engine visibility: %v", hiddenErr)
+		hidden = []string{}
+	}
+	respond(w, 200, map[string]any{"version": s.cfg.Version, "cwd": s.cfg.Cwd, "claudeAvailable": err == nil, "claudeVersion": version, "codexAvailable": codexErr == nil, "agyAvailable": agyErr == nil, "providers": engine.IDs(), "engines": engine.All(), "hiddenEngines": hidden, "attachCommand": s.cfg.AttachCommand, "restartPending": s.pendingRestart(), "language": s.language(), "name": name, "color": hex, "icon": id.Icon, "features": features})
 }
 
 // language is the host's language (English when unset, as in tests).

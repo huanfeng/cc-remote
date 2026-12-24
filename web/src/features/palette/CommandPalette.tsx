@@ -14,7 +14,7 @@ import { usePrefs } from '@/lib/prefs';
 import { useResolvedDark } from '@/lib/theme';
 import { t, lang } from '@/lib/i18n';
 import { conversationOrder, conversationTime } from '@/domain/conversationTime';
-import { hostProviders, providerName } from '@/domain/providers';
+import { hostProviders, providerName, shownProviders } from '@/domain/providers';
 import { folderName, sessionMeta, shortPath, statusTone, toneDot } from '@/features/session/status';
 import { MessageContext, messageRole, messageTime } from './MessageContext';
 import { useMessageSearch } from './useMessageSearch';
@@ -81,7 +81,7 @@ export function CommandPalette({ open, onOpenChange, mobile, sessionId, native }
     let live = true;
     setHistoryError(false);
     setHistoryLoading(true);
-    Promise.allSettled(hostProviders(info).map(p => backend.nativeSessions(p).then(l => l.map(n => ({ ...n, provider: p })))))
+    Promise.allSettled(shownProviders(info).map(p => backend.nativeSessions(p).then(l => l.map(n => ({ ...n, provider: p })))))
       .then(rs => {
         if (!live) return;
         setHistory(rs.flatMap(r => (r.status === 'fulfilled' ? r.value : [])));

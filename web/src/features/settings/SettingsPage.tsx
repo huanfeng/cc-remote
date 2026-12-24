@@ -15,7 +15,7 @@ import { t } from '@/lib/i18n';
 import { SurfaceShell } from '@/features/dialogs/SurfaceShell';
 import { ConfirmDialog } from '@/features/dialogs/common';
 import { DirtyContext } from './parts';
-import { DefaultsSection } from './DefaultsSection';
+import { EnginesSection } from './EnginesSection';
 import { SuppliersSection } from './SuppliersSection';
 import { HostSection } from './HostSection';
 import { NetworkSection } from './NetworkSection';
@@ -24,26 +24,22 @@ import { AppearanceSection, InputSection, NotificationsSection } from './DeviceS
 import { UsageQueryGroup } from './UsageQueryGroup';
 import { useSettingsSections, type SectionInfo } from './sections';
 import { VoiceSection } from '@/features/voice/VoiceSection';
-import { ComputerSection } from './ComputerSection';
 import { DESKTOP } from '@/platform/desktop';
 import { mobileBridge } from '@/platform/mobileBridge';
 import { MOBILE_HOST } from '@/platform/runtime';
 import { DesktopAboutContent } from './DesktopUpdate';
 
-function Body({ section, mobile }: { section: SettingsSection; mobile: boolean }) {
+function Body({ section, mobile, engine }: { section: SettingsSection; mobile: boolean; engine?: string }) {
   switch (section) {
     case 'appearance': return <AppearanceSection mobile={mobile} />;
     case 'input': return <InputSection mobile={mobile} />;
     case 'notifications': return <NotificationsSection mobile={mobile} />;
     case 'host': return <HostSection mobile={mobile} />;
     case 'suppliers': return <><SuppliersSection mobile={mobile} /><UsageQueryGroup /></>;
-    case 'claude': return <DefaultsSection mobile={mobile} provider="claude" />;
-    case 'codex': return <DefaultsSection mobile={mobile} provider="codex" />;
-    case 'agy': return <DefaultsSection mobile={mobile} provider="agy" />;
+    case 'engines': return <EnginesSection mobile={mobile} initial={engine} />;
     case 'voice': return <VoiceSection mobile={mobile} />;
     case 'network': return <NetworkSection mobile={mobile} />;
     case 'advanced': return <AdvancedSection mobile={mobile} />;
-    case 'computer': return <ComputerSection mobile={mobile} />;
     case 'about': return DESKTOP ? <DesktopAboutContent /> : null;
   }
 }
@@ -101,7 +97,7 @@ export function SettingsPage({ open, onOpenChange, mobile, section: initial }: {
           onBack={current ? () => go(null) : undefined}
         >
           {current ? (
-            <div key={current.key} className="animate-in fade-in-0 slide-in-from-right-4 duration-200"><Body section={current.key} mobile /></div>
+            <div key={current.key} className="animate-in fade-in-0 slide-in-from-right-4 duration-200"><Body section={current.key} mobile engine={initial} /></div>
           ) : (
             <nav aria-label={t('Settings sections', '设置分区')} className="space-y-5">
               {groups.map((g, i) => (
@@ -175,7 +171,7 @@ export function SettingsPage({ open, onOpenChange, mobile, section: initial }: {
                 <Button variant="ghost" size="icon-sm" className="absolute right-4 top-4 z-10" aria-label={t('Close', '关闭')}><X className="size-4" /></Button>
               </DialogPrimitive.Close>
               <div key={active} className="mx-auto max-w-2xl px-8 pb-10 pt-7 animate-in fade-in-0 duration-150">
-                <Body section={active} mobile={false} />
+                <Body section={active} mobile={false} engine={initial} />
               </div>
             </div>
           </DialogPrimitive.Content>

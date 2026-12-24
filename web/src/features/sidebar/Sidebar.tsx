@@ -25,7 +25,7 @@ import { t, lang } from '@/lib/i18n';
 import { useNow } from '@/lib/hooks';
 import { conversationOrder, conversationTime } from '@/domain/conversationTime';
 import { copyText } from '@/domain/clipboard';
-import { engineSupports, hostProviders, providerName, providerOf } from '@/domain/providers';
+import { engineSupports, providerName, providerOf, shownProviders } from '@/domain/providers';
 import { ProviderIcon } from '@/features/session/ProviderIcon';
 import { folderName, sessionMeta, shortPath, sessionStatusLabel, statusTone, toneDot } from '@/features/session/status';
 import { closeSessionPage } from '@/features/session/closeSessionPage';
@@ -648,11 +648,12 @@ function SessionRow({ session, active, repeated, mobile, showFolder, now, onChos
 
 function HistoryList({ query, mobile }: { query: string; mobile: boolean }) {
   const info = useApp(s => s.info);
-  const provider = useApp(s => s.historyProvider);
+  const saved = useApp(s => s.historyProvider);
+  const providers = shownProviders(info).filter(p => engineSupports(info, p, 'nativeHistory'));
+  const provider = providers.includes(saved) ? saved : providers[0] ?? saved;
   const set = useApp(s => s.set);
   const selection = useApp(s => s.selection);
   const { list, loading, error } = useNativeSessions(provider);
-  const providers = hostProviders(info).filter(p => engineSupports(info, p, 'nativeHistory'));
   const filtered = (list ?? []).filter(n => matches(query, n.title, n.cwd));
   const currentKey = selectionKey(selection);
   return (

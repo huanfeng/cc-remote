@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Spinner } from '@/components/ui/spinner';
 import { toast } from '@/components/ui/toast';
-import { hostProviders, providerName, providerOf, type Provider } from '@/domain/providers';
+import { providerName, providerOf, shownProviders, type Provider } from '@/domain/providers';
 import { t } from '@/lib/i18n';
 import { openFork, useApp } from '@/store/app';
 import { ErrorText, errorMessage } from './common';
@@ -30,7 +30,7 @@ export function ConvertSessionDialog({ id, open, mobile, onOpenChange }: {
   const session = useApp(s => s.sessions.find(item => item.id === id));
   const info = useApp(s => s.info);
   const current = providerOf(session);
-  const targets = hostProviders(info).filter(p => p !== current);
+  const targets = shownProviders(info).filter(p => p !== current);
   const [target, setTarget] = useState<Provider | ''>('');
   const [rounds, setRounds] = useState(String(savedRounds()));
   const [busy, setBusy] = useState(false);

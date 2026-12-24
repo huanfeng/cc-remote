@@ -14,13 +14,12 @@ import { dangerousPermission, providerName } from '@/domain/providers';
 import { GroupCard, Row, SurfaceShell } from '@/features/dialogs/SurfaceShell';
 import { ConfirmDialog, ErrorText, SimpleSelect, errorMessage, profileLabel, profilesFor, useProfileCatalog } from '@/features/dialogs/common';
 import { EffortField, ModelField, PermissionField } from '@/features/dialogs/pickers';
-import { GroupTitle, LinkRow, SectionHeader, useReportDirty } from './parts';
+import { GroupTitle, LinkRow, useReportDirty } from './parts';
 import { StatuslineSection } from './StatuslineSection';
 
 export function DefaultsSection({ mobile, provider = 'claude' }: { mobile: boolean; provider?: Provider }) {
   return (
     <div>
-      {!mobile && <SectionHeader title={provider === 'claude' ? 'Claude Code' : providerName(provider)} description={t('Default supplier, model, effort and permissions for new sessions on this host.', '此宿主上新会话使用的供应商、模型、推理强度和权限。')} />}
       {provider !== 'agy' && <DefaultSupplier key={`s-${provider}`} provider={provider} mobile={mobile} />}
       <RemoteDefaults key={`d-${provider}`} provider={provider} mobile={mobile} />
       {provider === 'claude' && <NativeSettings mobile={mobile} />}

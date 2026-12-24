@@ -59,7 +59,7 @@ ccr profile rm "Work API"
 
 新建会话时没指定供应商，用的就是「默认供应商」，网页的新建会话和 `ccr` 完全一致。优先级：明确指定（网页下拉、`--supplier`）> 你设置的默认 > CC-Switch 当前选中的供应商 > 宿主原生配置。
 
-- 设置：网页「设置 → Claude Code / Codex → 新会话供应商」，或命令行：
+- 设置：网页「设置 → 引擎 → Claude Code / Codex → 新会话供应商」，或命令行：
 
   ```sh
   cc-remote profile ls                 # 列出供应商，* 标记当前默认
