@@ -52,7 +52,7 @@ ccr --version
 ccr status
 ```
 
-Check that the service is listening at `http://127.0.0.1:8787`. If you configured another port, use the address shown by status. If the command is missing or the service is stopped, see [troubleshooting](#if-something-goes-wrong).
+Check that the service is listening at `http://127.0.0.1:8787`. If you configured another port, or 8787 was already taken (for example by another user of the same machine) and the installer picked the next free one, use the address shown by status. If the command is missing or the service is stopped, see [troubleshooting](#if-something-goes-wrong).
 
 The installer downloads the latest stable release, checks SHA256 and registers a service for your current user. Manual downloads, custom paths and installation without a service are covered in [releases and installation](release.md) (Chinese).
 

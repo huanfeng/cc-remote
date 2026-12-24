@@ -211,12 +211,6 @@ func conflict(err error) error {
 	return service.ExitError{Code: service.ExitConflict}
 }
 
-// addrInUse reports EADDRINUSE (WSAEADDRINUSE = 10048 on Windows).
-func addrInUse(err error) bool {
-	var errno syscall.Errno
-	return errors.Is(err, syscall.EADDRINUSE) || (errors.As(err, &errno) && errno == 10048)
-}
-
 // warnExposure logs a prominent warning for every bind reachable from other
 // machines: the API is plain HTTP and the token grants code execution.
 func warnExposure(bound []string) {
@@ -448,7 +442,7 @@ func runHost(argv []string) error {
 	for _, addr := range addrs {
 		l, e := listenOn(addr)
 		if e != nil {
-			if addrInUse(e) {
+			if listen.AddrInUse(e) {
 				return conflict(e)
 			}
 			return e

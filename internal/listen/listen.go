@@ -2,9 +2,11 @@
 package listen
 
 import (
+	"errors"
 	"net"
 	"sort"
 	"strings"
+	"syscall"
 
 	"cc-remote/internal/i18n"
 )
@@ -112,6 +114,12 @@ func Insecure(specs []string) []string {
 		}
 	}
 	return out
+}
+
+// AddrInUse reports EADDRINUSE (WSAEADDRINUSE = 10048 on Windows).
+func AddrInUse(err error) bool {
+	var errno syscall.Errno
+	return errors.Is(err, syscall.EADDRINUSE) || (errors.As(err, &errno) && errno == 10048)
 }
 
 // IsWildcard reports whether host binds every interface.

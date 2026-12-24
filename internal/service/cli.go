@@ -428,6 +428,10 @@ func installCmd(args []string, version string) error {
 	if err = applySettings(cfg, set, listenVals, *claudeBin, *configDir, *allowInsecure, out); err != nil {
 		return err
 	}
+	// Before anything is written or stopped: a taken port may be another user's.
+	if err = claimPorts(cfg, existing, len(listen.Split(listenVals)) > 0, out); err != nil {
+		return err
+	}
 	if err = codexF.apply(cfg, set, out); err != nil {
 		return err
 	}

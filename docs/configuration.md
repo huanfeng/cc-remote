@@ -134,7 +134,7 @@ ccr serve --allow-origin https://ccr.example.com                  # 前台运行
 安装时复制当前可执行文件；更新只需用新版本再执行一次 `service install`（复制、更新服务定义，宿主空闲时自动重启到新版本），`cc-remote update` 和安装脚本也是这样做的。
 
 ```sh
-cc-remote service install                                   # 默认 127.0.0.1:8787，并启动
+cc-remote service install                                   # 默认 127.0.0.1:8787（被占用时顺延），并启动
 cc-remote service install --listen 127.0.0.1:8787 --listen lan:8787 --alias
 cc-remote service config                                    # 查看当前配置
 cc-remote service config --listen 127.0.0.1:8787,lan:8787   # 修改监听地址（无需重启）
@@ -146,6 +146,7 @@ cc-remote service uninstall                                 # 保留数据目录
 
 - `install` 参数：`--listen`（可重复）、`--data-dir`、`--claude`（安装时解析为绝对路径）、`--claude-config-dir`、`--allow-insecure-remote`、`--lang`、`--env` / `--capture-env` / `--no-capture-env`、`--no-start`、`--alias`、`--force`（立即重启运行中的宿主）、`--dry-run`（只打印将执行的操作、任务 XML / unit / plist；环境变量值打码）。
 - 重复安装（包括 `update` 和安装脚本）未传 `--data-dir` 时，沿用安装目录中 `service.json` 副本记录的数据目录、监听地址、Claude 路径、Claude 配置目录、界面语言和服务环境变量；显式传入的参数覆盖原值。
+- 端口按整台机器占用，而服务按用户安装，一台机器上的多个用户需要各用一个端口。全新安装且未传 `--listen` 时，从 8787 起选第一个空闲端口（最多尝试 100 个），写入 `service.json` 并在安装输出里提示，之后更新沿用这个端口。传了 `--listen` 而端口已被占用时不会改端口，安装直接报错并给出一个空闲端口。访问地址以 `ccr status` 显示的为准。选端口只能看到当时正在监听的程序：其他用户的服务停着时（Linux 上未开启 linger 的用户登出后），它的端口可能被后装的人选走，冲突时用 `cc-remote service config --listen` 换一个。
 - 配置保存在 `<数据目录>/service.json`，安装目录保留一份副本，`config`/`start`/`stop`/`status`/`logs`/`uninstall` 据此找到非默认数据目录。
 - `stop` 先请求宿主优雅退出（不会被服务管理器重新拉起），15 秒未退出再强制结束。宿主异常退出时自动重启。
 - 数据目录锁或端口被其它进程（通常是另一个 cc-remote）占用时，宿主以退出码 75 退出；Windows 监督进程连续 3 次遇到后停止重试并在 `host.log` 中说明原因。

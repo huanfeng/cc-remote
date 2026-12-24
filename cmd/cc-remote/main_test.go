@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cc-remote/internal/listen"
 	"cc-remote/internal/service"
 	"encoding/json"
 	"errors"
@@ -180,10 +181,10 @@ func TestAddrInUse(t *testing.T) {
 	if err == nil {
 		t.Skip("platform allowed a second bind")
 	}
-	if !addrInUse(fmt.Errorf("listen: %w", err)) {
+	if !listen.AddrInUse(fmt.Errorf("listen: %w", err)) {
 		t.Fatalf("not recognized as in use: %v", err)
 	}
-	if addrInUse(errors.New("other")) {
+	if listen.AddrInUse(errors.New("other")) {
 		t.Fatal("false positive")
 	}
 }
