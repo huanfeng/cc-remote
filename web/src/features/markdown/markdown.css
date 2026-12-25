@@ -7,6 +7,10 @@
 .cc-code .shiki span {
   color: var(--shiki-light);
 }
+.cc-code .shiki a span,
+.dark .cc-code .shiki a span {
+  color: inherit;
+}
 .dark .cc-code .shiki,
 .dark .cc-code .shiki span {
   color: var(--shiki-dark);

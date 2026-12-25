@@ -550,6 +550,7 @@ export class MockBackend implements Backend {
       { name: 'docs', path: 'docs', kind: 'directory' },
       { name: 'src', path: 'src', kind: 'directory' },
       { name: 'README.md', path: 'README.md', kind: 'file' },
+      { name: 'release.zip', path: 'release.zip', kind: 'file' },
     ] };
     const name = path === 'docs' ? 'guide.md' : 'index.ts';
     return { entries: [{ name, path: `${path}/${name}`, kind: 'file' }] };
@@ -655,6 +656,7 @@ export class MockBackend implements Backend {
     const edited = this.editedFiles.get(this.projectTextKey(id, path));
     if (edited) return { path, mime: 'text/plain', text: edited.text, size: new TextEncoder().encode(edited.text).length };
     const name = path.split(/[\\/]/).pop() ?? path;
+    if (/\.(zip|apk|exe)$/i.test(name)) return { path, mime: '', size: 22_000_000 };
     if (/\.(png|jpe?g|gif|webp|svg)$/i.test(name)) {
       const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="100%" height="100%" fill="#e5e7eb"/><text x="50%" y="50%" font-size="28" text-anchor="middle" fill="#6b7280" font-family="sans-serif">${name}</text></svg>`;
       return { path, mime: 'image/svg+xml', size: svg.length, url: `data:image/svg+xml;utf8,${encodeURIComponent(svg)}` };

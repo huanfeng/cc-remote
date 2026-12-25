@@ -796,6 +796,23 @@ test('upload: multipart with the token, progress, and mapped errors', async () =
   await assert.rejects(b.upload('s1', new File(['x'], 'x.bin')), e => e instanceof BackendError && e.status === 400 && /20 MiB/.test(e.message));
 });
 
+test('download links carry the scope of the file', async () => {
+  const log = [];
+  const backend = make({ fetch: async (input, init) => {
+    const url = new URL(input, 'https://host.test');
+    log.push([init.method, url.pathname, Object.fromEntries(url.searchParams)]);
+    return Response.json({ url: '/api/download/abc', name: 'a.zip', size: 1 });
+  } });
+  try {
+    assert.match((await backend.fileLink('s1', 'D:/out/a.zip', undefined, 'host')).url, /\/api\/download\/abc$/);
+    await backend.fileLink('s1', 'a.zip', ['/work']);
+    assert.deepEqual(log, [
+      ['POST', '/api/sessions/s1/file/link', { path: 'D:/out/a.zip', scope: 'host' }],
+      ['POST', '/api/sessions/s1/file/link', { path: 'a.zip', base: '/work' }],
+    ]);
+  } finally { backend.dispose(); }
+});
+
 test('readFile distinguishes download-only files, oversized files, and legacy missing sizes', async () => {
   const fetch = async url => {
     const query = new URL(url, 'http://host.test').searchParams;

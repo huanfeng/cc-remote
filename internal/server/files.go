@@ -320,14 +320,24 @@ func (s *Server) requestedFile(w http.ResponseWriter, r *http.Request) (*os.File
 	if len(bases) > 16 {
 		bases = bases[:16]
 	}
-	return s.openScopedFile(w, r, sess, name, bases, r.URL.Query().Get("scope") == "project")
+	return s.openScopedFile(w, r, sess, name, bases, r.URL.Query().Get("scope"))
 }
 
-func (s *Server) openScopedFile(w http.ResponseWriter, r *http.Request, sess store.Session, name string, bases []string, project bool) (*os.File, string, os.FileInfo, bool) {
-	if project {
+// Where a requested path is looked up; any other scope is the session's directories.
+const (
+	scopeProject = "project" // relative to the project
+	scopeHost    = "host"    // absolute, on a local drive of the host (the host folder browser)
+)
+
+func (s *Server) openScopedFile(w http.ResponseWriter, r *http.Request, sess store.Session, name string, bases []string, scope string) (*os.File, string, os.FileInfo, bool) {
+	switch scope {
+	case scopeProject:
 		return s.projectFile(w, r, sess, name)
+	case scopeHost:
+		return s.openHostPath(w, r, name, false)
+	default:
+		return s.sessionFile(w, r, sess, name, bases)
 	}
-	return s.sessionFile(w, r, sess, name, bases)
 }
 
 // sessionFile opens a file of the session (see fileRoots), or answers why not.

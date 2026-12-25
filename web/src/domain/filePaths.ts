@@ -18,6 +18,9 @@ const SEG = String.raw`[A-Za-z0-9_.@+~\u00C0-\u024F-]+`;
 // The lookbehinds hold every character a path may contain, so a long run of
 // them is scanned once, not once per position.
 const PATH = new RegExp(String.raw`(?<![A-Za-z0-9_.@+~/\\:À-ɏ-])((?:[A-Za-z]:[\\/]|[\\/]|\.{1,2}[\\/]|~[\\/])?(?:${SEG}[\\/])*${SEG}\.[A-Za-z][A-Za-z0-9]{0,9})(:\d+(?:[-:]\d+)?|#L\d+(?:-L?\d+)?)?(?![A-Za-z0-9_@+~/\\-])`, 'g');
+// The same path in a code box, where names in any script belong to it: whitespace and punctuation end it.
+const CODE_SEG = String.raw`[\p{L}\p{M}\p{N}_.@+~-]+`;
+const CODE_PATH = new RegExp(String.raw`(?<![\p{L}\p{M}\p{N}_.@+~/\\:-])((?:[A-Za-z]:[\\/]|[\\/]|\.{1,2}[\\/]|~[\\/])?(?:${CODE_SEG}[\\/])*${CODE_SEG}\.[A-Za-z][A-Za-z0-9]{0,9})(:\d+(?:[-:]\d+)?|#L\d+(?:-L?\d+)?)?(?![\p{L}\p{M}\p{N}_@+~/\\-])`, 'gu');
 const ABS_DIR = /(?<![A-Za-z0-9_.@+~/\\:À-ɏ-])((?:[A-Za-z]:[\\/]|\/)(?:[A-Za-z0-9_.@+~\u00C0-\u024F-]+[\\/]?)+)/g;
 
 const extOf = (path: string) => { const name = basename(path); const dot = name.lastIndexOf('.'); return dot > 0 ? name.slice(dot + 1).toLowerCase() : ''; };
@@ -69,14 +72,28 @@ function accept(path: string): boolean {
 }
 
 /** Splits text into plain runs and the file paths in it. */
-export function splitPaths(text: string): PathSegment[] {
+export const splitPaths = (text: string): PathSegment[] => split(text, PATH, accept);
+
+// Boxes of plain output and commands; other languages hold imports, routes and members that only look like paths.
+const PLAIN_CODE = new Set(['', 'text', 'txt', 'plaintext', 'plain', 'log', 'output', 'console', 'terminal', 'sh', 'bash', 'zsh', 'fish', 'shell', 'shellscript', 'shellsession', 'powershell', 'ps1', 'pwsh', 'bat', 'cmd', 'batch']);
+
+/**
+ * The paths in a code box. Bare names stay text; source code links absolute paths
+ * only, plain output and commands (no language given) relative ones too.
+ */
+export function splitCodePaths(code: string, language = ''): PathSegment[] {
+  const plain = PLAIN_CODE.has(language.toLowerCase());
+  return split(code, CODE_PATH, path => hasSeparator(path) && (plain || /^(?:[A-Za-z]:[\\/]|\/|~[\\/])/.test(path)) && accept(path));
+}
+
+function split(text: string, pattern: RegExp, accepts: (path: string) => boolean): PathSegment[] {
   const out: PathSegment[] = [];
   let last = 0;
-  for (const match of text.matchAll(PATH)) {
+  for (const match of text.matchAll(pattern)) {
     const [whole, path, suffix] = match;
     // A URL's path ("https://x.com/a.md") is not a host file.
     const before = text.slice(Math.max(0, match.index! - 12), match.index!);
-    if (!accept(path) || /[a-z][a-z0-9+.-]*:\/*[^\s]*$/i.test(before)) continue;
+    if (!accepts(path) || /[a-z][a-z0-9+.-]*:\/*[^\s]*$/i.test(before)) continue;
     if (match.index! > last) out.push(text.slice(last, match.index!));
     out.push({ text: whole, path, line: lineOf(suffix) });
     last = match.index! + whole.length;

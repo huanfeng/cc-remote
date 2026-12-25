@@ -59,7 +59,7 @@ export const hostInfo: HostInfo = {
   name: 'Demo 工作站',
   color: '#3b82f6',
   icon: 'laptop',
-  features: ['sendId', 'mentions', 'codex', 'codexSteer', 'queueControls', 'archive', 'session-rename', 'session-pin', 'message-search', 'session-fork', 'project-files', 'host-files', 'project-text-edit', 'project-file-search', 'project-git', 'codex-terminal', 'codex-terminal-managed', 'host-directories', 'host-text-edit', 'host-mkdir', 'voice-input', 'engine-visibility'],
+  features: ['sendId', 'mentions', 'codex', 'codexSteer', 'queueControls', 'archive', 'session-rename', 'session-pin', 'message-search', 'session-fork', 'project-files', 'host-files', 'project-text-edit', 'project-file-search', 'project-git', 'codex-terminal', 'codex-terminal-managed', 'host-directories', 'host-text-edit', 'host-file-download', 'host-mkdir', 'voice-input', 'engine-visibility'],
 };
 
 // ---------- s1: Claude managed, running, tool groups + subagent + queue ----------
@@ -217,7 +217,8 @@ const s5 = new Script(60 * 26)
     '- PTY 只有一个尺寸，所以"最后一个调整的前端胜出"，网页在被他端调整后转为跟随模式。\n' +
     '- 关闭码 4001 表示 Claude Code 已退出，此时不再自动重连，避免反复拉起进程。\n' +
     '`─────────────────────────────────────────────────`\n\n' +
-    '```ts\nconst ws = new WebSocket(`${base}/api/terminals/${id}/stream?ticket=${ticket}`);\nws.binaryType = \'arraybuffer\';\n```',
+    '```ts\nconst ws = new WebSocket(`${base}/api/terminals/${id}/stream?ticket=${ticket}`);\nws.binaryType = \'arraybuffer\';\n```\n\n' +
+    '构建产物：\n\n```\n/home/me/输出/app-release.apk\ndist/web.zip\n```\n\n```bash\nadb install /home/me/out/app-debug.apk\n```',
   )
   .recap('你离开期间：终端架构文档已完成并提交到 docs/terminal.md，README 增加了链接。');
 

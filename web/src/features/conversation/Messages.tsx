@@ -10,7 +10,7 @@ import { usePrefs } from '@/lib/prefs';
 import { cn } from '@/components/lib/utils';
 import { t } from '@/lib/i18n';
 import { AttachmentImageDialog } from '@/features/files/AttachmentImageDialog';
-import { Markdown } from '@/features/markdown/Markdown';
+import { Markdown, OutputText } from '@/features/markdown/Markdown';
 import { slashCommand } from './fold';
 import { useConversation } from './context';
 import { MessageActions } from './MessageActions';
@@ -95,7 +95,7 @@ function CommandCard({ event, name, args, mobile }: { event: TranscriptEvent; na
         ? <p className="mt-1 text-ui-base text-foreground-subtle">{t('Clear the goal', '清除目标')}</p>
         : args && <Markdown text={args} className="mt-1 [&_.cc-code]:my-2" />}
       {outputs.map((output, i) => (
-        <pre key={i} className="mt-1.5 max-h-48 overflow-auto rounded-md bg-background/60 px-2 py-1 font-mono text-ui-xs whitespace-pre-wrap break-words text-foreground-subtle">{output}</pre>
+        <pre key={i} className="mt-1.5 max-h-48 overflow-auto rounded-md bg-background/60 px-2 py-1 font-mono text-ui-xs whitespace-pre-wrap break-words text-foreground-subtle"><OutputText text={output} /></pre>
       ))}
       {goal && <GoalStateFor seq={event.seq} />}
       {name.toLowerCase() === 'compact' && <CompactState event={event} />}
@@ -143,7 +143,7 @@ export function CommandOutput({ event }: { event: TranscriptEvent }) {
   return (
     <div className="flex min-w-0 flex-col items-start gap-1 px-1.5">
       {name && <CommandChip name={name} />}
-      <pre className="max-w-full overflow-auto rounded-md bg-surface px-2 py-1 font-mono text-ui-xs whitespace-pre-wrap break-words text-foreground-subtle">{event.text}</pre>
+      <pre className="max-w-full overflow-auto rounded-md bg-surface px-2 py-1 font-mono text-ui-xs whitespace-pre-wrap break-words text-foreground-subtle"><OutputText text={event.text ?? ''} /></pre>
     </div>
   );
 }

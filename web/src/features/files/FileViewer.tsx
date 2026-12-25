@@ -18,6 +18,7 @@ import { apiBase } from '@/lib/hosts';
 import { canUseLocalPaths, isAbsoluteLocalPath, openLocalPath } from '@/platform/pathActions';
 import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/components/lib/utils';
+import { downloadFile, saveUrl } from './download';
 import { basename, dirname, projectRelativeFile, type FileRef } from '@/domain/filePaths';
 import { useIsMobile } from '@/lib/hooks';
 import { MOBILE } from '@/platform/runtime';
@@ -141,6 +142,7 @@ export function FilePane({ sessionId, entry, mobile, initialSource, onBack, onOp
 
   const cwd = useApp(state => state.sessions.find(session => session.id === sessionId)?.cwd) ?? '';
   const canEditText = useApp(state => hasFeature(state.info, 'project-text-edit'));
+  const canLink = useApp(state => entry.scope !== 'host' || hasFeature(state.info, 'host-file-download'));
   const canEditHostText = useApp(state => hasFeature(state.info, 'host-text-edit'));
   const [editing, setEditing] = useState<{ path: string; scope: 'project' | 'host' }>();
   const file = loaded?.file;
@@ -160,7 +162,6 @@ export function FilePane({ sessionId, entry, mobile, initialSource, onBack, onOp
   const iconClass = mobile ? 'size-9' : undefined;
   // The file in hand downloads at once; one sent without content (too large, or a binary) through a host link.
   const [saving, setSaving] = useState(false);
-  const canDownload = !!file && (entry.scope !== 'host' || !!file.url || file.text !== undefined);
   const [confirmPath, setConfirmPath] = useState<string>();
   const [opening, setOpening] = useState(false);
   const canOpenFile = !!file && canUseLocalPaths(apiBase) && isAbsoluteLocalPath(file.path);
@@ -179,37 +180,36 @@ export function FilePane({ sessionId, entry, mobile, initialSource, onBack, onOp
   const download = useCallback(async () => {
     if (!file || saving) return;
     // The app's WebView cannot save a blob: it is fetched again as a ticket link and handed to the system browser.
-    const viaLink = MOBILE && entry.scope !== 'host';
-    if (!viaLink && (file.url || file.text !== undefined)) { save(file, name); return; }
-    if (entry.scope === 'host') {
-      if (MOBILE) toast(t('Saving host files is not supported in the app yet.', '应用内暂不支持保存宿主文件。'), { variant: 'warning' });
+    if (!MOBILE && (file.url || file.text !== undefined)) { save(file, name); return; }
+    if (!canLink) {
+      toast(t('Update the host to download this file.', '更新宿主后即可下载此文件。'), { variant: 'warning' });
       return;
     }
     setSaving(true);
     try {
-      const link = await backend.fileLink(sessionId, requested, entry.base, entry.scope);
-      saveUrl(link.url, link.name || name);
+      await downloadFile(backend, sessionId, requested, entry.base, entry.scope);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      toast(err instanceof Error ? err.message : String(err), { variant: 'warning' });
     } finally {
       setSaving(false);
     }
-  }, [file, saving, name, backend, sessionId, requested, entry.base, entry.scope]);
+  }, [file, saving, canLink, name, backend, sessionId, requested, entry.base, entry.scope]);
 
   // Links in a document resolve against its directory first, then the directories it was opened with.
   const openLink = useCallback((ref: FileRef, bases: string[]) => {
     if (entry.scope === 'project') {
-      const path = resolveProjectPath(entry.path, ref.path);
+      const path = projectRelativeFile(cwd, ref.path) ?? resolveProjectPath(entry.path, ref.path);
       if (path) onOpen({ path, line: ref.line, scope: 'project' });
+      else if (isAbsoluteLocalPath(ref.path)) onOpen({ path: ref.line ? `${ref.path}:${ref.line}` : ref.path });
       return;
     }
     const dirs = [...new Set([dirname(shownPath), ...bases, ...(entry.base ?? [])].filter(Boolean))];
     onOpen({ path: ref.line ? `${ref.path}:${ref.line}` : ref.path, base: dirs });
-  }, [shownPath, entry, onOpen]);
+  }, [shownPath, entry, cwd, onOpen]);
 
   const fileActions = <div className="flex flex-wrap justify-center gap-2">
     {canOpenFile && <Button size="lg" onClick={() => setConfirmPath(shownPath)}><ExternalLink />{t('Open on this computer', '在本机打开')}</Button>}
-    {canDownload && <DownloadButton saving={saving} onClick={() => void download()} />}
+    {file && <DownloadButton saving={saving} onClick={() => void download()} />}
   </div>;
 
   let body: ReactNode;
@@ -304,7 +304,7 @@ export function FilePane({ sessionId, entry, mobile, initialSource, onBack, onOp
         <PathMenu path={shownPath} onOpenFile={canOpenFile ? () => setConfirmPath(shownPath) : undefined} />
         {onReference && file && <ViewerIconButton label={t('Reference file path in chat', '引用文件路径到对话')} className={iconClass}
           onClick={() => onReference({ path: referencePath })}><MessageSquarePlus aria-hidden /></ViewerIconButton>}
-        {canDownload && <ViewerIconButton label={t('Download', '下载')} className={iconClass} disabled={saving} onClick={() => void download()}>{saving ? <Spinner /> : <Download />}</ViewerIconButton>}
+        {file && <ViewerIconButton label={t('Download', '下载')} className={iconClass} disabled={saving} onClick={() => void download()}>{saving ? <Spinner /> : <Download />}</ViewerIconButton>}
         {onDock && <>
           <ViewerIconButton label={t('Move to the file panel', '移到文件栏')} className={iconClass} onClick={() => {
             const loadedEntry = shownPath === requested ? entry : { path: line ? `${shownPath}:${line}` : shownPath };
@@ -357,13 +357,6 @@ function save(file: FileContent, name: string) {
   if (!url) return;
   saveUrl(url, name);
   if (made) window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
-}
-
-/** Lets the browser save a URL as a download. */
-function saveUrl(url: string, name: string) {
-  const a = document.createElement('a');
-  a.href = url; a.download = name; a.rel = 'noopener';
-  document.body.append(a); a.click(); a.remove();
 }
 
 function DownloadButton({ saving, onClick }: { saving: boolean; onClick: () => void }) {

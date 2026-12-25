@@ -75,7 +75,9 @@ function LinkContextItems({ anchor, link, quote, referenceFile }: Omit<MenuTarge
       <ContextMenuItem onSelect={() => anchor.click()}><FolderOpen />{t('Open file', '打开文件')}</ContextMenuItem>
       {sessionId && <ContextMenuItem onSelect={() => {
         let base: string[] | undefined;
-        try { base = anchor.dataset.ccFileBases ? JSON.parse(anchor.dataset.ccFileBases) as string[] : undefined; } catch { /* no bases */ }
+        // A highlighted code block carries them on its box.
+        const bases = anchor.closest<HTMLElement>('[data-cc-file-bases]')?.dataset.ccFileBases;
+        try { base = bases ? JSON.parse(bases) as string[] : undefined; } catch { /* no bases */ }
         useApp.getState().open({ type: 'file', sessionId, path, locate: true, ...(base?.length ? { base } : {}) });
       }}><FileSearch />{t('Find file…', '查找文件…')}</ContextMenuItem>}
       <ContextMenuItem onSelect={() => copy(path)}><Copy />{t('Copy file path', '复制文件路径')}</ContextMenuItem>

@@ -7,6 +7,7 @@ import { useBackend } from '@/backend/backend';
 import type { ToolCall } from '@/domain/toolGroups';
 import { mergeEvents, useTranscripts } from '@/store/transcripts';
 import { cn } from '@/components/lib/utils';
+import { OutputText } from '@/features/markdown/Markdown';
 import { t } from '@/lib/i18n';
 import { clipOutput, editDiff, type DiffLine } from '../fold';
 import { useConversation } from '../context';
@@ -26,7 +27,7 @@ export function OutputBlock({ text, error, className }: { text: string; error?: 
     <div className={className}>
       <pre className={cn(MONO, 'max-h-96 overflow-auto rounded-lg border border-border/60 bg-surface px-2.5 py-2 whitespace-pre-wrap break-words',
         error ? 'text-destructive' : 'text-foreground-subtle')}>
-        {shown || <span className="text-foreground-subtlest">{t('(no output)', '（无输出）')}</span>}
+        {shown ? <OutputText text={shown} /> : <span className="text-foreground-subtlest">{t('(no output)', '（无输出）')}</span>}
       </pre>
       {clip.clipped && (
         <button type="button" onClick={() => setAll(!all)} className="mt-1 inline-flex items-center gap-1 rounded-md px-1 text-ui-sm text-foreground-subtle hover:text-foreground">
@@ -107,7 +108,7 @@ function InputView({ call }: { call: ToolCall }) {
   if (typeof input.command === 'string') {
     return (
       <pre className={cn(MONO, 'overflow-x-auto rounded-lg border border-border/60 bg-surface px-2.5 py-2 whitespace-pre-wrap break-all text-foreground')}>
-        <span className="select-none text-foreground-subtlest">$ </span>{input.command}
+        <span className="select-none text-foreground-subtlest">$ </span><OutputText text={input.command} />
       </pre>
     );
   }

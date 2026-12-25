@@ -10,19 +10,19 @@
 //
 // Extensions over plain GFM:
 // - file paths in text and inline code become links that open the file viewer
-//   (domain/filePaths; only inside a <MarkdownFiles> provider, else plain text);
+//   (domain/filePaths; only inside a <MarkdownFiles> provider, else plain text), as do paths in code blocks;
 // - "★ Insight" boxes (normalizeClaudeMarkdown → fenced INSIGHT_LANG) render as a card;
 // - code blocks get a language label and copy button, highlighted by our own
 //   shiki pass (highlight.ts), not streamdown's code plugin;
 // - tables scroll horizontally; single newlines are line breaks (Claude writes for a terminal);
 // - CJK text ends bare URLs (domain/autolinks).
-import { createContext, memo, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, memo, useContext, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { defaultRehypePlugins, defaultRemarkPlugins, defaultUrlTransform, Streamdown, type Components } from 'streamdown';
 import { cjk } from '@streamdown/cjk';
 import { CheckIcon, CopyIcon, ExternalLinkIcon, LinkIcon, ServerIcon, ShieldCheckIcon, SparklesIcon } from 'lucide-react';
 import { cn } from '@/components/lib/utils';
 import { normalizeClaudeMarkdown, INSIGHT_LANG } from '@/domain/markdownPreprocess';
-import { absoluteDirs, fileHref, FILE_SCHEME, headingSlug, parseFileHref, rehypeHostImages, relativeTarget, remarkFilePaths, type FileRef } from '@/domain/filePaths';
+import { absoluteDirs, fileHref, FILE_SCHEME, headingSlug, parseFileHref, rehypeHostImages, relativeTarget, remarkFilePaths, splitCodePaths, type FileRef } from '@/domain/filePaths';
 import { remarkCjkAutolinks } from '@/domain/autolinks';
 import { copyText } from '@/domain/clipboard';
 import { desktopSessionHash, isSessionHash } from '@/domain/conversationLinks';
@@ -33,7 +33,7 @@ import { useIsMobile } from '@/lib/hooks';
 import { isLoopbackHost, isNetworkLocalHost } from '@/domain/hostLinks';
 import { toast } from '@/components/ui/toast';
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '@/components/ui/context-menu';
-import { useHighlight } from './highlight';
+import { FILE_LINK_CLASS, HIGHLIGHT_MAX, useHighlight } from './highlight';
 import { HostImage } from './images';
 import './markdown.css';
 
@@ -112,13 +112,26 @@ export function FileLink({ file, children, className }: { file: FileRef; childre
       data-cc-file-path={file.path}
       data-cc-file-line={file.line}
       data-cc-file-bases={bases.length ? JSON.stringify(bases) : undefined}
-      className={cn('cursor-pointer text-icon-blue underline decoration-icon-blue/30 underline-offset-2 hover:decoration-icon-blue', className)}
+      className={cn(FILE_LINK_CLASS, className)}
       title={t(`Open ${label}`, `打开 ${label}`)}
       onClick={e => { e.preventDefault(); open(file, bases); }}
     >
       {children}
     </a>
   );
+}
+
+/** Text of a code box (a block without highlighting, a command, its output) with its file paths as links. */
+export function CodeText({ text, language }: { text: string; language?: string }) {
+  const open = useContext(MarkdownFiles);
+  const parts = useMemo(() => open && text.length <= HIGHLIGHT_MAX ? splitCodePaths(text, language) : [text], [open, text, language]);
+  return <>{parts.map((part, i) => typeof part === 'string' ? part : <FileLink key={i} file={part}>{part.text}</FileLink>)}</>;
+}
+
+/** CodeText outside Markdown: relative paths resolve against the absolute directories the text names. */
+export function OutputText({ text }: { text: string }) {
+  const bases = useMemo(() => absoluteDirs(text), [text]);
+  return <Bases.Provider value={bases}><CodeText text={text} /></Bases.Provider>;
 }
 
 // ---------- Plugins ----------
@@ -190,7 +203,15 @@ function CopyButton({ text, className }: { text: string; className?: string }) {
 
 export function CodeBlock({ code, language }: { code: string; language: string }) {
   const text = code.replace(/\n$/, '');
-  const html = useHighlight(text, language);
+  const open = useContext(MarkdownFiles);
+  const bases = useContext(Bases);
+  const html = useHighlight(text, language, !!open);
+  const openPath = (e: MouseEvent<HTMLElement>) => {
+    const link = e.target instanceof Element ? e.target.closest<HTMLElement>('a[data-cc-file-path]') : null;
+    if (!link) return;
+    e.preventDefault();
+    open?.({ path: link.dataset.ccFilePath!, line: Number(link.dataset.ccFileLine) || undefined }, bases);
+  };
   return (
     <div className="cc-code group/code my-3 overflow-hidden rounded-lg border border-border/60 bg-surface" data-language={language || undefined}>
       <div className="flex h-8 items-center justify-between border-b border-border/60 pr-1 pl-3">
@@ -198,8 +219,9 @@ export function CodeBlock({ code, language }: { code: string; language: string }
         <CopyButton text={text} />
       </div>
       {html !== undefined
-        ? <div className="overflow-x-auto px-3 py-2.5 font-mono text-[12.5px] leading-[1.6]" dangerouslySetInnerHTML={{ __html: html }} />
-        : <pre className="overflow-x-auto px-3 py-2.5 font-mono text-[12.5px] leading-[1.6] text-foreground"><code>{text}</code></pre>}
+        ? <div className="overflow-x-auto px-3 py-2.5 font-mono text-[12.5px] leading-[1.6]" onClick={openPath}
+          data-cc-file-bases={bases.length ? JSON.stringify(bases) : undefined} dangerouslySetInnerHTML={{ __html: html }} />
+        : <pre className="overflow-x-auto px-3 py-2.5 font-mono text-[12.5px] leading-[1.6] text-foreground"><code><CodeText text={text} language={language} /></code></pre>}
     </div>
   );
 }

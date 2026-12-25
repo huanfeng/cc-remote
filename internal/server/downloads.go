@@ -17,7 +17,7 @@ import (
 // good while a download runs, however slow, and for downloadIdle after the
 // last one ends, so a download the network broke resumes from where it was;
 // none starts after downloadMaxLife, so a leaked link cannot be kept alive.
-// Every request checks the file against the session's directories again.
+// Every request checks the file again, as its scope requires.
 
 const (
 	downloadTTL        = 5 * time.Minute
@@ -28,7 +28,7 @@ const (
 
 type downloadTicket struct {
 	session, path string
-	project       bool // path is relative to the project when true
+	scope         string // how path is opened (openScopedFile)
 	expires       time.Time
 	deadline      time.Time // zero: none (the terminal's stream tickets)
 	active        int       // downloads running on the ticket
@@ -109,8 +109,8 @@ func (d *downloadTickets) end(id string) {
 	d.m[id] = t
 }
 
-// fileLink is POST /api/sessions/{id}/file/link?path=…&base=…: a download
-// link for a file the viewer may open.
+// fileLink is POST /api/sessions/{id}/file/link?path=…&base=…&scope=…: a
+// download link for a file the viewer or the file browser may open.
 func (s *Server) fileLink(w http.ResponseWriter, r *http.Request) {
 	f, path, info, ok := s.requestedFile(w, r)
 	if !ok {
@@ -118,9 +118,9 @@ func (s *Server) fileLink(w http.ResponseWriter, r *http.Request) {
 	}
 	f.Close()
 	now := time.Now()
-	target := downloadTicket{session: r.PathValue("id"), path: path, expires: now.Add(downloadTTL), deadline: now.Add(downloadMaxLife)}
-	if r.URL.Query().Get("scope") == "project" {
-		target.project, target.path = true, r.URL.Query().Get("path")
+	target := downloadTicket{session: r.PathValue("id"), path: path, scope: r.URL.Query().Get("scope"), expires: now.Add(downloadTTL), deadline: now.Add(downloadMaxLife)}
+	if target.scope == scopeProject {
+		target.path = r.URL.Query().Get("path") // relative to the project
 	}
 	ticket := s.downloads.add(target)
 	respond(w, 200, map[string]any{"url": "/api/download/" + ticket, "name": filepath.Base(path), "size": info.Size()})
@@ -141,7 +141,7 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, s.lang(r).T("Session not found", "会话不存在"))
 		return
 	}
-	f, path, info, ok := s.openScopedFile(w, r, sess, t.path, nil, t.project)
+	f, path, info, ok := s.openScopedFile(w, r, sess, t.path, nil, t.scope)
 	if !ok {
 		return
 	}

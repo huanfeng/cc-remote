@@ -140,7 +140,7 @@ func (s *Server) listHostFolder(w http.ResponseWriter, r *http.Request, dir *os.
 	return listing, true
 }
 
-// External files use an authenticated preview endpoint, without download tickets.
+// hostFileContent previews a file outside the project; downloads go through fileLink with scope=host.
 func (s *Server) hostFileContent(w http.ResponseWriter, r *http.Request) {
 	f, path, info, ok := s.openHostBrowserPath(w, r, false)
 	if ok {

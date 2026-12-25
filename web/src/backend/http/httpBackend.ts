@@ -702,7 +702,7 @@ export class HttpBackend implements Backend {
     await this.client.raw(`${this.session(id)}/${directory}/text?${new URLSearchParams({ path, revision })}`, { method: 'PUT', textBody: text });
   }
 
-  private fileQuery(path: string, base?: string[], scope?: 'project') {
+  private fileQuery(path: string, base?: string[], scope?: FileScope) {
     const q = new URLSearchParams({ path });
     if (scope) q.set('scope', scope);
     else for (const b of base ?? []) q.append('base', b);
@@ -744,7 +744,7 @@ export class HttpBackend implements Backend {
     }
   }
 
-  async fileLink(id: string, path: string, base?: string[], scope?: 'project') {
+  async fileLink(id: string, path: string, base?: string[], scope?: FileScope) {
     const r = await this.call<{ url: string; name: string; size: number }>('POST', `${this.session(id)}/file/link?${this.fileQuery(path, base, scope)}`);
     // The ticket in the path is the credential: the browser downloads it without the token.
     return { ...r, url: this.client.url(r.url) };

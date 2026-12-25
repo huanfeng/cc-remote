@@ -83,10 +83,44 @@ func TestHostFileBrowser(t *testing.T) {
 		}
 	}
 
+	// Files outside the project download through a link, of any size, with the same path checks.
+	link := func(path, token string) (int, []byte) {
+		return request(t, ts, http.MethodPost, base+"/file/link?"+url.Values{"path": {path}, "scope": {"host"}}.Encode(), nil, token)
+	}
+	for path, size := range map[string]int64{text: int64(len("outside the project")), large: maxViewBytes + 1} {
+		code, body := link(path, testToken)
+		var got struct {
+			URL, Name string
+			Size      int64
+		}
+		if code != http.StatusOK || json.Unmarshal(body, &got) != nil || got.Name != filepath.Base(path) || got.Size != size {
+			t.Fatalf("link %q: %d %s", path, code, body)
+		}
+		if code, body = request(t, ts, http.MethodGet, got.URL, nil, ""); code != http.StatusOK || int64(len(body)) != size {
+			t.Fatalf("download %q: %d, %d bytes; want %d", path, code, len(body), size)
+		}
+	}
+	for _, tc := range []struct {
+		path, token string
+		status      int
+	}{
+		{text, "", http.StatusUnauthorized},
+		{"../elsewhere/large.txt", testToken, http.StatusBadRequest},
+		{"//server/share/a.txt", testToken, http.StatusBadRequest},
+		{outside, testToken, http.StatusNotFound},
+	} {
+		if code, body := link(tc.path, tc.token); code != tc.status {
+			t.Errorf("link %q: %d %s; want %d", tc.path, code, body, tc.status)
+		}
+	}
+
 	if err := os.Symlink(outside, filepath.Join(root, "link")); err == nil {
-		code, body := request(t, ts, http.MethodGet, content+pathQuery(filepath.Join(root, "link", filepath.Base(text))), nil, testToken)
-		if code != http.StatusNotFound {
+		through := filepath.Join(root, "link", filepath.Base(text))
+		if code, body := request(t, ts, http.MethodGet, content+pathQuery(through), nil, testToken); code != http.StatusNotFound {
 			t.Errorf("preview through a symlink: %d %s", code, body)
+		}
+		if code, body := link(through, testToken); code != http.StatusNotFound {
+			t.Errorf("link through a symlink: %d %s", code, body)
 		}
 	}
 }

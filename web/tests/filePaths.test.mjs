@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { absoluteDirs, dirname, fileKind, headingSlug, hostDirectoryCrumbs, hostDirectoryParent, languageOf, parseFileHref, pathInCode, rehypeHostImages, relativeTarget, remarkFilePaths, splitPaths } from '../src/domain/filePaths.ts';
+import { absoluteDirs, dirname, fileKind, headingSlug, hostDirectoryCrumbs, hostDirectoryParent, languageOf, parseFileHref, pathInCode, rehypeHostImages, relativeTarget, remarkFilePaths, splitCodePaths, splitPaths } from '../src/domain/filePaths.ts';
 
 const paths = text => splitPaths(text).filter(item => typeof item !== 'string').map(item => item.line ? `${item.path}@${item.line}` : item.path);
 
@@ -15,6 +15,19 @@ test('things that are not files stay text', () => {
   assert.deepEqual(paths('Node.js, example.com, v0.10.0, e.g. and/or 1.5/2.0 and https://x.com/a/b.md'), []);
   const segments = splitPaths('a docs/x.md b');
   assert.equal(segments.map(item => typeof item === 'string' ? item : item.text).join(''), 'a docs/x.md b');
+});
+
+test('paths in code boxes', () => {
+  const code = (text, language) => {
+    const parts = splitCodePaths(text, language);
+    assert.equal(parts.map(item => typeof item === 'string' ? item : item.text).join(''), text);
+    return parts.filter(item => typeof item !== 'string').map(item => item.line ? `${item.path}@${item.line}` : item.path);
+  };
+  assert.deepEqual(code('/home/me/工作/输出.apk\nC:\\构建\\app.exe'), ['/home/me/工作/输出.apk', 'C:\\构建\\app.exe']);
+  assert.deepEqual(code('产物：/home/me/app/a.zip，大小 3 MB\nout="dist/b.tar.gz"'), ['/home/me/app/a.zip', 'dist/b.tar.gz']);
+  assert.deepEqual(code('adb install ./out/app.apk && cat README.md', 'bash'), ['./out/app.apk']);
+  assert.deepEqual(code("import x from './x.ts'; open('/home/me/a.go:3')", 'ts'), ['/home/me/a.go@3']);
+  assert.deepEqual(code('curl https://x.com/a/b.zip\n//cdn/x.js \\\\host\\share\\a.md'), []);
 });
 
 test('inline code holding a path', () => {
@@ -90,7 +103,7 @@ test('host breadcrumbs retain clickable absolute paths on POSIX and Windows', ()
 test('long runs of path characters are scanned in linear time', () => {
   for (const text of ['é.'.repeat(20000), 'éa/'.repeat(20000), 'é'.repeat(20000), 'a.'.repeat(20000)]) {
     const start = performance.now();
-    splitPaths(text); absoluteDirs(text);
+    splitPaths(text); splitCodePaths(text); absoluteDirs(text);
     assert.ok(performance.now() - start < 200, `${text.slice(0, 6)}… took ${Math.round(performance.now() - start)} ms`);
   }
 });

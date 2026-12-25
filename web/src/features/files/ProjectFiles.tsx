@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUp, ChevronRight, FileText, Folder, FolderOpen, HardDrive, RefreshCw, Search } from 'lucide-react';
+import { ArrowUp, ChevronRight, Download, FileText, Folder, FolderOpen, HardDrive, RefreshCw, Search } from 'lucide-react';
 import { cn } from '@/components/lib/utils';
 import { useBackend } from '@/backend/backend';
 import type { FileScope, HostFileListing, ProjectFileListing } from '@/backend/types';
@@ -7,7 +7,10 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { basename, hostDirectoryCrumbs, hostDirectoryParent } from '@/domain/filePaths';
+import { toast } from '@/components/ui/toast';
+import { hasFeature, useApp } from '@/store/app';
 import { t } from '@/lib/i18n';
+import { downloadFile } from './download';
 import { ViewerIconButton } from './ViewerIconButton';
 
 type DirectoryRequest = { path: string };
@@ -25,6 +28,19 @@ export function ProjectFiles({ sessionId, cwd, mobile, canBrowseHost, onOpen, on
   const [result, setResult] = useState<DirectoryResult>();
   const browsingHost = canBrowseHost && hostRequest !== undefined;
   const request = browsingHost ? hostRequest : projectRequest;
+  const canDownloadHost = useApp(state => hasFeature(state.info, 'host-file-download'));
+  const [saving, setSaving] = useState<string>();
+  const download = async (path: string) => {
+    if (saving) return;
+    setSaving(path);
+    try {
+      await downloadFile(backend, sessionId, path, undefined, browsingHost ? 'host' : 'project');
+    } catch (error) {
+      toast(error instanceof Error ? error.message : String(error), { variant: 'warning' });
+    } finally {
+      setSaving(undefined);
+    }
+  };
   const breadcrumbs = useRef<HTMLElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const current = result?.request === request ? result : undefined;
@@ -171,13 +187,19 @@ export function ProjectFiles({ sessionId, cwd, mobile, canBrowseHost, onOpen, on
                   const directory = entry.kind === 'directory';
                   const Icon = directory ? Folder : FileText;
                   return (
-                    <li key={entry.path}>
+                    <li key={entry.path} className="group/file flex items-center rounded-md hover:bg-surface-hover">
                       <button type="button" title={entry.path} onClick={() => directory ? navigate(entry.path) : onOpen(entry.path, browsingHost ? 'host' : 'project')}
-                        className="flex min-h-8 w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-ui-sm hover:bg-surface-hover focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring">
+                        className={cn('flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left text-ui-sm focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring', mobile ? 'min-h-10' : 'min-h-8')}>
                         <Icon className="size-4 shrink-0 text-foreground-subtle" aria-hidden />
                         <span className="min-w-0 flex-1 truncate">{entry.name}</span>
                         {directory && <ChevronRight className="size-3.5 shrink-0 text-foreground-subtle" aria-hidden />}
                       </button>
+                      {!directory && (!browsingHost || canDownloadHost) && (
+                        <ViewerIconButton label={t(`Download ${entry.name}`, `下载 ${entry.name}`)} disabled={saving !== undefined} onClick={() => void download(entry.path)}
+                          className={mobile ? 'size-10 shrink-0' : 'shrink-0 opacity-0 group-hover/file:opacity-100 focus-visible:opacity-100'}>
+                          {saving === entry.path ? <Spinner aria-hidden /> : <Download aria-hidden />}
+                        </ViewerIconButton>
+                      )}
                     </li>
                   );
                 })}
