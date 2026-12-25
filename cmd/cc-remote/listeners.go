@@ -1,11 +1,12 @@
 package main
 
 import (
-	"errors"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -14,21 +15,25 @@ import (
 	"cc-remote/internal/listen"
 )
 
-// errListenRestart reports a listen change that only a restart can apply:
-// it drops the address the attach command and local tools use.
-var errListenRestart = errors.New("listen change needs a restart")
-
 // listenerSet serves the public listeners of one http.Server and lets a
 // reload ("service config --listen") change them while the host runs.
 type listenerSet struct {
 	srv  *http.Server
 	errs chan<- error
-	// keep is the address the attach command points at; a reload must keep it.
+	// keep is the loopback address the attach command points at. A reload that
+	// leaves it out keeps it bound until the host restarts.
 	keep string
+	// changed is told the bound addresses whenever they change.
+	changed func([]string)
 
 	mu     sync.Mutex
 	order  []string                  // resolved addresses, in configured order
 	active map[string]*trackListener // by resolved address
+	// missing are configured addresses this machine does not have right now (a
+	// VPN that is down); retry binds them once they appear.
+	missing    []string
+	srvStarted bool
+	closed     bool // while serving: bind nothing more
 }
 
 func newListenerSet(srv *http.Server, errs chan<- error) *listenerSet {
@@ -37,11 +42,95 @@ func newListenerSet(srv *http.Server, errs chan<- error) *listenerSet {
 
 // listen binds addr without serving it yet.
 func listenOn(addr string) (*trackListener, error) {
-	l, err := net.Listen("tcp", addr)
+	l, err := listen.Listen(addr)
 	if err != nil {
 		return nil, i18n.Errorf("listen on %s: %w", "监听 %s 失败：%w", addr, err)
 	}
 	return &trackListener{Listener: l, conns: &connSet{conns: map[*trackConn]struct{}{}}}, nil
+}
+
+// bindAll binds every address at the start, or none. One this machine does not
+// have yet is left to retry, as long as another address works.
+func (s *listenerSet) bindAll(addrs []string) error {
+	var absent error
+	var missing []string
+	for _, addr := range addrs {
+		l, err := listenOn(addr)
+		if listen.NotAvailable(err) && !listen.IsLoopback(addr) {
+			absent = err
+			missing = append(missing, addr)
+			continue
+		}
+		if err != nil {
+			s.reset()
+			return err
+		}
+		s.add(addr, l)
+	}
+	if len(s.bound()) == 0 {
+		return absent
+	}
+	s.mu.Lock()
+	s.missing = missing
+	s.mu.Unlock()
+	for _, addr := range missing {
+		log.Printf("WARNING: this machine does not have %s right now; listening there once it does", addr)
+	}
+	return nil
+}
+
+func (s *listenerSet) reset() {
+	s.closeAll()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.order, s.active = nil, map[string]*trackListener{}
+}
+
+// missingPoll is how often retry looks for missing addresses.
+var missingPoll = 10 * time.Second
+
+// retry binds missing addresses as they appear, until stop is closed.
+func (s *listenerSet) retry(stop <-chan struct{}) {
+	tick := time.NewTicker(missingPoll)
+	defer tick.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-tick.C:
+			s.bindMissing()
+		}
+	}
+}
+
+func (s *listenerSet) bindMissing() {
+	s.mu.Lock()
+	var opened []string
+	if !s.closed {
+		s.missing = slices.DeleteFunc(s.missing, func(addr string) bool {
+			l, err := listenOn(addr)
+			if err != nil {
+				return false
+			}
+			s.order = append(s.order, addr)
+			s.active[addr] = l
+			s.serveLocked(addr, l)
+			opened = append(opened, addr)
+			return true
+		})
+	}
+	s.mu.Unlock()
+	if len(opened) > 0 {
+		log.Printf("Now also listening at %s", strings.Join(opened, ", "))
+		warnExposure(opened)
+		s.notify()
+	}
+}
+
+func (s *listenerSet) notify() {
+	if s.changed != nil {
+		s.changed(s.bound())
+	}
 }
 
 // add records a bound listener; serve starts them.
@@ -55,6 +144,7 @@ func (s *listenerSet) add(addr string, l *trackListener) {
 func (s *listenerSet) serve() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.srvStarted = true
 	for _, addr := range s.order {
 		s.serveLocked(addr, s.active[addr])
 	}
@@ -95,8 +185,19 @@ func (s *listenerSet) bound() []string {
 	return out
 }
 
+// usesPort reports whether a bound address has port.
+func (s *listenerSet) usesPort(port int) bool {
+	return slices.ContainsFunc(s.bound(), func(addr string) bool {
+		_, p, _ := net.SplitHostPort(addr)
+		return p == strconv.Itoa(port)
+	})
+}
+
 // closeAll closes every listener (the server's Shutdown closes them too).
 func (s *listenerSet) closeAll() {
+	s.mu.Lock()
+	s.closed = s.srvStarted
+	s.mu.Unlock()
 	for _, l := range s.listeners() {
 		l.Close()
 	}
@@ -107,22 +208,61 @@ func (s *listenerSet) closeAll() {
 var connGrace = time.Second
 
 // conflicts reports whether a and b cannot be bound together: the same port
-// with a wildcard on either side.
+// with a wildcard on either side that includes the other.
 func conflicts(a, b string) bool {
-	ha, pa, errA := net.SplitHostPort(a)
-	hb, pb, errB := net.SplitHostPort(b)
-	return errA == nil && errB == nil && pa == pb && (listen.IsWildcard(ha) || listen.IsWildcard(hb))
+	return listen.Covers(a, b) || listen.Covers(b, a)
 }
 
-// apply makes the resolved addresses the bound set. A removed listener that
-// conflicts with a new address closes first; the others close, with their
-// connections, once every new address is bound. When a bind fails nothing
-// else changes and the conflicting listeners are bound again.
-func (s *listenerSet) apply(addrs []string) ([]string, error) {
+// keepsLocal reports whether addrs still include the keep address.
+func (s *listenerSet) keepsLocal(addrs []string) bool {
 	s.mu.Lock()
-	if s.keep != "" && !slices.Contains(addrs, s.keep) {
-		s.mu.Unlock()
-		return nil, errListenRestart
+	defer s.mu.Unlock()
+	return s.keepsLocalLocked(addrs)
+}
+
+func (s *listenerSet) keepsLocalLocked(addrs []string) bool {
+	return s.keep == "" || slices.ContainsFunc(addrs, func(a string) bool {
+		l := s.active[a]
+		return a == s.keep || listen.Covers(a, s.keep) || l != nil && l.Addr().String() == s.keep
+	})
+}
+
+// taken returns the first of the addresses another program answers at. Only
+// ports this host does not use yet are asked, or it would find itself.
+func (s *listenerSet) taken(addrs []string) string {
+	own := map[string]bool{}
+	for addr := range s.active {
+		_, port, _ := net.SplitHostPort(addr)
+		own[port] = true
+	}
+	found := make([]bool, len(addrs))
+	var wg sync.WaitGroup
+	for i, addr := range addrs {
+		if _, port, _ := net.SplitHostPort(addr); !own[port] {
+			wg.Go(func() { found[i] = listen.Answers(addr) })
+		}
+	}
+	wg.Wait()
+	if i := slices.Index(found, true); i >= 0 {
+		return addrs[i]
+	}
+	return ""
+}
+
+// apply makes the resolved addresses the bound set, plus keep. A removed
+// listener that conflicts with a new address closes first; the others close,
+// with their connections, once every new address is bound. When a bind fails
+// nothing else changes and the conflicting listeners are bound again.
+func (s *listenerSet) apply(addrs []string) ([]string, error) {
+	bound, err := s.change(addrs)
+	s.notify()
+	return bound, err
+}
+
+func (s *listenerSet) change(addrs []string) ([]string, error) {
+	s.mu.Lock()
+	if !s.keepsLocalLocked(addrs) {
+		addrs = append(slices.Clone(addrs), s.keep)
 	}
 	var removed, added []string
 	for _, addr := range s.order {
@@ -135,6 +275,10 @@ func (s *listenerSet) apply(addrs []string) ([]string, error) {
 			added = append(added, addr)
 		}
 	}
+	if addr := s.taken(added); addr != "" {
+		s.mu.Unlock()
+		return s.bound(), i18n.Errorf("%s is already in use by another program", "%s 已被其它程序占用", addr)
+	}
 	old := map[string]*trackListener{}
 	var cleared []string
 	for _, addr := range removed {
@@ -146,8 +290,14 @@ func (s *listenerSet) apply(addrs []string) ([]string, error) {
 	}
 	opened := map[string]*trackListener{}
 	var bindErr error
+	var missing []string
 	for _, addr := range added {
 		l, err := listenOn(addr)
+		// An address that was accepted before may be away for now.
+		if listen.NotAvailable(err) && slices.Contains(s.missing, addr) {
+			missing = append(missing, addr)
+			continue
+		}
 		if err != nil {
 			bindErr = err
 			break
@@ -187,6 +337,7 @@ func (s *listenerSet) apply(addrs []string) ([]string, error) {
 		s.active[addr] = l
 		s.serveLocked(addr, l)
 	}
+	s.missing = missing
 	s.order = slices.Compact(slices.Clone(addrs))
 	s.order = slices.DeleteFunc(s.order, func(a string) bool { return s.active[a] == nil })
 	s.mu.Unlock()

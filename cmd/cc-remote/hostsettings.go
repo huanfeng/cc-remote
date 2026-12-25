@@ -4,10 +4,13 @@ import (
 	"errors"
 	"flag"
 	"log"
+	"net"
 	"os"
 	"os/exec"
+	"strconv"
 
 	"cc-remote/internal/i18n"
+	"cc-remote/internal/listen"
 	"cc-remote/internal/server"
 	"cc-remote/internal/service"
 )
@@ -19,6 +22,7 @@ type savedSettings struct {
 	started *service.Config
 	// Project terminals were turned off by the host's own flag or environment.
 	shellLocked bool
+	ls          *listenerSet
 }
 
 func (s savedSettings) load() (*service.Config, error) {
@@ -38,6 +42,7 @@ func (s savedSettings) Load() (server.SavedHostSettings, error) {
 		Revision: c.Revision(), HasProxy: c.HasProxy(), AllowOrigins: c.AllowOrigins, EnvNames: c.OtherEnvNames(),
 		Language: c.Language, ProjectShell: !c.DisableProjectShell && !s.shellLocked, ProjectShellLocked: s.shellLocked,
 		Restart: restartSettings(s.started, c, i18n.Current()),
+		Listen:  listen.Split(c.Listen),
 	}
 	if saved.Language == "" {
 		saved.Language = "auto"
@@ -53,9 +58,35 @@ func (s savedSettings) Save(change server.HostSettingsChange) error {
 	if c.Revision() != change.Revision {
 		return server.ErrHostSettingsChanged
 	}
+	previous := *c
 	applyChange(c, change)
+	if change.Listen != nil {
+		// Bound before it is saved: a taken port changes nothing, neither the
+		// addresses in use nor what the next start reads.
+		if old := onlyPort(previous.Listen); !s.ls.usesPort(old) {
+			c.PreviousPort = previous.PreviousPort // the saved port never worked
+		}
+		addrs, _, err := resolveListen(c)
+		if err != nil {
+			return &server.ListenError{Err: err}
+		}
+		if _, err = s.ls.apply(addrs); err != nil {
+			return &server.ListenError{Err: err}
+		}
+	}
 	if err = service.SaveConfig(c); err != nil {
+		if change.Listen != nil {
+			if addrs, _, e := resolveListen(&previous); e == nil {
+				_, e = s.ls.apply(addrs)
+				if e != nil {
+					log.Printf("restore the listen addresses: %v", e)
+				}
+			}
+		}
 		return err
+	}
+	if change.Listen != nil {
+		warnExposure(s.ls.bound())
 	}
 	// The host reads service.json when it starts, so a stale definition only matters to its first moments.
 	if err = service.UpdateDefinition(c); err != nil {
@@ -86,9 +117,31 @@ func applyChange(c *service.Config, change server.HostSettingsChange) {
 	if change.ProjectShell != nil {
 		c.DisableProjectShell = !*change.ProjectShell
 	}
+	if change.Listen != nil {
+		if old := onlyPort(c.Listen); old != 0 && old != onlyPort(*change.Listen) {
+			c.PreviousPort = old
+		}
+		c.Listen = *change.Listen
+		// The page asked for confirmation of a wildcard; narrowing withdraws it.
+		c.AllowInsecureRemote = len(listen.Insecure(c.Listen)) > 0
+	}
 	if change.Env != nil {
 		c.EditEnv(change.Env.Set, change.Env.Remove)
 	}
+}
+
+// onlyPort is the port all the specs share, 0 when they differ.
+func onlyPort(specs []string) int {
+	port := ""
+	for _, spec := range listen.Split(specs) {
+		_, p, err := net.SplitHostPort(spec)
+		if err != nil || port != "" && p != port {
+			return 0
+		}
+		port = p
+	}
+	n, _ := strconv.Atoi(port)
+	return n
 }
 
 // hostFacts describes how the host was started, for display only.

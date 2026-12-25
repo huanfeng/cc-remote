@@ -131,6 +131,13 @@ type ReloadResult struct {
 	AllowOrigins []string `json:"allowOrigins"`
 }
 
+// SetListen records the addresses bound now.
+func (s *Server) SetListen(bound []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.listen = strings.Join(bound, ",")
+}
+
 // reload is POST /api/admin/reload: "service config" saved new settings and
 // the host applies what it can without interrupting any session.
 func (s *Server) reload(w http.ResponseWriter, r *http.Request) {
@@ -145,9 +152,7 @@ func (s *Server) reload(w http.ResponseWriter, r *http.Request) {
 	s.reloadMu.Lock()
 	res, err := s.cfg.Reload()
 	if len(res.Listen) > 0 {
-		s.mu.Lock()
-		s.listen = strings.Join(res.Listen, ",")
-		s.mu.Unlock()
+		s.SetListen(res.Listen)
 	}
 	if err == nil && res.AllowOrigins != nil && !slices.Equal(res.AllowOrigins, s.allowOrigins()) {
 		s.SetAllowOrigins(res.AllowOrigins)

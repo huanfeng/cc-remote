@@ -5,7 +5,6 @@ import (
 	"net"
 	"strconv"
 	"syscall"
-	"time"
 
 	"cc-remote/internal/i18n"
 	"cc-remote/internal/listen"
@@ -22,18 +21,10 @@ const (
 // dials first: some systems allow binding 127.0.0.1 while another process holds
 // 0.0.0.0 on the same port. Tests replace it.
 var portError = func(addr string) error {
-	host, port, err := net.SplitHostPort(addr)
-	if err != nil {
-		return err
-	}
-	if listen.IsWildcard(host) {
-		host = "127.0.0.1"
-	}
-	if c, err := net.DialTimeout("tcp", net.JoinHostPort(host, port), 500*time.Millisecond); err == nil {
-		c.Close()
+	if listen.Answers(addr) {
 		return syscall.EADDRINUSE
 	}
-	l, err := net.Listen("tcp", addr)
+	l, err := listen.Listen(addr)
 	if err != nil {
 		return err
 	}

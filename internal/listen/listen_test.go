@@ -38,6 +38,45 @@ func TestResolveWildcardWins(t *testing.T) {
 	}
 }
 
+// 0.0.0.0 is IPv4 only, so IPv6 addresses stay next to it; :: includes all.
+func TestResolveWildcardFamilies(t *testing.T) {
+	for _, c := range []struct{ specs, want []string }{
+		{[]string{"0.0.0.0:1", "[fd00::5]:1", "10.0.0.5:1"}, []string{"0.0.0.0:1", "[fd00::5]:1"}},
+		{[]string{"0.0.0.0:1", "[::]:1", "[fd00::5]:1", "127.0.0.1:1"}, []string{"[::]:1"}},
+	} {
+		if got, added, err := Resolve(c.specs, fakeLAN); err != nil || added != "" || !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%v: %v %q %v", c.specs, got, added, err)
+		}
+	}
+}
+
+func TestListenFamilies(t *testing.T) {
+	probe, err := net.Listen("tcp6", "[::1]:0")
+	if err != nil {
+		t.Skip("no IPv6 here")
+	}
+	probe.Close()
+	for host, v6 := range map[string]bool{"0.0.0.0": false, "::": true} {
+		l, err := Listen(net.JoinHostPort(host, "0"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, port, _ := net.SplitHostPort(l.Addr().String())
+		if !Answers("127.0.0.1:"+port) || Answers("[::1]:"+port) != v6 {
+			t.Errorf("%s: IPv4 %t, IPv6 %t", host, Answers("127.0.0.1:"+port), Answers("[::1]:"+port))
+		}
+		l.Close()
+	}
+}
+
+func TestKind(t *testing.T) {
+	for ip, want := range map[string]string{"192.168.1.5": "lan", "fd00::5": "lan", "100.64.0.7": "vpn", "100.128.0.1": "public", "203.0.113.5": "public", "2001:db8::5": "public"} {
+		if got := Kind(net.ParseIP(ip)); got != want {
+			t.Errorf("%s: %s", ip, got)
+		}
+	}
+}
+
 func TestResolveErrors(t *testing.T) {
 	if _, _, err := Resolve([]string{"127.0.0.1"}, fakeLAN); err == nil {
 		t.Fatal("missing port accepted")

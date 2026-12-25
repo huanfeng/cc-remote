@@ -286,7 +286,7 @@ func applySettings(cfg *Config, set map[string]bool, listenVals []string, claude
 		if err := validateListen(vals); err != nil {
 			return err
 		}
-		cfg.Listen = vals
+		cfg.Listen, cfg.PreviousPort = vals, 0
 	}
 	if bad := listen.Insecure(cfg.Listen); len(bad) > 0 && !cfg.AllowInsecureRemote {
 		return i18n.Errorf("%s binds every interface (plain HTTP, reachable beyond the LAN); use lan:PORT or a specific address, or pass --allow-insecure-remote if you really mean it", "%s 会监听所有网卡（明文 HTTP，局域网之外也可能访问到）；请改用 lan:PORT 或具体地址，确有需要时加 --allow-insecure-remote", strings.Join(bad, ", "))
@@ -475,7 +475,7 @@ func installCmd(args []string, version string) error {
 		if !*force && existing != nil && hostURL != "" {
 			fmt.Fprint(out, i18n.F("[dry-run] leave the host at %s running and ask it to restart once idle\n", "[dry-run] 不停止 %s 上的宿主，请求它空闲后重启\n", hostURL))
 		} else {
-			fmt.Fprint(out, i18n.F("[dry-run] stop any host answering at %s\n", "[dry-run] 停止在 %s 响应的宿主\n", strings.Join(listen.ProbeURLs(prev.Listen), ", ")))
+			fmt.Fprint(out, i18n.F("[dry-run] stop any host answering at %s\n", "[dry-run] 停止在 %s 响应的宿主\n", strings.Join(prev.ProbeURLs(), ", ")))
 		}
 	} else if deferred {
 		fmt.Fprint(out, i18n.F("Host running at %s; installing without stopping it (to restart now: --force)\n", "宿主正在 %s 运行；安装时不停止它（立即重启：--force）\n", hostURL))
@@ -925,7 +925,7 @@ func uninstallCmd(args []string) error {
 	if *dryRun {
 		fmt.Fprintln(out, dryRunNoChanges())
 		if cfg != nil {
-			fmt.Fprint(out, i18n.F("[dry-run] stop the host at %s\n", "[dry-run] 停止 %s 上的宿主\n", strings.Join(listen.ProbeURLs(cfg.Listen), ", ")))
+			fmt.Fprint(out, i18n.F("[dry-run] stop the host at %s\n", "[dry-run] 停止 %s 上的宿主\n", strings.Join(cfg.ProbeURLs(), ", ")))
 		}
 	} else if cfg != nil {
 		if err = stop(cfg, out); err != nil {

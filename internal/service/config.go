@@ -7,21 +7,27 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"cc-remote/internal/config"
 	"cc-remote/internal/i18n"
+	"cc-remote/internal/listen"
 )
 
 // Config is persisted as <dataDir>/service.json (and mirrored in InstallRoot
 // so commands find a non-default data directory).
 type Config struct {
-	Listen          []string `json:"listen"`
-	Claude          string   `json:"claude"`
-	ClaudeConfigDir string   `json:"claudeConfigDir,omitempty"`
-	Codex           string   `json:"codex,omitempty"`
-	CodexHome       string   `json:"codexHome,omitempty"`
+	Listen []string `json:"listen"`
+	// PreviousPort is the port before the web page last changed it. The host
+	// returns to it when another program holds the new one at a start.
+	PreviousPort    int    `json:"previousPort,omitempty"`
+	Claude          string `json:"claude"`
+	ClaudeConfigDir string `json:"claudeConfigDir,omitempty"`
+	Codex           string `json:"codex,omitempty"`
+	CodexHome       string `json:"codexHome,omitempty"`
 	// Language of the host's messages and web UI: "en", "zh" or empty (the system language).
 	Language string `json:"language,omitempty"`
 	// AllowInsecureRemote permits all:/0.0.0.0/:: binds (--allow-insecure-remote).
@@ -48,6 +54,26 @@ type Config struct {
 	LogFile      string    `json:"logFile"`
 	InstalledAt  time.Time `json:"installedAt"`
 	Version      string    `json:"version"`
+}
+
+// FallbackListen is Listen on PreviousPort, nil without one. Only the port
+// differs, so falling back never exposes more than the settings allow.
+func (c *Config) FallbackListen() []string {
+	if c.PreviousPort == 0 {
+		return nil
+	}
+	return listen.WithPort(c.Listen, strconv.Itoa(c.PreviousPort))
+}
+
+// ProbeURLs are the loopback URLs at which the host may answer.
+func (c *Config) ProbeURLs() []string {
+	urls := listen.ProbeURLs(c.Listen)
+	for _, u := range listen.ProbeURLs(c.FallbackListen()) {
+		if !slices.Contains(urls, u) {
+			urls = append(urls, u)
+		}
+	}
+	return urls
 }
 
 const configName = "service.json"

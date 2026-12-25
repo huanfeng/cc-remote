@@ -211,6 +211,42 @@ func conflict(err error) error {
 	return service.ExitError{Code: service.ExitConflict}
 }
 
+// bindStart binds the configured addresses, or the previous port when another
+// program holds the new one.
+func bindStart(ls *listenerSet, addrs []string, started *service.Config) error {
+	var err error
+	if started != nil && started.PreviousPort != 0 {
+		// Windows binds 127.0.0.1 even while another program holds 0.0.0.0.
+		if addr := ls.taken(addrs); addr != "" {
+			err = i18n.Errorf("listen on %s: %w", "监听 %s 失败：%w", addr, syscall.EADDRINUSE)
+		}
+	}
+	if err == nil {
+		err = ls.bindAll(addrs)
+	}
+	if !listen.AddrInUse(err) {
+		return err
+	}
+	if e := bindFallback(ls, started); e != nil {
+		return err
+	}
+	log.Printf("WARNING: %v; listening on the previous port %d instead. Free the port or choose another one", err, started.PreviousPort)
+	return nil
+}
+
+// bindFallback binds the addresses of started on the port it had before the web
+// page changed it, so a taken port does not leave the host unreachable.
+func bindFallback(ls *listenerSet, started *service.Config) error {
+	if started == nil || started.PreviousPort == 0 {
+		return errors.New("no previous port")
+	}
+	addrs, _, err := listen.Resolve(started.FallbackListen(), nil)
+	if err != nil {
+		return err
+	}
+	return ls.bindAll(addrs)
+}
+
 // warnExposure logs a prominent warning for every bind reachable from other
 // machines: the API is plain HTTP and the token grants code execution.
 func warnExposure(bound []string) {
@@ -439,15 +475,10 @@ func runHost(argv []string) error {
 	errs := make(chan error, 1)
 	ls := newListenerSet(public, errs)
 	defer ls.closeAll()
-	for _, addr := range addrs {
-		l, e := listenOn(addr)
-		if e != nil {
-			if listen.AddrInUse(e) {
-				return conflict(e)
-			}
-			return e
-		}
-		ls.add(addr, l)
+	if err = bindStart(ls, addrs, started); listen.AddrInUse(err) {
+		return conflict(err)
+	} else if err != nil {
+		return err
 	}
 	// The public bind may be a LAN-only IP. A separate loopback listener keeps
 	// process-local hooks available without exposing run credentials remotely.
@@ -459,22 +490,22 @@ func runHost(argv []string) error {
 	channelURL := "http://" + bridgeListener.Addr().String()
 	wildcardPort := 0
 	bound := ls.bound()
-	loopback, wildcard := false, ""
-	for i, l := range ls.listeners() {
+	loopback := false
+	for _, l := range ls.listeners() {
 		addr, ok := l.Addr().(*net.TCPAddr)
 		if !ok {
 			continue
 		}
 		if addr.IP.IsLoopback() && !loopback {
 			channelURL, loopback = "http://"+addr.String(), true
-			ls.keep = addrs[i]
+			ls.keep = addr.String()
 		} else if addr.IP.IsUnspecified() && wildcardPort == 0 {
-			wildcardPort, wildcard = addr.Port, addrs[i]
+			wildcardPort = addr.Port
 		}
 	}
 	if !loopback && wildcardPort != 0 {
 		channelURL = fmt.Sprintf("http://127.0.0.1:%d", wildcardPort)
-		ls.keep = wildcard
+		ls.keep = fmt.Sprintf("127.0.0.1:%d", wildcardPort)
 	}
 	quote := func(v string) string { return "'" + strings.ReplaceAll(v, "'", "'\"'\"'") + "'" }
 	prefix := ""
@@ -496,13 +527,15 @@ func runHost(argv []string) error {
 	}
 	var hostSettings server.HostSettingsStore
 	if *opts.serviceManager != "" && started != nil {
-		hostSettings = savedSettings{dataDir: absData, started: started, shellLocked: shellLocked}
+		hostSettings = savedSettings{dataDir: absData, started: started, shellLocked: shellLocked, ls: ls}
 	}
 	facts := hostFacts(fs, opts, started, absData, configDir, codexHome, projectShell)
 	app := server.New(st, server.Config{HostSettings: hostSettings, HostFacts: facts, DisableProjectShell: !projectShell, CCSwitchDBPath: *opts.ccSwitchDB, UploadDir: filepath.Join(absData, "uploads"), Token: token, ClaudeExecutable: claudeBin, TitleGenerator: claude.GenerateTitle, CodexExecutable: *opts.codexBin, AgyExecutable: *opts.agyBin, CodexConfigDir: codexHome, HostExecutable: hostExe, Cwd: cwd, ClaudeConfigDir: configDir, ClaudeConfigEnv: configEnv, Language: i18n.Current(), AllowOrigins: origins, BridgeURL: "http://" + bridgeListener.Addr().String() + "/api/bridge/request", AttachCommand: attachCommand, Assets: webui.Files(), DataDir: absData, Listen: strings.Join(bound, ","), Version: version, LogFile: *opts.logFile, StartedAt: time.Now(), Shutdown: stop, Restart: restart, Reload: reload})
 	public.Handler = app.Handler()
 	bridge := &http.Server{Handler: app.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
+	ls.changed = app.SetListen
 	ls.serve()
+	go ls.retry(ctx.Done())
 	go func() {
 		err := bridge.Serve(bridgeListener)
 		select {

@@ -9,7 +9,6 @@ import (
 	"cc-remote/internal/channel"
 	"cc-remote/internal/config"
 	"cc-remote/internal/i18n"
-	"cc-remote/internal/listen"
 	"cc-remote/internal/service"
 	"cc-remote/internal/statusline"
 	"cc-remote/internal/terminal"
@@ -143,7 +142,7 @@ func connectionDefaultsFor(command string, args []string) []string {
 	if dir == "" && cfg.DataDir != "" {
 		defaults = append(defaults, "--data-dir", cfg.DataDir)
 	}
-	if urls := listen.ProbeURLs(cfg.Listen); len(urls) > 0 {
+	if urls := cfg.ProbeURLs(); len(urls) > 0 {
 		defaults = append(defaults, "--host", urls[0])
 	}
 	if hasSubcommand(command) {

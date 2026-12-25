@@ -12,7 +12,6 @@ import (
 
 	"cc-remote/internal/hostauth"
 	"cc-remote/internal/i18n"
-	"cc-remote/internal/listen"
 )
 
 // errNotService is the answer of a host that runs without a service manager
@@ -56,7 +55,7 @@ func findHost(cfg *Config) (url string, answering bool) {
 	token := readToken(cfg.DataDir)
 	client := *httpClient
 	client.Timeout = time.Second
-	for _, u := range listen.ProbeURLs(cfg.Listen) {
+	for _, u := range cfg.ProbeURLs() {
 		err := hostauth.Verify(&client, u, token, cfg.DataDir)
 		if err == nil {
 			return u, true

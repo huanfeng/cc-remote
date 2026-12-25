@@ -41,6 +41,7 @@ type SavedHostSettings struct {
 	// ProjectShellLocked: turned off on the host itself, not changeable here.
 	ProjectShellLocked bool
 	Restart            []string // saved settings (by flag name) that wait for a restart
+	Listen             []string // listen specifications, as --listen takes them
 }
 
 // HostEnvChange edits the service variables by name.
@@ -57,13 +58,21 @@ type HostSettingsChange struct {
 	Language     *string
 	ProjectShell *bool
 	Env          *HostEnvChange
+	Listen       *[]string
 }
+
+// ListenError means the host could not listen as asked and changed nothing.
+type ListenError struct{ Err error }
+
+func (e *ListenError) Error() string { return e.Err.Error() }
+func (e *ListenError) Unwrap() error { return e.Err }
 
 // ErrHostSettingsChanged means service.json is not the revision the change was made on.
 var ErrHostSettingsChanged = errors.New("host settings changed")
 
 // HostSettingsStore is service.json; nil when the host is not run as a service.
-// Save applies a changed proxy to the process environment.
+// Save applies a changed proxy to the process environment, and binds changed
+// listen addresses before saving them.
 type HostSettingsStore interface {
 	Load() (SavedHostSettings, error)
 	Save(HostSettingsChange) error
@@ -92,6 +101,7 @@ type hostSettingsReply struct {
 	ProjectShell       bool             `json:"projectShell"`
 	ProjectShellLocked bool             `json:"projectShellLocked,omitempty"`
 	Restart            hostRestartReply `json:"restart"`
+	Listener           hostListenReply  `json:"listener"`
 }
 
 type hostRestartReply struct {
@@ -143,6 +153,7 @@ func (s *Server) hostSettingsLocked(l i18n.Lang) (hostSettingsReply, error) {
 	s.mu.Lock()
 	reply.Listen = strings.Split(s.listen, ",")
 	s.mu.Unlock()
+	reply.Listener = listenReply(reply.Listen, reply.Listen)
 	if s.cfg.HostSettings == nil {
 		reply.AllowOrigins = slices.DeleteFunc(slices.Clone(s.allowOrigins()), func(o string) bool { return slices.Contains(reply.EnvOrigins, o) })
 		if reply.AllowOrigins == nil {
@@ -155,6 +166,9 @@ func (s *Server) hostSettingsLocked(l i18n.Lang) (hostSettingsReply, error) {
 		return reply, err
 	}
 	reply.Editable, reply.Revision = true, saved.Revision
+	if len(saved.Listen) > 0 {
+		reply.Listener = listenReply(saved.Listen, reply.Listen)
+	}
 	if saved.HasProxy && current.Active() {
 		reply.Proxy.Source = "service"
 	}
@@ -196,6 +210,7 @@ func (s *Server) saveHostSettingsLocked(w http.ResponseWriter, r *http.Request, 
 		Language     *string            `json:"language"`
 		ProjectShell *bool              `json:"projectShell"`
 		Env          *HostEnvChange     `json:"env"`
+		Listen       *hostListenRequest `json:"listen"`
 	}
 	if !decode(w, r, &req) {
 		return false
@@ -219,6 +234,18 @@ func (s *Server) saveHostSettingsLocked(w http.ResponseWriter, r *http.Request, 
 			fail(w, 403, l.T("Project terminals are turned off on the host itself and can only be enabled there", "项目终端已在宿主机上关闭，只能在宿主机上开启"))
 			return false
 		}
+	}
+	if req.Listen != nil {
+		specs, exposed, err := req.Listen.specs(l)
+		if err != nil {
+			fail(w, 400, err.Error())
+			return false
+		}
+		if exposed && !req.Listen.ConfirmExposure {
+			respond(w, 400, map[string]any{"error": l.T("Listening beyond the local network has to be confirmed", "监听局域网以外的地址需要确认"), "code": "confirm-exposure"})
+			return false
+		}
+		change.Listen = &specs
 	}
 	if req.Env != nil {
 		if err := req.Env.check(l); err != nil {
@@ -258,13 +285,20 @@ func (s *Server) saveHostSettingsLocked(w http.ResponseWriter, r *http.Request, 
 		}
 		change.AllowOrigins = &saved
 	}
+	var listenErr *ListenError
 	switch err := s.cfg.HostSettings.Save(change); {
+	case errors.As(err, &listenErr):
+		fail(w, 409, l.F("Nothing was changed: %v", "未作任何修改：%v", listenErr))
+		return false
 	case errors.Is(err, ErrHostSettingsChanged):
 		fail(w, 409, l.T("The host settings were changed elsewhere; reload and try again", "宿主配置已在别处修改，请刷新后重试"))
 		return false
 	case err != nil:
 		fail(w, 500, l.F("Could not save the host settings: %v", "无法保存宿主配置：%v", err))
 		return false
+	}
+	if change.Listen != nil {
+		log.Printf("Listen addresses changed from the web by %s: %s", r.RemoteAddr, strings.Join(*change.Listen, ", "))
 	}
 	if change.Proxy != nil {
 		p := change.Proxy.Redacted()

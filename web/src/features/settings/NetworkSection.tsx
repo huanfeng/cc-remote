@@ -12,6 +12,7 @@ import { t } from '@/lib/i18n';
 import { ConfirmDialog, ErrorText, errorMessage } from '@/features/dialogs/common';
 import { GroupCard, Row } from '@/features/dialogs/SurfaceShell';
 import { GroupTitle, HostReadOnly, SectionHeader, useReportDirty } from './parts';
+import { ListenGroup } from './ListenGroup';
 import { useHostSettings } from './useHostSettings';
 import { originList, proxyActive, proxyChanged, proxyDraft, proxyValues, usesSocks, type ProxyDraft } from './hostConfigState';
 
@@ -55,7 +56,7 @@ export function NetworkSection({ mobile }: { mobile: boolean }) {
   };
   const edit = (patch: Partial<ProxyDraft>) => { if (proxy) { setProxy({ ...proxy, ...patch }); setResults(undefined); setNotice(''); } };
 
-  const header = !mobile && <SectionHeader title={t('Network & access', '网络与访问')} description={t('How this host reaches the internet and which web pages may use it. Changes apply to everyone using it.', '此宿主如何访问网络，以及哪些网页可以使用它。修改对所有使用者生效。')} />;
+  const header = !mobile && <SectionHeader title={t('Network & access', '网络与访问')} description={t('Where this host accepts connections, how it reaches the internet and which web pages may use it. Changes apply to everyone using it.', '此宿主在哪些地址接受连接、如何访问网络，以及哪些网页可以使用它。修改对所有使用者生效。')} />;
   if (settings === undefined) return <div>{header}{loadError ? <ErrorText>{loadError}</ErrorText> : <div className="flex h-24 items-center justify-center"><Spinner className="size-4 text-foreground-subtle" /></div>}</div>;
   if (!settings) return <div>{header}<p className="text-ui-sm text-foreground-subtle">{t('Update the host to view and change its configuration here.', '请升级宿主后在此查看和修改配置。')}</p></div>;
 
@@ -76,6 +77,8 @@ export function NetworkSection({ mobile }: { mobile: boolean }) {
     <div>
       {header}
       {!settings.editable && <HostReadOnly className="mb-4" />}
+
+      {settings.listener && <ListenGroup settings={settings} listener={settings.listener} mobile={mobile} onSettings={setSettings} />}
 
       <GroupTitle>{t('Network proxy', '网络代理')}</GroupTitle>
       <p className="mb-2 px-1 text-ui-sm text-foreground-subtle">{status}</p>

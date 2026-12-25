@@ -60,34 +60,40 @@ func reloadSettings(dataDir string, started *service.Config, lang i18n.Lang, ls 
 	if err != nil {
 		return server.ReloadResult{}, err
 	}
-	specs := listen.Split(c.Listen)
-	if len(specs) == 0 {
-		specs = []string{"127.0.0.1:8787"}
-	}
-	if bad := listen.Insecure(specs); len(bad) > 0 && !c.AllowInsecureRemote {
-		return server.ReloadResult{}, i18n.Errorf("--listen %s binds every interface over plain HTTP; use lan:PORT or a specific address, or pass --allow-insecure-remote if you really mean it", "--listen %s 会在所有网卡上提供明文 HTTP；请改用 lan:PORT 或具体地址，确有需要时加 --allow-insecure-remote", strings.Join(bad, ","))
-	}
-	addrs, added, err := listen.Resolve(specs, nil)
+	addrs, added, err := resolveListen(c)
 	if err != nil {
 		return server.ReloadResult{}, err
 	}
 	bound, err := ls.apply(addrs)
-	if err != nil && !errors.Is(err, errListenRestart) {
-		return server.ReloadResult{Listen: ls.bound()}, err // the caller restores the old service.json
+	if err != nil {
+		return server.ReloadResult{Listen: bound}, err // the caller restores the old service.json
 	}
 	// New requests and processes take a changed proxy right away.
 	if started != nil {
 		service.ApplyProxy(started, c)
 	}
 	restart := restartSettings(started, c, lang)
-	if err != nil {
-		return server.ReloadResult{Listen: ls.bound(), Restart: append(restart, "listen"), AllowOrigins: origins}, nil
+	if !ls.keepsLocal(addrs) {
+		restart = append(restart, "listen") // ends the old local address
 	}
 	if added != "" {
 		log.Printf("No loopback listen address configured; also listening on %s for local tools", added)
 	}
 	warnExposure(bound)
 	return server.ReloadResult{Listen: bound, Restart: restart, AllowOrigins: origins}, nil
+}
+
+// resolveListen expands the listen addresses of c, refusing a wildcard that was
+// not explicitly allowed.
+func resolveListen(c *service.Config) (addrs []string, added string, err error) {
+	specs := listen.Split(c.Listen)
+	if len(specs) == 0 {
+		specs = []string{"127.0.0.1:8787"}
+	}
+	if bad := listen.Insecure(specs); len(bad) > 0 && !c.AllowInsecureRemote {
+		return nil, "", i18n.Errorf("--listen %s binds every interface over plain HTTP; use lan:PORT or a specific address, or pass --allow-insecure-remote if you really mean it", "--listen %s 会在所有网卡上提供明文 HTTP；请改用 lan:PORT 或具体地址，确有需要时加 --allow-insecure-remote", strings.Join(bad, ","))
+	}
+	return listen.Resolve(specs, nil)
 }
 
 // effectiveLanguage is the language the saved settings ask for, or empty.

@@ -16,12 +16,16 @@ import (
 type fakeSettings struct {
 	saved   SavedHostSettings
 	changes []HostSettingsChange
+	fail    error
 }
 
 func (f *fakeSettings) Load() (SavedHostSettings, error) { return f.saved, nil }
 func (f *fakeSettings) Save(c HostSettingsChange) error {
 	if c.Revision != f.saved.Revision {
 		return ErrHostSettingsChanged
+	}
+	if f.fail != nil {
+		return f.fail
 	}
 	f.changes = append(f.changes, c)
 	if c.Proxy != nil {

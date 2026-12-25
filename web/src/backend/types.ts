@@ -746,11 +746,26 @@ export interface HostSettings {
     busy: string[];
     startedAt: string;
   };
+  /** Absent on hosts whose listen addresses only change on the host machine. */
+  listener?: HostListener;
+}
+export interface HostListener {
+  /** False for settings the page cannot express: several ports or host names. */
+  editable: boolean;
+  port: number;
+  /** "lan" (every private IPv4 address), "0.0.0.0", "::" or IP addresses. */
+  hosts: string[];
+  /** Differs from port when that was taken at the start and the host went back to the previous one. */
+  activePort: number;
+  /** Old local addresses that stay until the host restarts. */
+  retained: string[];
+  addresses: { interface: string; ip: string; kind: 'lan' | 'vpn' | 'public' }[];
 }
 export type HostLanguage = 'auto' | 'zh' | 'en';
 export interface HostSettingsWrite {
   revision: string; proxy?: HostProxy; allowOrigins?: string[];
   language?: HostLanguage; projectShell?: boolean; env?: { set?: Record<string, string>; remove?: string[] };
+  listen?: { port: number; hosts: string[]; confirmExposure?: boolean };
 }
 export interface HostRestartResult { status: 'restarting' | 'waiting'; busy: string[] | null }
 export interface ProxyTestResult { id: string; name: string; ok: boolean; proxied: boolean; status?: number; latencyMs: number; error?: string }
