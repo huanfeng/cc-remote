@@ -135,13 +135,19 @@ export function absoluteDirs(text: string): string[] {
   return [...out].slice(0, 12);
 }
 
-/** A link or image target in Markdown that names a host file, relative to the document. */
+/** A link or image target in Markdown that names a host file: a path, or a file: URL (as Antigravity writes them). */
 export function relativeTarget(href: string | undefined): FileRef | undefined {
-  if (!href || href.startsWith('#') || /^[\\/]{2}/.test(href) || /^[a-z][a-z0-9+.-]*:/i.test(href) && !/^[A-Za-z]:[\\/]/.test(href)) return undefined;
-  const [path, hash = ''] = href.split('#', 2);
+  if (!href || href.startsWith('#')) return undefined;
+  // file:///C:/a and file:///home/me/a name local files; file://server/share keeps its scheme and is refused.
+  const local = href.replace(/^file:\/\/(?:localhost)?(?=\/|[a-z]:)/i, '').replace(/^\/(?=[a-z]:)/i, '');
+  // Markdown encodes "\" as %5C, so a Windows drive may not be followed by a literal separator.
+  if (/^[a-z][a-z0-9+.-]*:/i.test(local) && !/^[a-z]:(?:[\\/]|%5c)/i.test(local)) return undefined;
+  const [path, hash = ''] = local.split('#', 2);
   let decoded = path.split('?')[0];
   try { decoded = decodeURIComponent(decoded); } catch {}
-  return decoded ? { path: decoded, line: lineOf(/^L\d+/.test(hash) ? hash : undefined) } : undefined;
+  // Checked after decoding: the host must never connect to a UNC share.
+  if (!decoded || /^[\\/]{2}/.test(decoded)) return undefined;
+  return { path: decoded, line: lineOf(/^L\d+/.test(hash) ? hash : undefined) };
 }
 
 export function fileKind(path: string): FileKind {
