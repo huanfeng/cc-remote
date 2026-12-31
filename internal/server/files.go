@@ -107,12 +107,13 @@ func walkStrings(v any, f func(string)) {
 	}
 }
 
-// network reports a UNC path (\\host\share, //host/share, \\?\UNC\…). Opening
+// network reports a UNC or device path (\\host\share, //host/share, \\?\UNC\…, \??\UNC\…). Opening
 // one would make the host connect, and authenticate, to that machine, so
 // only the working directory's own share is ever opened.
 func network(path, cwd string) bool {
 	v := filepath.VolumeName(path)
-	if !strings.HasPrefix(v, `\\`) && !strings.HasPrefix(v, "//") {
+	// Only a drive letter, or no volume at all, is local: \??\UNC\host reaches the network too.
+	if v == "" || len(v) == 2 && v[1] == ':' {
 		return false
 	}
 	return !strings.EqualFold(v, filepath.VolumeName(cwd))

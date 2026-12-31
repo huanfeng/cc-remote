@@ -59,7 +59,7 @@ test('file: URLs name host files', () => {
   assert.deepEqual(relativeTarget('file://localhost/home/me/a.md'), { path: '/home/me/a.md', line: undefined });
   assert.deepEqual(relativeTarget('file://C:/app/a.md'), { path: 'C:/app/a.md', line: undefined });
   assert.deepEqual(relativeTarget('C:%5Capp%5Ca.md'), { path: 'C:\\app\\a.md', line: undefined });
-  for (const href of ['file://evil/share/a.png', 'file:////evil/share/a.png', 'file:///%5C%5Cevil/a.png', '%5C%5Cevil%5Ca.png'])
+  for (const href of ['file://evil/share/a.png', 'file:////evil/share/a.png', 'file:///%5C%5Cevil/a.png', '%5C%5Cevil%5Ca.png', 'file:///%3F%3F/UNC/evil/share/a.png', '%5C%3F%3F%5CUNC%5Cevil%5Ca.png'])
     assert.equal(relativeTarget(href), undefined, href);
 });
 

@@ -146,7 +146,7 @@ export function relativeTarget(href: string | undefined): FileRef | undefined {
   let decoded = path.split('?')[0];
   try { decoded = decodeURIComponent(decoded); } catch {}
   // Checked after decoding: the host must never connect to a UNC share.
-  if (!decoded || /^[\\/]{2}/.test(decoded)) return undefined;
+  if (!decoded || /^[\\/](?:[\\/]|\?\?[\\/])/.test(decoded)) return undefined;
   return { path: decoded, line: lineOf(/^L\d+/.test(hash) ? hash : undefined) };
 }
 

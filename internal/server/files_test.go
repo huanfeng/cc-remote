@@ -161,7 +161,7 @@ func TestNetworkPaths(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("UNC paths are a Windows thing")
 	}
-	for _, p := range []string{`\\evil\share\a.png`, `//evil/share/a.png`, `\\?\UNC\evil\share\a`} {
+	for _, p := range []string{`\\evil\share\a.png`, `//evil/share/a.png`, `\\?\UNC\evil\share\a`, `\??\UNC\evil\share\a`, `/??/UNC/evil/share/a`} {
 		if !network(filepath.Clean(p), `C:\work`) {
 			t.Errorf("%s not seen as a network path", p)
 		}
