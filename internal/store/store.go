@@ -2,6 +2,7 @@ package store
 
 import (
 	"cc-remote/internal/engine"
+	"context"
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
@@ -10,6 +11,7 @@ import (
 	"log"
 	"math"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"cc-remote/internal/i18n"
@@ -143,6 +145,10 @@ type Interaction struct {
 type Store struct {
 	db, reads *sql.DB
 	blobs     blobStore
+
+	sweepWanted chan struct{} // see sweeper
+	stopSweeper context.CancelFunc
+	sweeper     sync.WaitGroup
 }
 
 const readConns = 4
@@ -297,10 +303,20 @@ CREATE INDEX IF NOT EXISTS interactions_session ON interactions(session_id,statu
 	}
 	s.reads.SetMaxOpenConns(readConns)
 	s.reads.SetMaxIdleConns(readConns)
+	if err = s.loadImageLimit(); err != nil {
+		s.reads.Close()
+		db.Close()
+		return nil, err
+	}
+	s.startSweeper()
 	return s, nil
 }
 
-func (s *Store) Close() error { return errors.Join(s.reads.Close(), s.db.Close()) }
+func (s *Store) Close() error {
+	s.stopSweeper()
+	s.sweeper.Wait()
+	return errors.Join(s.reads.Close(), s.db.Close())
+}
 
 // migrateNativeIdentity replaces the old inline UNIQUE(claude_id) constraint.
 // Open runs without concurrent users on one connection. Disable foreign keys
@@ -597,7 +613,11 @@ func (s *Store) Delete(id string) error {
 		}
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.sweepSoon()
+	return nil
 }
 
 // RecordTranscript keeps repeated transcript scans idempotent.

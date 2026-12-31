@@ -166,7 +166,11 @@ func (s *Store) CommitHistoryEdit(id, requestID, fingerprint, text string, paylo
 	if _, err = tx.Exec(`DELETE FROM session_history_edit_pending WHERE session_id=?`, id); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.sweepSoon()
+	return nil
 }
 
 func (s *Store) HasHistoryResetAfter(id string, after int64) (bool, error) {

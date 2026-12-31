@@ -772,6 +772,9 @@ export interface ProxyTestResult { id: string; name: string; ok: boolean; proxie
 
 export interface UploadLimit { limitMiB: number; maxMiB: number }
 
+/** Images from tool results, stored as files on the host. */
+export interface ImageStorage { count: number; bytes: number; limitMiB: number; minMiB: number; maxMiB: number }
+
 /** A speech recognition model on the host: accurate (Qwen3-ASR) or light (SenseVoice). */
 export type VoiceTier = 'accurate' | 'light';
 export interface VoiceTierStatus { tier: VoiceTier; installed: boolean; size: number; need: number; ramMiB: number; worker: 'stopped' | 'loading' | 'ready' }

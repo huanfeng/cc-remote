@@ -10,6 +10,7 @@ import { GroupCard, InfoRow } from '@/features/dialogs/SurfaceShell';
 import { HostRestartGroup, HostStartGroup } from './HostStartGroup';
 import { GroupTitle, HostReadOnly, SectionHeader } from './parts';
 import { UploadLimitSetting } from './UploadLimitSetting';
+import { ImageStorageSetting } from './ImageStorageSetting';
 import { useHostSettings } from './useHostSettings';
 
 const sourceText = (source: string) => ({
@@ -38,6 +39,7 @@ export function AdvancedSection({ mobile }: { mobile: boolean }) {
       {!mobile && <SectionHeader title={t('Advanced', '高级')} description={t('Changes apply to everyone using this host. The access token is only available on the host machine.', '修改对使用此宿主的所有人生效。访问令牌只能在宿主机上获取。')} />}
       {settings && <HostRestartGroup settings={settings} onSettings={setSettings} onlyWhenNeeded />}
       <UploadLimitSetting />
+      <ImageStorageSetting />
       {settings === undefined && (error ? <div className="mt-4"><ErrorText>{error}</ErrorText></div> : <div className="flex h-24 items-center justify-center"><Spinner className="size-4 text-foreground-subtle" /></div>)}
       {settings === null && <p className="mt-4 px-1 text-ui-sm text-foreground-subtle">{t('Update the host to view its start settings here.', '请升级宿主后在此查看启动参数。')}</p>}
       {settings && !settings.editable && <HostReadOnly className="mt-4" />}

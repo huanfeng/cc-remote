@@ -5,7 +5,7 @@ package store
 //
 //	{"type":"image","source":{"type":"blob","media_type":"image/png","sha256":"…","bytes":183421}}
 //
-// When the files would exceed blobLimit, the ones saved longest ago are
+// When the files would exceed the limit, the ones saved longest ago are
 // deleted to make room. Events keep their reference to a deleted file, so a
 // reader must treat a missing one as cleaned up.
 
@@ -25,12 +25,14 @@ import (
 	"time"
 )
 
-// blobLimit caps the size of the blob directory. A variable for tests.
-var blobLimit int64 = 2 << 30
+// blobLimit caps the size of the blob directory unless the host sets its own
+// limit (see SetImageLimitMiB). A variable for tests.
+var blobLimit int64 = DefaultImageLimitMiB << 20
 
 type blobStore struct {
 	dir string
 	sync.Mutex
+	limit   int64 // bytes; 0 means blobLimit
 	used    int64
 	counted bool // used includes the files already on disk
 }
@@ -57,10 +59,10 @@ func (b *blobStore) save(data []byte) (hash string, ok bool, err error) {
 		_ = os.Chtimes(path, time.Time{}, time.Now())
 		return hash, true, nil
 	}
-	if size > blobLimit {
+	if size > b.max() {
 		return hash, false, nil
 	}
-	if !b.counted || b.used+size > blobLimit {
+	if !b.counted || b.used+size > b.max() {
 		b.prune(size)
 	}
 	if err = os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -86,44 +88,68 @@ func (b *blobStore) save(data []byte) (hash string, ok bool, err error) {
 	return hash, true, nil
 }
 
-// prune recounts the files and, when another need bytes would not fit, deletes
-// the oldest down to nine tenths of the limit, so that a full store is not
-// walked again for every image. The caller holds the lock.
-func (b *blobStore) prune(need int64) {
-	type file struct {
-		path string
-		size int64
-		at   time.Time
+type blobFile struct {
+	path string
+	size int64
+	at   time.Time // saved, or last seen again
+}
+
+func (b *blobStore) max() int64 {
+	if b.limit > 0 {
+		return b.limit
 	}
-	var files []file
-	b.used, b.counted = 0, true
+	return blobLimit
+}
+
+func (b *blobStore) files() []blobFile {
+	var files []blobFile
 	_ = filepath.WalkDir(b.dir, func(path string, d fs.DirEntry, err error) error {
 		if err == nil && d.Type().IsRegular() {
 			if info, err := d.Info(); err == nil {
-				files = append(files, file{path, info.Size(), info.ModTime()})
-				b.used += info.Size()
+				files = append(files, blobFile{path, info.Size(), info.ModTime()})
 			}
 		}
 		return nil
 	})
-	if b.used+need <= blobLimit {
+	return files
+}
+
+// remove deletes a file and keeps the count of used bytes. The caller holds the
+// lock.
+func (b *blobStore) remove(f blobFile) bool {
+	if err := os.Remove(f.path); err != nil {
+		log.Printf("delete image: %v", err)
+		return false
+	}
+	b.used -= f.size
+	return true
+}
+
+// prune recounts the files and, when another need bytes would not fit, deletes
+// the oldest down to nine tenths of the limit, so that a full store is not
+// walked again for every image. The caller holds the lock.
+func (b *blobStore) prune(need int64) {
+	files := b.files()
+	b.used, b.counted = 0, true
+	for _, f := range files {
+		b.used += f.size
+	}
+	limit := b.max()
+	if b.used+need <= limit {
 		return
 	}
-	slices.SortFunc(files, func(x, y file) int { return x.at.Compare(y.at) })
-	keep := min(blobLimit-need, blobLimit/10*9)
+	slices.SortFunc(files, func(x, y blobFile) int { return x.at.Compare(y.at) })
+	keep := min(limit-need, limit/10*9)
 	removed := 0
 	for _, f := range files {
 		if b.used <= keep {
 			break
 		}
-		if err := os.Remove(f.path); err != nil {
-			log.Printf("delete old image: %v", err)
-			continue
+		if b.remove(f) {
+			removed++
 		}
-		b.used -= f.size
-		removed++
 	}
-	log.Printf("image store reached its %d MB limit; deleted the %d oldest images", blobLimit>>20, removed)
+	log.Printf("image store reached its %d MB limit; deleted the %d oldest images", limit>>20, removed)
 }
 
 // externalize moves an image to a file. An image that cannot be written stays

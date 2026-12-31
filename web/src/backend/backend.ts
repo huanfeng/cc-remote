@@ -7,7 +7,7 @@ import { createContext, useContext, useEffect, useState } from 'react';
 import { BackendError } from './errors';
 import type { SupplierConfigs, SupplierConfigWrite, SupplierProbe, SupplierProbeResult } from './supplierConfig';
 import type {
-  Attachment, UploadLimit, HostProxy, HostSettings, HostSettingsWrite, HostRestartResult, ProxyTestResult, UsageQuery, CodexAccount, CodexAccountLogin, CodexAccountLoginStatus, CommandReply, FileContent, FileScope, ResolvedFile, HistoryEditAnchor, HistoryEditPreview, HistoryEditRequest, HostIdentity, HostInfo, HostStatus, ModelContext, ModelList, NativeSession,
+  Attachment, UploadLimit, ImageStorage, HostProxy, HostSettings, HostSettingsWrite, HostRestartResult, ProxyTestResult, UsageQuery, CodexAccount, CodexAccountLogin, CodexAccountLoginStatus, CommandReply, FileContent, FileScope, ResolvedFile, HistoryEditAnchor, HistoryEditPreview, HistoryEditRequest, HostIdentity, HostInfo, HostStatus, ModelContext, ModelList, NativeSession,
   NewSessionRequest, PendingRequest, Preferences, ProfileCatalog, ProfileUsageReply, Provider, RequestAnswer, SendRequest, Session,
   HostDirectoryListing, HostFileListing, ProjectFileListing, ProjectTextFile, ProjectGitChanges, ProjectGitDiff, ProjectGitStage, ProjectShell, ProjectShellHandlers, ProjectShellStart, ProjectShellStream,
   SessionEvent, SessionForkReply, SessionForkRequest, SessionPatch, SessionStats, SlashCommand, TaskInfo, TerminalHandlers, TerminalStream,
@@ -197,6 +197,11 @@ export interface Backend {
   setEngineHidden(engine: Provider, hidden: boolean): Promise<Provider[]>;
   uploadLimit(): Promise<UploadLimit | undefined>;
   setUploadLimit(limitMiB: number): Promise<UploadLimit>;
+  /** undefined when the host is too old to manage stored images. */
+  imageStorage(): Promise<ImageStorage | undefined>;
+  setImageStorageLimit(limitMiB: number): Promise<ImageStorage>;
+  /** Deletes images saved at least this many days ago; 0 deletes all. */
+  cleanImages(olderThanDays: number): Promise<ImageStorage>;
   // Voice input (host feature voice-input): the host recognizes speech with a local model.
   voiceStatus(): Promise<VoiceStatus>;
   saveVoiceSettings(v: VoiceSettingsWrite): Promise<VoiceStatus>;

@@ -11,7 +11,7 @@ import type {
 import { BackendError } from '../errors.ts';
 import type { SupplierConfigs, SupplierConfigWrite, SupplierProbe, SupplierProbeResult } from '../supplierConfig.ts';
 import type { HostProxy, HostSettings, HostSettingsWrite, HostRestartResult, ProxyTestResult, UsageQuery,
-  Attachment, UploadLimit, CodexAccount, CodexAccountLoginStatus, CommandReply, FileContent, FileScope, ResolvedFile, HistoryEditAnchor, HistoryEditPreview, HistoryEditRequest, HostFeature, HostIdentity, HostInfo, HostStatus, ModelContext, ModelList, NativeSession,
+  Attachment, UploadLimit, ImageStorage, CodexAccount, CodexAccountLoginStatus, CommandReply, FileContent, FileScope, ResolvedFile, HistoryEditAnchor, HistoryEditPreview, HistoryEditRequest, HostFeature, HostIdentity, HostInfo, HostStatus, ModelContext, ModelList, NativeSession,
   NewSessionRequest, PendingRequest, Preferences, ProfileCatalog, ProfileUsageReply, Provider, RequestAnswer, SendRequest, Session,
   HostDirectoryListing, HostFileListing, ProjectFileListing, ProjectTextFile, ProjectGitChanges, ProjectGitDiff, ProjectGitStage, ProjectShell, ProjectShellHandlers, ProjectShellStart, ProjectShellStream,
   SessionEvent, SessionForkReply, SessionForkRequest, SessionPatch, SessionStats, SlashCommand, TaskInfo, TerminalHandlers, TerminalStream, UsageHistory,
@@ -49,6 +49,7 @@ const EMPTY: PendingRequest[] = [];
 const CODEX_ACCOUNTS = '/api/profiles/codex-accounts';
 const COMPONENT_UPDATES = '/api/component-updates';
 const UPLOAD_LIMIT = '/api/settings/upload-limit';
+const IMAGE_STORAGE = '/api/settings/images';
 const SUPPLIER_SWITCH_WARNING = '/api/profiles/switch-warning';
 
 // These records are decoded JSON. Compare all fields, including nested queue,
@@ -962,6 +963,24 @@ export class HttpBackend implements Backend {
 
   setUploadLimit(limitMiB: number) {
     return this.client.json<UploadLimit>(UPLOAD_LIMIT, { method: 'PUT', body: { limitMiB }, signal: AbortSignal.timeout(5_000) });
+  }
+
+  async imageStorage(): Promise<ImageStorage | undefined> {
+    try {
+      const usage = await this.get<ImageStorage>(IMAGE_STORAGE, AbortSignal.timeout(30_000));
+      return Number.isInteger(usage?.limitMiB) && Number.isInteger(usage?.bytes) ? usage : undefined;
+    } catch (e) {
+      if (e instanceof SyntaxError || e instanceof BackendError && [404, 405, 501].includes(e.status)) return undefined;
+      throw e;
+    }
+  }
+
+  setImageStorageLimit(limitMiB: number) {
+    return this.client.json<ImageStorage>(IMAGE_STORAGE, { method: 'PUT', body: { limitMiB }, signal: AbortSignal.timeout(60_000) });
+  }
+
+  cleanImages(olderThanDays: number) {
+    return this.client.json<ImageStorage>(`${IMAGE_STORAGE}/clean`, { method: 'POST', body: { olderThanDays }, signal: AbortSignal.timeout(60_000) });
   }
 
   // ---------- voice input ----------

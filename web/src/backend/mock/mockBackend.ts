@@ -830,6 +830,17 @@ export class MockBackend implements Backend {
       { id: 'openai', name: 'OpenAI', ok: proxied, proxied, latencyMs: 240, ...(proxied ? { status: 401 } : { error: '连接超时' }) },
       { id: 'github', name: 'GitHub', ok: true, proxied, latencyMs: 96, status: 200 }];
   }
+  private images = { count: 128, bytes: 86 * 1024 * 1024, limitMiB: 2048, minMiB: 100, maxMiB: 102400 };
+  async imageStorage() { return { ...this.images }; }
+  async setImageStorageLimit(limitMiB: number) {
+    this.images.limitMiB = limitMiB;
+    return this.imageStorage();
+  }
+  async cleanImages(olderThanDays: number) {
+    if (olderThanDays === 0) this.images = { ...this.images, count: 0, bytes: 0 };
+    return this.imageStorage();
+  }
+
   private uploadLimitMiB = 20;
   async uploadLimit() { return { limitMiB: this.uploadLimitMiB, maxMiB: 256 }; }
   async setUploadLimit(limitMiB: number) {
