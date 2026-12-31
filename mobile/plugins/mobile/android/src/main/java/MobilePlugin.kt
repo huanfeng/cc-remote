@@ -19,7 +19,9 @@ import android.webkit.WebView
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
+import androidx.activity.result.ActivityResult
 import app.tauri.PermissionState
+import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.Permission
@@ -71,6 +73,9 @@ class MobilePlugin(private val activity: Activity) : Plugin(activity) {
     private val installed get() = activity.packageManager.getPackageInfo(activity.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
     private val manifest get() = prefs.getString("manifest", null)?.let { JSONObject(it) }
     private val notifications = SessionNotifications(activity)
+    private val hostDownloads = HostDownloads(activity)
+    /** Apart from the update worker, whose checks may wait on the network. */
+    private val files = Executors.newSingleThreadExecutor()
     private val notificationTarget = AtomicReference<NotificationTarget>()
     private var notificationWebView: WebView? = null
 
@@ -292,6 +297,40 @@ class MobilePlugin(private val activity: Activity) : Plugin(activity) {
     }
     @Command fun authorize(invoke: Invoke) = launch(invoke, Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${activity.packageName}")))
     @Command fun downloads(invoke: Invoke) = launch(invoke, Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))
+
+    private fun files(invoke: Invoke, action: () -> JSObject?) = files.execute {
+        try { action()?.let(invoke::resolve) ?: invoke.resolve() }
+        catch (failure: Exception) { invoke.reject(failure.message ?: failure.javaClass.simpleName) }
+    }
+
+    @Command fun downloadFolder(invoke: Invoke) = files(invoke) { hostDownloads.folder() }
+    @Command fun downloadResetFolder(invoke: Invoke) = files(invoke) { hostDownloads.reset(); hostDownloads.folder() }
+    @Command fun downloadPickFolder(invoke: Invoke) = activity.runOnUiThread {
+        try { startActivityForResult(invoke, hostDownloads.pickIntent(), "downloadFolderPicked") }
+        catch (_: android.content.ActivityNotFoundException) { invoke.reject("no-picker") }
+    }
+
+    /** Backing out of the picker keeps the folder as it was. */
+    @ActivityCallback
+    private fun downloadFolderPicked(invoke: Invoke, result: ActivityResult) = files(invoke) {
+        if (result.resultCode == Activity.RESULT_OK) result.data?.data?.let(hostDownloads::choose)
+        hostDownloads.folder()
+    }
+
+    @Command fun downloadCreate(invoke: Invoke) = files(invoke) { hostDownloads.create(invoke.parseArgs(DownloadCreateArgs::class.java).name) }
+    @Command fun downloadFinish(invoke: Invoke) = files(invoke) { hostDownloads.finish(invoke.parseArgs(DownloadFileArgs::class.java).uri); null }
+    @Command fun downloadDelete(invoke: Invoke) = files(invoke) { hostDownloads.delete(invoke.parseArgs(DownloadFileArgs::class.java).uri); null }
+    @Command fun downloadNotice(invoke: Invoke) = files(invoke) { hostDownloads.notice(invoke.parseArgs(DownloadNoticeArgs::class.java)); null }
+    @Command fun downloadOpen(invoke: Invoke) = files.execute {
+        val args = invoke.parseArgs(DownloadOpenArgs::class.java)
+        val intent = try { hostDownloads.openIntent(args.uri, args.name, args.share) }
+            catch (_: Exception) { invoke.reject("missing"); return@execute }
+        activity.runOnUiThread {
+            try { activity.startActivity(intent); invoke.resolve() }
+            catch (_: android.content.ActivityNotFoundException) { invoke.reject("no-app") }
+            catch (failure: Exception) { invoke.reject(failure.message ?: failure.javaClass.simpleName) }
+        }
+    }
 
     @Command fun exportHostConfig(invoke: Invoke) {
         val args = invoke.parseArgs(HostConfigArgs::class.java)

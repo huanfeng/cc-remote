@@ -10,6 +10,8 @@ import { SurfaceShell } from '@/features/dialogs/SurfaceShell';
 import { MobileAppSettings } from '@/features/settings/MobileAppSettings';
 import { HostGlyph } from '@/features/settings/parts';
 import { Button } from '@/components/ui/button';
+import { MobileDownloads } from '@/features/files/MobileDownloads';
+import { subscribeMobileDownloads } from '@/platform/mobileDownloads';
 import { subscribeMobileUpdates, useMobileUpdate } from '@/platform/mobileUpdate';
 import { dismissMobileNotification, subscribeMobileNotifications } from '@/platform/mobileNotifications';
 import { parseHash, selectionHash } from '@/store/app';
@@ -24,7 +26,7 @@ export function MobileWorkspace() {
   const [resident, setResident] = useState(() => active ? [active] : []);
   const [revisions, setRevisions] = useState<Record<string, number>>({});
   const [form, setForm] = useState<{ editing?: HostEntry }>();
-  const [panel, setPanel] = useState<'servers' | 'settings'>();
+  const [panel, setPanel] = useState<'servers' | 'settings' | 'downloads'>();
   const [removing, setRemoving] = useState<HostEntry | 'all'>();
   const [error, setError] = useState('');
   const frames = useRef(new Map<string, HTMLIFrameElement>());
@@ -52,6 +54,7 @@ export function MobileWorkspace() {
     dismissViewedNotification();
   }, [active, panel, form, removing, dismissViewedNotification]);
   useEffect(() => subscribeMobileUpdates(), []);
+  useEffect(() => subscribeMobileDownloads(), []);
   useEffect(() => {
     const sync = () => {
       const next = loadHosts();
@@ -90,6 +93,7 @@ export function MobileWorkspace() {
     const failure = (event: Event) => setError(String((event as CustomEvent).detail));
     const openServers = () => setPanel('servers');
     const openAppSettings = () => setPanel('settings');
+    const openDownloads = () => setPanel('downloads');
     const openPendingRoute = (event: Event) => {
       const id = (event as CustomEvent<string>).detail;
       const hash = pendingRoutes.current.get(id);
@@ -106,6 +110,7 @@ export function MobileWorkspace() {
     window.addEventListener('mobile-error', failure);
     window.addEventListener('mobile-open-servers', openServers);
     window.addEventListener('mobile-open-app-settings', openAppSettings);
+    window.addEventListener('mobile-open-downloads', openDownloads);
     window.addEventListener('mobile-host-ready', openPendingRoute);
     return () => {
       window.removeEventListener('mobile-hosts', sync);
@@ -114,6 +119,7 @@ export function MobileWorkspace() {
       window.removeEventListener('mobile-error', failure);
       window.removeEventListener('mobile-open-servers', openServers);
       window.removeEventListener('mobile-open-app-settings', openAppSettings);
+      window.removeEventListener('mobile-open-downloads', openDownloads);
       window.removeEventListener('mobile-host-ready', openPendingRoute);
     };
   }, [dismissViewedNotification]);
@@ -206,7 +212,8 @@ export function MobileWorkspace() {
         <LogOut className="size-4" />{t('Sign out of all hosts…', '退出并清除所有宿主…')}
       </Button>
     </SurfaceShell>
-    {panel === 'settings' && <MobileAppSettings open onOpenChange={closePanel} hosts={list.hosts} />}
+    {panel === 'settings' && <MobileAppSettings open onOpenChange={closePanel} onOpenDownloads={() => setPanel('downloads')} hosts={list.hosts} />}
+    {panel === 'downloads' && <MobileDownloads open onOpenChange={closePanel} />}
     <main className="relative min-h-0 flex-1">
       {!active && <div className="space-y-4 p-8 text-center">
         <p>{t('Connect your first host to start.', '添加宿主后即可开始。')}</p>

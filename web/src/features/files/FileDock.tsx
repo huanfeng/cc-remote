@@ -1,11 +1,13 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { FileImage, FileText, FolderOpen, GitBranch, X } from 'lucide-react';
+import { Download, FileImage, FileText, FolderOpen, GitBranch, X } from 'lucide-react';
 import { Tabs } from 'radix-ui';
 import { useStore } from 'zustand';
 import { useBackend } from '@/backend/backend';
 import { cn } from '@/components/lib/utils';
 import { basename } from '@/domain/filePaths';
 import { t } from '@/lib/i18n';
+import { mobileBridge } from '@/platform/mobileBridge';
+import { MOBILE } from '@/platform/runtime';
 import { overlayHistory } from '@/lib/overlayHistory';
 import { hasFeature, useApp } from '@/store/app';
 import { AttachmentImage } from './AttachmentImageDialog';
@@ -129,6 +131,10 @@ function FileDock({ dockKey, projectCwd, mobile, onReference }: {
             })}
           </div>
         </Tabs.List>
+        {MOBILE && <button type="button" aria-label={t('Downloads', '下载管理')} onClick={() => mobileBridge()?.openDownloads()}
+          className="grid size-9 shrink-0 place-items-center border-l border-border/60 text-foreground-subtle hover:bg-surface-hover">
+          <Download className="size-4" aria-hidden />
+        </button>}
         {mobile && <button type="button" aria-label={t('Close file panel', '关闭文件栏')}
           onClick={() => actions.collapse(dockKey, true)}
           className="grid size-9 shrink-0 place-items-center border-l border-border/60 text-foreground-subtle hover:bg-surface-hover">

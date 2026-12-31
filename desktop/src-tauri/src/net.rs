@@ -47,7 +47,7 @@ impl Net {
         }
     }
 
-    fn client(&self) -> reqwest::Client {
+    pub(crate) fn client(&self) -> reqwest::Client {
         self.client.lock().unwrap().clone()
     }
 }
@@ -206,7 +206,7 @@ pub fn http_reset(net: State<'_, Net>) {
 
 /// The error with its causes: reqwest's own message alone ("error sending
 /// request") does not say whether the name, the connection or TLS failed.
-fn describe(err: reqwest::Error) -> String {
+pub(crate) fn describe(err: reqwest::Error) -> String {
     // URLs may contain credentials or a private query string.
     let err = err.without_url();
     let mut text = err.to_string();

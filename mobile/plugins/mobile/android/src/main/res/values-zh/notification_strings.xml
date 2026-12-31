@@ -3,4 +3,6 @@
     <string name="session_notification_waiting">需要你操作</string>
     <string name="session_notification_done">会话已完成</string>
     <string name="session_notification_failed">会话失败</string>
+    <string name="download_channel">文件下载</string>
+    <string name="download_many">正在下载 %1$d 个文件</string>
 </resources>

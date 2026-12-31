@@ -5,7 +5,8 @@ use tauri::Manager;
 #[cfg(target_os = "android")]
 struct Mobile<R: Runtime>(tauri::plugin::PluginHandle<R>);
 
-async fn call<R: Runtime>(app: tauri::AppHandle<R>, command: &'static str, payload: serde_json::Value) -> Result<serde_json::Value, String> {
+/// Runs a command of the Android plugin (MobilePlugin.kt).
+pub async fn call<R: Runtime>(app: tauri::AppHandle<R>, command: &'static str, payload: serde_json::Value) -> Result<serde_json::Value, String> {
     #[cfg(target_os = "android")]
     {
         let handle = app.state::<Mobile<R>>().0.clone();

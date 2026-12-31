@@ -3,4 +3,6 @@
     <string name="session_notification_waiting">Needs your attention</string>
     <string name="session_notification_done">Session completed</string>
     <string name="session_notification_failed">Session failed</string>
+    <string name="download_channel">Downloads</string>
+    <string name="download_many">Downloading %1$d files</string>
 </resources>

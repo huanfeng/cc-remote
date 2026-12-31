@@ -153,8 +153,8 @@ export interface Backend {
   createProxyLink?(url: string, trusted?: boolean): Promise<{ path: string; expiresAt: string }>;
   /** Where the file a path names may actually be (other worktrees, a partial or foreign path). */
   resolveFile?(id: string, path: string, base?: string[]): Promise<ResolvedFile[]>;
-  /** A one-time download URL for a file of any size (POST /file/link); scope 'host' needs the 'host-file-download' feature. */
-  fileLink(id: string, path: string, base?: string[], scope?: FileScope): Promise<{ url: string; name: string; size: number }>;
+  /** A one-time download URL for a file of any size (POST /file/link); scope 'host' needs the 'host-file-download' feature. `request` is the path that asks for another one. */
+  fileLink(id: string, path: string, base?: string[], scope?: FileScope): Promise<{ url: string; name: string; size: number; request?: string }>;
 
   // Native history
   nativeSessions(provider: Provider): Promise<NativeSession[]>;

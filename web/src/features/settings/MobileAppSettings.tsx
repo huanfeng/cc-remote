@@ -12,7 +12,7 @@ import { mobileUpdateAction, setMobileAutoUpdateCheck, useMobileUpdate } from '@
 import { mobileNotificationLabel, mobileNotificationPermission, openMobileNotificationSettings, setMobileNotifications, useMobileNotifications } from '@/platform/mobileNotifications';
 import { appThemeLabels, appThemes } from './appearanceOptions';
 
-export function MobileAppSettings({ open, onOpenChange, hosts }: { open: boolean; onOpenChange: (open: boolean) => void; hosts: HostEntry[] }) {
+export function MobileAppSettings({ open, onOpenChange, onOpenDownloads, hosts }: { onOpenDownloads: () => void; open: boolean; onOpenChange: (open: boolean) => void; hosts: HostEntry[] }) {
   const theme = usePrefs(s => s.theme);
   const setPrefs = usePrefs(s => s.set);
   const [hidden, setHidden] = useHiddenAddresses();
@@ -39,6 +39,12 @@ export function MobileAppSettings({ open, onOpenChange, hosts }: { open: boolean
         <GroupCard>
           <Row inline label={hideAddressesLabel}
             control={<Switch checked={hidden} onCheckedChange={setHidden} aria-label={hideAddressesLabel} />} />
+        </GroupCard>
+      </Section>
+      <Section title={t('Files', '文件')}>
+        <GroupCard>
+          <Row inline label={t('Downloads', '下载管理')} description={t('Where files are saved, and what was downloaded.', '设置保存目录，查看下载记录。')}
+            control={<Button variant="outline" onClick={onOpenDownloads}>{t('Open', '打开')}</Button>} />
         </GroupCard>
       </Section>
       <SessionNotifications hosts={hosts} hideAddresses={hidden} />

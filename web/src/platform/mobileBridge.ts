@@ -2,6 +2,9 @@ import { invoke } from '@tauri-apps/api/core';
 import { DesktopSocket, desktopFetch } from './desktop';
 import { MOBILE, MOBILE_HOST } from './runtime';
 
+/** A file for the shell to save: its one-time link, and the request that asks its host for another one. */
+export interface MobileDownload { url: string; name: string; hostId: string; request: string }
+
 export interface MobileBridge {
   hosts: string;
   saveHosts(value: string): void;
@@ -11,6 +14,8 @@ export interface MobileBridge {
   reload(id: string): void;
   openServerManager(): void;
   openAppSettings(): void;
+  download(file: MobileDownload): void;
+  openDownloads(): void;
   fetch(input: string, init?: RequestInit, owner?: string): Promise<Response>;
   socket(url: string, owner?: string): DesktopSocket;
   release(owner: string): void;
@@ -49,6 +54,8 @@ export async function installMobileBridge() {
       reload(id) { window.dispatchEvent(new CustomEvent('mobile-reload', { detail: id })); },
       openServerManager() { window.dispatchEvent(new Event('mobile-open-servers')); },
       openAppSettings() { window.dispatchEvent(new Event('mobile-open-app-settings')); },
+      download(file) { window.dispatchEvent(new CustomEvent('mobile-download', { detail: file })); },
+      openDownloads() { window.dispatchEvent(new Event('mobile-open-downloads')); },
       async fetch(input, init, owner = 'shell') {
         const controller = new AbortController();
         const abort = () => controller.abort();

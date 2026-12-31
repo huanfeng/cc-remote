@@ -745,9 +745,10 @@ export class HttpBackend implements Backend {
   }
 
   async fileLink(id: string, path: string, base?: string[], scope?: FileScope) {
-    const r = await this.call<{ url: string; name: string; size: number }>('POST', `${this.session(id)}/file/link?${this.fileQuery(path, base, scope)}`);
+    const request = `${this.session(id)}/file/link?${this.fileQuery(path, base, scope)}`;
+    const r = await this.call<{ url: string; name: string; size: number }>('POST', request);
     // The ticket in the path is the credential: the browser downloads it without the token.
-    return { ...r, url: this.client.url(r.url) };
+    return { ...r, url: this.client.url(r.url), request };
   }
 
   // ---------- native history ----------

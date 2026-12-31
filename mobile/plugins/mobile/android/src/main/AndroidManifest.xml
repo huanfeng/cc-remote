@@ -3,9 +3,13 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Downloads from a host go on while the app is in the background. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <!-- Android 17+: reaching a host on the local network (a runtime permission, in the nearby devices group). -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <application>
+        <service android:name="io.github.huanfeng.ccremote.mobile.DownloadService" android:exported="false" android:foregroundServiceType="dataSync" />
         <provider android:name="io.github.huanfeng.ccremote.mobile.UpdateFileProvider" android:authorities="${applicationId}.updates" android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/update_paths" />
         </provider>

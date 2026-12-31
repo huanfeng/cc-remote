@@ -179,7 +179,7 @@ export function FilePane({ sessionId, entry, mobile, initialSource, onBack, onOp
   };
   const download = useCallback(async () => {
     if (!file || saving) return;
-    // The app's WebView cannot save a blob: it is fetched again as a ticket link and handed to the system browser.
+    // The app's WebView cannot save a blob: the app downloads it again through a ticket link.
     if (!MOBILE && (file.url || file.text !== undefined)) { save(file, name); return; }
     if (!canLink) {
       toast(t('Update the host to download this file.', '更新宿主后即可下载此文件。'), { variant: 'warning' });
