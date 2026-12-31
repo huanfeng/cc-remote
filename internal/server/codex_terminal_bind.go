@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"cc-remote/internal/claude"
+	"cc-remote/internal/codex"
 )
 
 // A new Codex terminal is started without a thread ID: the TUI picks it when
@@ -89,7 +90,10 @@ func (s *Server) tryBindCodexThread(ts *terminalSession) (bool, error) {
 // codexThreadsSince lists the Codex conversations of a directory created at or
 // after since, oldest first.
 func (s *Server) codexThreadsSince(cwd, accountID string, since time.Time) ([]claude.NativeSession, error) {
-	threads, err := s.listCodexNative()
+	// Only recent folders: this runs every few seconds while a terminal waits.
+	threads, err := s.listCodexHomes(func(dir string) ([]claude.NativeSession, error) {
+		return codex.ListNativeSince(dir, since)
+	})
 	if err != nil {
 		return nil, err
 	}

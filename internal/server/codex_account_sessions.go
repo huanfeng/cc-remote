@@ -104,6 +104,11 @@ func (s *Server) codexNativeHistory(ctx context.Context, id string) (claude.Nati
 }
 
 func (s *Server) listCodexNative() ([]claude.NativeSession, error) {
+	return s.listCodexHomes(codex.ListNative)
+}
+
+// listCodexHomes merges what list finds in every Codex home, newest first.
+func (s *Server) listCodexHomes(list func(string) ([]claude.NativeSession, error)) ([]claude.NativeSession, error) {
 	homes, err := s.codexNativeHomes()
 	if err != nil {
 		return nil, err
@@ -111,7 +116,7 @@ func (s *Server) listCodexNative() ([]claude.NativeSession, error) {
 	sessions := []claude.NativeSession{}
 	counts := map[string]int{}
 	for _, home := range homes {
-		items, err := codex.ListNative(home.dir)
+		items, err := list(home.dir)
 		if err != nil {
 			return nil, err
 		}

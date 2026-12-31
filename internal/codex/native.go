@@ -418,6 +418,51 @@ func ListNative(configDir string) ([]claude.NativeSession, error) {
 	return out, nil
 }
 
+var nativeDateDir = regexp.MustCompile(`^sessions/(\d{4}(?:/\d{2}){0,2})$`)
+
+// ListNativeSince lists the threads that may have been created at or after
+// since, without titles. Codex files a rollout under the local date its thread
+// began, so older folders are skipped unread. The caller filters by CreatedAt.
+func ListNativeSince(configDir string, since time.Time) ([]claude.NativeSession, error) {
+	root, err := nativeRoot(configDir)
+	if errors.Is(err, os.ErrNotExist) {
+		return []claude.NativeSession{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	// Two days of slack covers any time zone between the folder and since.
+	oldest := since.Add(-48 * time.Hour).Format("2006/01/02")
+	var out []claude.NativeSession
+	seen := map[string]bool{}
+	err = fs.WalkDir(root.FS(), "sessions", func(path string, d fs.DirEntry, err error) error {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if m := nativeDateDir.FindStringSubmatch(path); m != nil && m[1] < oldest[:len(m[1])] {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !d.Type().IsRegular() || !strings.HasPrefix(d.Name(), "rollout-") || !strings.HasSuffix(d.Name(), ".jsonl") {
+			return nil
+		}
+		s, err := nativeMetadataCache.metadata(root, path)
+		if err != nil || !nativeUUID.MatchString(s.ID) || seen[strings.ToLower(s.ID)] {
+			return nil
+		}
+		seen[strings.ToLower(s.ID)] = true
+		out = append(out, s)
+		return nil
+	})
+	return out, err
+}
+
 // NativeMetadata finds the recorded thread without reading conversation events.
 func NativeMetadata(ctx context.Context, configDir, id string) (claude.NativeSession, error) {
 	if !nativeUUID.MatchString(id) {
