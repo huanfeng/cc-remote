@@ -43,6 +43,7 @@ func (s *Store) CreateFork(x Session, history []Event, transcriptKeys []string, 
 		if !json.Valid(ev.Payload) {
 			ev.Payload = json.RawMessage(`null`)
 		}
+		ev.Text, ev.Payload = stripImages(ev.Kind, ev.Text, ev.Payload, s.blobs.externalize)
 		sourceAt := conversationTimestamp(ev.CreatedAt)
 		storedAt := sourceAt
 		if storedAt == "" {

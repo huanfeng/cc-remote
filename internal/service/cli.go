@@ -876,9 +876,11 @@ func start(cfg *Config, out io.Writer) error {
 	if err := schedulerStart(); err != nil {
 		return i18n.Errorf("start service: %w", "启动服务失败：%w", err)
 	}
-	u, ok := waitReady(cfg, 10*time.Second)
+	// The first start after an upgrade may rewrite a large database before the
+	// host listens. It returns as soon as the host answers.
+	u, ok := waitReady(cfg, 2*time.Minute)
 	if !ok {
-		return errors.New(i18n.T("service started but the host did not answer within 10s; see: ccr service logs", "服务已启动，但宿主 10 秒内没有响应；请查看：ccr service logs"))
+		return errors.New(i18n.T("service started but the host did not answer within 2 minutes; see: ccr service logs", "服务已启动，但宿主 2 分钟内没有响应；请查看：ccr service logs"))
 	}
 	fmt.Fprint(out, i18n.F("Host running at %s\n", "宿主正在 %s 运行\n", u))
 	return nil

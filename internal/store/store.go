@@ -7,7 +7,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"log"
 	"math"
+	"path/filepath"
 	"time"
 
 	"cc-remote/internal/i18n"
@@ -138,7 +140,10 @@ type Interaction struct {
 // serves the short reads that go with writes. reads serves the queries whose
 // cost grows with the history (statistics, search, message pages): WAL lets
 // them run beside the writer, so a slow one does not queue every other request.
-type Store struct{ db, reads *sql.DB }
+type Store struct {
+	db, reads *sql.DB
+	blobs     blobStore
+}
 
 const readConns = 4
 
@@ -181,7 +186,7 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	s := &Store{db: db}
+	s := &Store{db: db, blobs: blobStore{dir: filepath.Join(filepath.Dir(path), "blobs")}}
 	_, err = db.Exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;
 CREATE TABLE IF NOT EXISTS sessions(` + sessionSchema + `);
 CREATE TABLE IF NOT EXISTS host_preferences(key TEXT PRIMARY KEY,value INTEGER NOT NULL);
@@ -272,6 +277,11 @@ CREATE INDEX IF NOT EXISTS interactions_session ON interactions(session_id,statu
 	if err != nil {
 		db.Close()
 		return nil, err
+	}
+	// Before the index and the read pool: it rewrites and vacuums the file. A
+	// failure (a full disk, say) leaves the images and is retried next start.
+	if err = removeInlineImages(db); err != nil {
+		log.Printf("remove stored images: %v", err)
 	}
 	// A covering index for the statistics. created_at follows payload in the
 	// row, so reading it from the table walks every large tool result.
@@ -613,6 +623,8 @@ func (s *Store) RecordTranscriptAt(id, key, kind, text string, payload json.RawM
 	if len(payload) == 0 {
 		payload = json.RawMessage(`null`)
 	}
+	// The caller computed key from the original content.
+	text, payload = stripImages(kind, text, payload, s.blobs.externalize)
 	sourceAt := conversationTimestamp(at)
 	storedAt := sourceAt
 	if storedAt == "" {
@@ -670,6 +682,7 @@ func (s *Store) AppendAt(id, kind, text string, payload json.RawMessage, at stri
 	if storedAt == "" {
 		storedAt = now()
 	}
+	text, payload = stripImages(kind, text, payload, s.blobs.externalize)
 	x := Event{SessionID: id, Kind: kind, Text: text, Payload: payload, CreatedAt: storedAt}
 	tx, err := s.db.Begin()
 	if err != nil {
