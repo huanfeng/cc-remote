@@ -134,7 +134,13 @@ type Interaction struct {
 	CreatedAt string          `json:"createdAt"`
 }
 
-type Store struct{ db *sql.DB }
+// Store keeps two pools on the same WAL database. db is the single writer and
+// serves the short reads that go with writes. reads serves the queries whose
+// cost grows with the history (statistics, search, message pages): WAL lets
+// them run beside the writer, so a slow one does not queue every other request.
+type Store struct{ db, reads *sql.DB }
+
+const readConns = 4
 
 // ResetContext retains events while starting a fresh managed Claude conversation.
 func (s *Store) ResetContext(id string) error {
@@ -267,10 +273,24 @@ CREATE INDEX IF NOT EXISTS interactions_session ON interactions(session_id,statu
 		db.Close()
 		return nil, err
 	}
+	// A covering index for the statistics. created_at follows payload in the
+	// row, so reading it from the table walks every large tool result.
+	if _, err = db.Exec(`CREATE INDEX IF NOT EXISTS events_stats ON events(session_id,kind,created_at)`); err != nil {
+		db.Close()
+		return nil, err
+	}
+	// Opened last: the schema and every migration are in place by now.
+	s.reads, err = sql.Open("sqlite", path+"?_pragma=query_only(1)&_pragma=busy_timeout(5000)")
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	s.reads.SetMaxOpenConns(readConns)
+	s.reads.SetMaxIdleConns(readConns)
 	return s, nil
 }
 
-func (s *Store) Close() error { return s.db.Close() }
+func (s *Store) Close() error { return errors.Join(s.reads.Close(), s.db.Close()) }
 
 // migrateNativeIdentity replaces the old inline UNIQUE(claude_id) constraint.
 // Open runs without concurrent users on one connection. Disable foreign keys
@@ -701,7 +721,7 @@ func (s *Store) TaskEvents(id string) ([]Event, error) {
 }
 
 func (s *Store) Events(id string, after int64) ([]Event, error) {
-	r, err := s.db.Query(`SELECT seq,session_id,kind,text,payload,created_at FROM events WHERE session_id=? AND seq>? ORDER BY seq LIMIT 10000`, id, after)
+	r, err := s.reads.Query(`SELECT seq,session_id,kind,text,payload,created_at FROM events WHERE session_id=? AND seq>? ORDER BY seq LIMIT 10000`, id, after)
 	if err != nil {
 		return nil, err
 	}
@@ -718,7 +738,7 @@ func (s *Store) EventsPage(id string, before int64, limit, reach int) ([]Event, 
 	}
 	nth := func(offset int) (int64, error) {
 		var seq int64
-		err := s.db.QueryRow(`SELECT seq FROM events WHERE session_id=? AND seq<? ORDER BY seq DESC LIMIT 1 OFFSET ?`, id, before, offset).Scan(&seq)
+		err := s.reads.QueryRow(`SELECT seq FROM events WHERE session_id=? AND seq<? ORDER BY seq DESC LIMIT 1 OFFSET ?`, id, before, offset).Scan(&seq)
 		if errors.Is(err, sql.ErrNoRows) {
 			return 0, nil
 		}
@@ -734,7 +754,7 @@ func (s *Store) EventsPage(id string, before int64, limit, reach int) ([]Event, 
 			return nil, false, err
 		}
 		var user, call sql.NullInt64
-		if err := s.db.QueryRow(`SELECT MAX(CASE WHEN kind='user' THEN seq END), MAX(CASE WHEN kind<>'tool_result' THEN seq END) FROM events WHERE session_id=? AND seq<=? AND seq>=?`, id, start, floor).Scan(&user, &call); err != nil {
+		if err := s.reads.QueryRow(`SELECT MAX(CASE WHEN kind='user' THEN seq END), MAX(CASE WHEN kind<>'tool_result' THEN seq END) FROM events WHERE session_id=? AND seq<=? AND seq>=?`, id, start, floor).Scan(&user, &call); err != nil {
 			return nil, false, err
 		}
 		if user.Valid {
@@ -743,7 +763,7 @@ func (s *Store) EventsPage(id string, before int64, limit, reach int) ([]Event, 
 			start = call.Int64
 		}
 	}
-	r, err := s.db.Query(`SELECT seq,session_id,kind,text,payload,created_at FROM events WHERE session_id=? AND seq>=? AND seq<? ORDER BY seq`, id, start, before)
+	r, err := s.reads.Query(`SELECT seq,session_id,kind,text,payload,created_at FROM events WHERE session_id=? AND seq>=? AND seq<? ORDER BY seq`, id, start, before)
 	if err != nil {
 		return nil, false, err
 	}
@@ -752,13 +772,28 @@ func (s *Store) EventsPage(id string, before int64, limit, reach int) ([]Event, 
 		return out, false, err
 	}
 	var older bool
-	err = s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM events WHERE session_id=? AND seq<?)`, id, start).Scan(&older)
+	err = s.reads.QueryRow(`SELECT EXISTS(SELECT 1 FROM events WHERE session_id=? AND seq<?)`, id, start).Scan(&older)
 	return out, older, err
+}
+
+// ForkMessages returns the events that match a session's messages to the
+// provider's transcript, without loading tool calls and their results. over
+// reports a session with more than limit events, which is not matched.
+func (s *Store) ForkMessages(id string, limit int) (out []Event, over bool, err error) {
+	if err = s.reads.QueryRow(`SELECT EXISTS(SELECT 1 FROM events WHERE session_id=? LIMIT 1 OFFSET ?)`, id, limit).Scan(&over); err != nil || over {
+		return nil, over, err
+	}
+	r, err := s.reads.Query(`SELECT seq,session_id,kind,text,payload,created_at FROM events WHERE session_id=? AND kind IN ('user','assistant','compact') ORDER BY seq`, id)
+	if err != nil {
+		return nil, false, err
+	}
+	out, err = scanEvents(r)
+	return out, false, err
 }
 
 // Event returns one event of a session.
 func (s *Store) Event(id string, seq int64) (Event, error) {
-	r, err := s.db.Query(`SELECT seq,session_id,kind,text,payload,created_at FROM events WHERE session_id=? AND seq=?`, id, seq)
+	r, err := s.reads.Query(`SELECT seq,session_id,kind,text,payload,created_at FROM events WHERE session_id=? AND seq=?`, id, seq)
 	if err != nil {
 		return Event{}, err
 	}

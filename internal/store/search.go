@@ -42,7 +42,7 @@ func (s *Store) VisitMessages(ctx context.Context, scope MessageSearchScope, vis
 	query += " ORDER BY e.seq DESC LIMIT ?"
 	args := append(append([]any{int64(math.MaxInt64)}, filters...), batchSize)
 	for {
-		rows, err := s.db.QueryContext(ctx, query, args...)
+		rows, err := s.reads.QueryContext(ctx, query, args...)
 		if err != nil {
 			return err
 		}
@@ -77,7 +77,7 @@ func scanSearchMessages(rows *sql.Rows) ([]SearchMessage, error) {
 }
 
 func (s *Store) MessageContext(ctx context.Context, id string, seq int64) ([]Event, error) {
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.reads.QueryContext(ctx, `
 		SELECT * FROM (
 			SELECT seq,session_id,kind,text,'null' AS payload,created_at FROM events
 			WHERE session_id=? AND seq<=? AND kind IN ('user','assistant') AND text<>''

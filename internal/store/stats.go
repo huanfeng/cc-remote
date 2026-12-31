@@ -46,7 +46,7 @@ const resultPayload = `CASE WHEN kind IN ('result','error') AND json_valid(paylo
 // /clear. So a result adds its increase over the previous one, a total that drops
 // starts a new run. Only positive totals update the delta baseline, since a
 // crash can report zero even when an earlier turn in the run incurred costs.
-const usageCTE = `event_results AS (SELECT seq,session_id,kind,created_at,` + resultPayload + ` AS r FROM events %s),
+const usageCTE = `event_results AS (SELECT seq,session_id,kind,created_at,` + resultPayload + ` AS r FROM events INDEXED BY events_stats %s),
 ev AS (SELECT *,CASE WHEN json_type(r,'$.total_cost_usd') IN ('integer','real') AND
 	(json_extract(r,'$.total_cost_usd')>0 OR
 	(json_extract(r,'$.total_cost_usd')=0 AND COALESCE(json_extract(r,'$.is_error'),0)=0))
@@ -73,7 +73,7 @@ TOTAL(json_extract(r,'$.duration_ms')),SUM(kind='tool'),SUM(kind='error'),MAX(ev
 FROM ev LEFT JOIN u ON u.session_id=ev.session_id GROUP BY ev.session_id`
 
 func (s *Store) queryStats(where string, args ...any) ([]SessionStats, error) {
-	r, err := s.db.Query(fmt.Sprintf(statsQuery, where), args...)
+	r, err := s.reads.Query(fmt.Sprintf(statsQuery, where), args...)
 	if err != nil {
 		return nil, err
 	}
@@ -109,7 +109,7 @@ func (s *Store) DailyStats(days int, now time.Time) ([]DailyStats, error) {
 	start := now.UTC().Truncate(24*time.Hour).AddDate(0, 0, 1-days)
 	// Deltas need each session's earlier results, so only the final rows are cut by date.
 	since := start.Format(time.RFC3339)
-	r, err := s.db.Query(`WITH `+fmt.Sprintf(usageCTE, "")+`
+	r, err := s.reads.Query(`WITH `+fmt.Sprintf(usageCTE, "")+`
 SELECT substr(created_at,1,10),SUM(turn),TOTAL(cost),MAX(cost_known),TOTAL(tokens) FROM (
 	SELECT created_at,kind='user' AS turn,0 AS cost,reported_cost IS NOT NULL AS cost_known,0 AS tokens FROM ev WHERE created_at>=?
 	UNION ALL SELECT created_at,0,cost,1,inp+outp FROM deltas WHERE created_at>=?) GROUP BY 1`, since, since)

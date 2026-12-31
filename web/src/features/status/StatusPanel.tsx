@@ -32,11 +32,15 @@ export function StatusPanel({ open, onOpenChange, mobile }: { open: boolean; onO
   useEffect(() => {
     let live = true;
     let full = false;
+    let busy = false;
     const load = () => {
+      // A slow host is not asked again before it answers.
+      if (busy) return;
+      busy = true;
       setLoading(true);
       backend.status()
         .then(s => { if (live) { full = true; setStatus(s); setError(''); } }, e => { if (live) setError(errorMessage(e)); })
-        .finally(() => { if (live) setLoading(false); });
+        .finally(() => { busy = false; if (live) setLoading(false); });
     };
     // The summary skips the statistics scan: it paints first, the full reply replaces it.
     backend.statusSummary?.().then(s => { if (live && !full) setStatus(old => old ?? s); }, () => {});

@@ -404,6 +404,9 @@ func eventBranchAnchor(x claude.NativeSession, ev claude.Event) string {
 	return hex.EncodeToString(digest[:])
 }
 
+// forkMatchLimit is the longest history whose messages are offered for branching.
+const forkMatchLimit = 10000
+
 func forkMessage(kind string) bool { return kind == "user" || kind == "assistant" }
 
 func forkBoundary(session claude.NativeSession, history []claude.Event, at int, before bool) (string, bool, bool) {
@@ -437,8 +440,8 @@ func (s *Server) markForkEvents(ctx context.Context, source store.Session, event
 			native, history, err := s.forkHistory(ctx, source.Provider, source.ClaudeSessionID)
 			if err == nil {
 				projected := nativeEvents(native, history)
-				local, older, err := s.store.EventsPage(source.ID, 0, 10000, 0)
-				if err != nil || older {
+				local, over, err := s.store.ForkMessages(source.ID, forkMatchLimit)
+				if err != nil || over {
 					return
 				}
 				anchors, exact := matchTrackedForkAnchors(local, projected)
@@ -486,8 +489,8 @@ func forkMessageKey(ev store.Event) string {
 // Older tracked logs have no provider IDs. Use exact matching of the entire
 // ordered message list when possible, otherwise only unambiguous matches.
 func trackedForkAnchors(s *Server, id string, projected []store.Event) map[int64]int {
-	local, older, err := s.store.EventsPage(id, 0, 10000, 0)
-	if err != nil || older {
+	local, over, err := s.store.ForkMessages(id, forkMatchLimit)
+	if err != nil || over {
 		return nil
 	}
 	anchors, _ := matchTrackedForkAnchors(local, projected)
