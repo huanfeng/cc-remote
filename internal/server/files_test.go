@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"testing"
 
@@ -238,5 +239,13 @@ func TestFilePreviewReportsMetadataWithoutReadingBinary(t *testing.T) {
 	}
 	if status, body, _ := getFile(t, ts.URL, sess.ID, "Small.EXE"); status != 200 || len(body) != 4 {
 		t.Fatalf("legacy preview client: %d, %d bytes", status, len(body))
+	}
+}
+
+// A file: link names its file like a plain path does.
+func TestMentionedFileURLs(t *testing.T) {
+	got := mentionedPaths(store.Event{Text: "[a](file:///C:/demo/a%20b.md#L3) [b](file:///home/me/b.md) [c](file://localhost/home/me/c.md)"})
+	if want := []string{"C:/demo/a b.md", "/home/me/b.md", "/home/me/c.md"}; !slices.Equal(got, want) {
+		t.Fatalf("%q", got)
 	}
 }

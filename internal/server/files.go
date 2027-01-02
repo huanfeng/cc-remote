@@ -69,6 +69,20 @@ var absPath = regexp.MustCompile(`(?:^|[^A-Za-z0-9_.~/\\:-])((?:[A-Za-z]:[\\/]|/
 // lineSuffix is a ":12" or ":12:5" or ":12-20" after a file name.
 var lineSuffix = regexp.MustCompile(`:\d+(?:[-:]\d+)?$`)
 
+// fileURL finds file: links, which absPath cannot: a slash precedes the path.
+var fileURL = regexp.MustCompile(`file://(?:localhost)?(/[^\s"'`+"`"+`<>()\[\]{}|*?#\x{3000}-\x{303F}\x{FF00}-\x{FFEF}]+)`)
+
+// urlPath is the local path a matched file: URL names.
+func urlPath(s string) string {
+	if decoded, err := url.PathUnescape(s); err == nil {
+		s = decoded
+	}
+	if len(s) > 2 && s[2] == ':' { // "/C:/a"
+		s = s[1:]
+	}
+	return s
+}
+
 // mentionedPaths returns the absolute paths named in an event's text and in
 // the strings of its payload (tool inputs carry them whole).
 func mentionedPaths(e store.Event) []string {
@@ -80,6 +94,9 @@ func mentionedPaths(e store.Event) []string {
 		for _, m := range absPath.FindAllStringSubmatch(s, -1) {
 			p := strings.TrimRight(m[1], ".:!。")
 			out = append(out, lineSuffix.ReplaceAllString(p, ""))
+		}
+		for _, m := range fileURL.FindAllStringSubmatch(s, -1) {
+			out = append(out, lineSuffix.ReplaceAllString(urlPath(strings.TrimRight(m[1], ".:!。")), ""))
 		}
 	}
 	scan(e.Text)
