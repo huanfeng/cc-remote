@@ -120,6 +120,20 @@ func fakeServer() {
 					}
 					update(merge(call, map[string]any{"sessionUpdate": "tool_call_update", "status": status, "content": []any{map[string]any{"type": "content", "content": map[string]any{"type": "text", "text": body}}}}))
 					update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "after " + body}})
+				case "ask":
+					// As agy 1.6.7 sends it: the call, then the form, then the completed call.
+					call := map[string]any{"toolCallId": "q-call", "name": "ask_question", "status": "in_progress", "args": map[string]any{"questions": []any{
+						map[string]any{"question": `Which "color"?`, "options": []any{"red", "blue"}, "is_multi_select": false},
+						map[string]any{"question": "Toppings?", "options": []any{"cheese, extra", "ham"}, "is_multi_select": true}}}}
+					update(merge(call, map[string]any{"sessionUpdate": "tool_call"}))
+					send(map[string]any{"jsonrpc": "2.0", "id": "ask-1", "method": "elicitation/create", "params": map[string]any{"sessionId": "fake-session", "toolCallId": "q-call", "mode": "form", "requestedSchema": map[string]any{"type": "object", "properties": map[string]any{
+						"q1":       map[string]any{"type": "string", "title": `Which "color"?`, "oneOf": []any{map[string]any{"const": "1", "title": "red"}, map[string]any{"const": "2", "title": "blue"}}},
+						"q1_other": map[string]any{"type": "string", "title": "Other"},
+						"q2":       map[string]any{"type": "array", "title": "Toppings?", "items": map[string]any{"anyOf": []any{map[string]any{"const": "1", "title": "cheese, extra"}, map[string]any{"const": "2", "title": "ham"}}}},
+						"q2_other": map[string]any{"type": "string", "title": "Other"}}}}})
+					res := <-permReply
+					update(merge(call, map[string]any{"sessionUpdate": "tool_call_update", "status": "completed"}))
+					update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": string(res)}})
 				case "slow":
 					select {
 					case <-cancelled:
@@ -456,5 +470,50 @@ func TestSessionInfoUpdateReportsTitle(t *testing.T) {
 	titles := r.find("title")
 	if len(titles) != 1 || titles[0].Text != "Fix the login bug" {
 		t.Fatalf("titles %+v", titles)
+	}
+}
+
+func TestQuestionsAreAskedThroughTheBridge(t *testing.T) {
+	for name, c := range map[string]struct {
+		answer      map[string]any
+		reply, text string
+		declined    bool
+	}{
+		"options": {map[string]any{"decision": "allow", "answers": map[string]string{`Which "color"?`: "blue", "Toppings?": "cheese, extra, ham"}},
+			`{"action":"accept","content":{"q1":"2","q2":["1","2"]}}`, `"Which \"color\"?"="blue", "Toppings?"="cheese, extra, ham"`, false},
+		"typed": {map[string]any{"decision": "allow", "answers": map[string]string{`Which "color"?`: "green"}},
+			`{"action":"accept","content":{"q1_other":"green"}}`, `"Which \"color\"?"="green"`, false},
+		"chat":    {map[string]any{"decision": "deny", "message": "why?"}, `{"action":"accept","content":{"q1_other":"why?"}}`, "why?", true},
+		"decline": {map[string]any{"decision": "deny"}, `{"action":"decline"}`, "", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p, r, _ := start(t, nil)
+			var asked []byte
+			r.approver = func(w http.ResponseWriter, body map[string]any) {
+				asked, _ = json.Marshal(body)
+				_ = json.NewEncoder(w).Encode(c.answer)
+			}
+			if err := r.turn(t, p, "ask"); err != nil {
+				t.Fatal(err)
+			}
+			const input = `{"questions":[{"multiSelect":false,"options":[{"label":"red"},{"label":"blue"}],"question":"Which \"color\"?"},{"multiSelect":true,"options":[{"label":"cheese, extra"},{"label":"ham"}],"question":"Toppings?"}]}`
+			if want := `{"input":` + input + `,"kind":"question","toolName":"AskUserQuestion"}`; string(asked) != want {
+				t.Fatalf("bridge saw %s", asked)
+			}
+			var tool struct {
+				Name  string          `json:"name"`
+				Input json.RawMessage `json:"input"`
+			}
+			if err := json.Unmarshal(r.find("tool")[0].Payload, &tool); err != nil || tool.Name != "AskUserQuestion" || string(tool.Input) != input {
+				t.Fatalf("tool %s", r.find("tool")[0].Payload)
+			}
+			if got := r.find("assistant")[0].Text; got != c.reply {
+				t.Fatalf("agy got %s", got)
+			}
+			res := r.find("tool_result")[0]
+			if res.Text != c.text || strings.Contains(string(res.Payload), `"is_error":true`) != c.declined {
+				t.Fatalf("result %q %s", res.Text, res.Payload)
+			}
+		})
 	}
 }

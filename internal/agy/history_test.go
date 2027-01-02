@@ -47,6 +47,7 @@ func TestHistoryRebuildsTheConversation(t *testing.T) {
 	}
 	want := []step{
 		{"user", "first question"},
+		{"thinking", "thinking"},
 		{"assistant", "let me look"},
 		{"tool", ""},
 		{"tool_result", "a.txt"},

@@ -177,7 +177,13 @@ export function argSummary(name: string, input: any): ArgSummary {
   if (str(input.url)) return { text: input.url, title: input.url };
   if (str(input.query)) return { text: input.query };
   if (str(input.description)) return { text: input.description, title: str(input.prompt) || undefined };
-  if (Array.isArray(input.todos)) return { text: t(`${input.todos.length} items`, `${input.todos.length} 项`) };
+  if (Array.isArray(input.todos)) {
+    const count = t(`${input.todos.length} items`, `${input.todos.length} 项`);
+    if (!input.todos.some((todo: any) => todo?.status)) return { text: count };
+    const done = input.todos.filter((todo: any) => todo?.status === 'completed').length;
+    const current = str(input.todos.find((todo: any) => todo?.status === 'in_progress')?.content);
+    return { text: [`${done}/${input.todos.length}`, current].filter(Boolean).join(' · ') };
+  }
   for (const value of Object.values(input)) if (typeof value === 'string' && value.trim()) return { text: value.trim().split('\n')[0], title: value };
   return { text: '' };
 }

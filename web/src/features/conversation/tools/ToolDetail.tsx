@@ -2,7 +2,7 @@
 // inline diff, file link) and its result, clipped until "show all". Calls the
 // host cut in the listing are fetched whole when opened.
 import { useEffect, useState, type ReactNode } from 'react';
-import { ChevronDownIcon, FileIcon } from 'lucide-react';
+import { ChevronDownIcon, CircleCheckIcon, CircleDashedIcon, CircleDotIcon, FileIcon } from 'lucide-react';
 import { useBackend } from '@/backend/backend';
 import type { ToolCall } from '@/domain/toolGroups';
 import { mergeEvents, useTranscripts } from '@/store/transcripts';
@@ -102,6 +102,22 @@ function useFullCall(call: ToolCall) {
 
 const str = (v: unknown) => typeof v === 'string' ? v : '';
 
+/** A TodoWrite list: each item with how far it got. */
+function TodoList({ todos }: { todos: { content?: unknown; status?: unknown }[] }) {
+  return (
+    <ul className="space-y-1">
+      {todos.map((todo, i) => (
+        <li key={i} className="flex items-start gap-2 text-ui-sm">
+          {todo?.status === 'completed' ? <CircleCheckIcon className="mt-0.5 size-3.5 shrink-0 text-success" aria-label={t('Done', '完成')} />
+            : todo?.status === 'in_progress' ? <CircleDotIcon className="mt-0.5 size-3.5 shrink-0 text-icon-blue" aria-label={t('In progress', '进行中')} />
+              : <CircleDashedIcon className="mt-0.5 size-3.5 shrink-0 text-foreground-subtlest" aria-label={t('Pending', '未开始')} />}
+          <span className={cn('min-w-0 break-words', todo?.status === 'in_progress' ? 'text-foreground' : 'text-foreground-subtle')}>{str(todo?.content)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function InputView({ call }: { call: ToolCall }) {
   const input = call.input ?? {};
   const path = str(input.file_path) || str(input.notebook_path);
@@ -123,6 +139,7 @@ function InputView({ call }: { call: ToolCall }) {
       </div>
     );
   }
+  if (call.name === 'TodoWrite' && Array.isArray(input.todos)) return <TodoList todos={input.todos} />;
   if (call.name === 'Write' && path) {
     return <div className="space-y-1.5"><PathLink path={path} /><OutputBlock text={str(input.content)} /></div>;
   }
@@ -137,7 +154,7 @@ function InputView({ call }: { call: ToolCall }) {
 export function ToolDetail({ call }: { call: ToolCall }) {
   const full = useFullCall(call);
   // Edit/Write results only confirm success; the diff above says it all.
-  const quietResult = call.status === 'ok' && ['Edit', 'MultiEdit', 'Write', 'NotebookEdit'].includes(call.name);
+  const quietResult = call.status === 'ok' && ['Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'TodoWrite'].includes(call.name);
   return (
     <div className="space-y-2.5 py-2 pr-1 pl-6">
       {call.input !== undefined && <InputView call={call} />}

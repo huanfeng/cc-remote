@@ -11,14 +11,18 @@ import (
 )
 
 // handle receives everything agy sends unprompted. Notifications are applied
-// in order; permission requests wait for the user, so they run on their own.
+// in order; permission requests and questions wait for the user, so they run on
+// their own.
 func (p *Process) handle(m message) {
 	if len(m.ID) > 0 {
-		if m.Method == "session/request_permission" {
+		switch m.Method {
+		case "session/request_permission":
 			go p.handlePermission(m)
-			return
+		case "elicitation/create":
+			go p.handleElicitation(m)
+		default:
+			_ = p.rpc.reject(m.ID)
 		}
-		_ = p.rpc.reject(m.ID)
 		return
 	}
 	if m.Method != "session/update" {
@@ -80,6 +84,9 @@ func (p *Process) update(params json.RawMessage) error {
 		if json.Unmarshal(u.Content, &b) != nil || b.Text == "" {
 			return nil
 		}
+		if err := p.flushThought(); err != nil {
+			return err
+		}
 		p.mu.Lock()
 		p.text.WriteString(b.Text)
 		p.mu.Unlock()
@@ -87,6 +94,23 @@ func (p *Process) update(params json.RawMessage) error {
 			return nil // a transcript has no stream to animate
 		}
 		return p.emit("assistant_delta", b.Text, nil)
+	case "agent_thought_chunk":
+		var b block
+		if json.Unmarshal(u.Content, &b) != nil || b.Text == "" {
+			return nil
+		}
+		p.mu.Lock()
+		speaking := p.text.Len() > 0
+		p.mu.Unlock()
+		if speaking { // the message before this thought is complete
+			if err := p.flushText(); err != nil {
+				return err
+			}
+		}
+		p.mu.Lock()
+		p.thought.WriteString(b.Text)
+		p.mu.Unlock()
+		return nil
 	case "tool_call", "tool_call_update":
 		return p.tool(u.Kind, env.Update)
 	case "usage_update":
@@ -102,12 +126,27 @@ func (p *Process) update(params json.RawMessage) error {
 			return p.emit("title", title, nil)
 		}
 	}
-	return nil // thoughts, plans and command lists are not shown yet
+	return nil // plans and command lists are not shown yet
+}
+
+// flushThought records the reasoning collected so far.
+func (p *Process) flushThought() error {
+	p.mu.Lock()
+	text := strings.TrimSpace(p.thought.String())
+	p.thought.Reset()
+	p.mu.Unlock()
+	if text == "" {
+		return nil
+	}
+	return p.emit("thinking", text, nil)
 }
 
 // flushText ends the current assistant message with its complete text, which
 // the page uses to finalize the streamed bubble.
 func (p *Process) flushText() error {
+	if err := p.flushThought(); err != nil {
+		return err
+	}
 	p.mu.Lock()
 	text := p.text.String()
 	p.text.Reset()
@@ -177,7 +216,7 @@ func (p *Process) tool(kind string, raw json.RawMessage) error {
 	if json.Unmarshal(raw, &t) != nil || t.ToolCallID == "" {
 		return nil
 	}
-	name, input, _ := toolInput(t.Name, t.Args)
+	name, input := displayTool(t.Name, t.Args)
 	p.mu.Lock()
 	started, finished := p.started[t.ToolCallID], p.finished[t.ToolCallID]
 	p.mu.Unlock()
@@ -198,6 +237,8 @@ func (p *Process) tool(kind string, raw json.RawMessage) error {
 	}
 	p.mu.Lock()
 	p.finished[t.ToolCallID] = true
+	answered, asked := p.answers[t.ToolCallID]
+	delete(p.answers, t.ToolCallID)
 	p.mu.Unlock()
 	var parts []string
 	for _, c := range t.Content {
@@ -214,7 +255,11 @@ func (p *Process) tool(kind string, raw json.RawMessage) error {
 			text, _ = out["output"].(string)
 		}
 	}
-	return p.emit("tool_result", text, map[string]any{"tool_use_id": t.ToolCallID, "content": text, "is_error": t.Status == "failed"})
+	failed := t.Status == "failed"
+	if asked { // agy's own result does not say what was answered
+		text, failed = answered.text, failed || answered.declined
+	}
+	return p.emit("tool_result", text, map[string]any{"tool_use_id": t.ToolCallID, "content": text, "is_error": failed})
 }
 
 // knownArgs are the argument names this adapter understands per mapped tool;
@@ -295,6 +340,11 @@ func (p *Process) handlePermission(m message) {
 	p.requests[key] = cancel
 	p.mu.Unlock()
 	name, input, understood := toolInput(req.ToolCall.Name, req.ToolCall.Args)
+	// The card goes by the name the transcript shows, which pairs them; an input
+	// toolInput would not map still lists every argument.
+	if shown, _ := displayTool(req.ToolCall.Name, req.ToolCall.Args); understood {
+		name = shown
+	}
 	var answer engine.BridgeAnswer
 	err := errors.New("tool call is malformed")
 	if understood {

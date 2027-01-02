@@ -31,6 +31,7 @@ type Process struct {
 	loading          bool // session/load replays history; drop it
 	history          bool // session/load replays history; keep it as events
 	user             strings.Builder // replayed user message being collected
+	thought          strings.Builder // reasoning since the last flush
 	queue            chan string
 	queued           int
 	turn             bool // a prompt is being run or about to be sent
@@ -41,6 +42,7 @@ type Process struct {
 	started          map[string]bool // tool calls announced
 	finished         map[string]bool // tool calls with a result
 	requests         map[string]context.CancelFunc
+	answers          map[string]outcome // what the user did with a question, by tool call
 
 	want, base, current settings
 }
@@ -61,7 +63,7 @@ func StartProcess(o engine.Options, h engine.ProcessHooks) (*Process, error) {
 	if err := engine.ValidateBridge(o.BridgeURL, o.BridgeToken); err != nil {
 		return nil, err
 	}
-	p := &Process{options: o, hooks: h, queue: make(chan string, 256), started: map[string]bool{}, finished: map[string]bool{}, requests: map[string]context.CancelFunc{}}
+	p := &Process{options: o, hooks: h, queue: make(chan string, 256), started: map[string]bool{}, finished: map[string]bool{}, requests: map[string]context.CancelFunc{}, answers: map[string]outcome{}}
 	p.want = settings{model: o.Model, effort: o.Effort, mode: o.PermissionMode}
 	p.want.model, p.want.effort = splitModel(p.want.model, p.want.effort)
 	startupFinished := make(chan struct{})
@@ -86,7 +88,9 @@ func StartProcess(o engine.Options, h engine.ProcessHooks) (*Process, error) {
 	fail := func(err error) (*Process, error) { c.close(); return nil, err }
 	ctx, cancel := context.WithTimeout(c.ctx, startupTimeout)
 	defer cancel()
-	if err = c.call(ctx, "initialize", map[string]any{"protocolVersion": 1, "clientCapabilities": map[string]any{}}, nil); err != nil {
+	// Form elicitation is how agy asks questions; without it they arrive as plain text.
+	capabilities := map[string]any{"elicitation": map[string]any{"form": map[string]any{}}}
+	if err = c.call(ctx, "initialize", map[string]any{"protocolVersion": 1, "clientCapabilities": capabilities}, nil); err != nil {
 		return fail(fmt.Errorf("initialize agy: %w", err))
 	}
 	var opened struct {

@@ -95,6 +95,7 @@ test('argument summaries per tool', () => {
   assert.equal(argSummary('WebFetch', { url: 'https://e.com', prompt: 'p' }).text, 'https://e.com');
   assert.equal(argSummary('Agent', { description: 'Review diff', prompt: 'long' }).text, 'Review diff');
   assert.equal(argSummary('TodoWrite', { todos: [{}, {}, {}] }).text, '3 items');
+  assert.equal(argSummary('TodoWrite', { todos: [{ status: 'completed' }, { status: 'in_progress', content: 'Build' }] }).text, '1/2 · Build');
   assert.equal(argSummary('Custom', { n: 1, name: 'first\nsecond' }).text, 'first');
 });
 
